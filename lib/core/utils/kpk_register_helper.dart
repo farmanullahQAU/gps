@@ -121,9 +121,14 @@ class KpkDayMark {
   String toDbStatus() {
     if (isLate) return 'late';
 
-    // Explicit half-day only when one session is Present and the other is explicitly Absent or Leave
+    // Absent in 1st time and Present in 2nd time => Absent
+    if (firstTime == 'A' && secondTime == 'P') {
+      return 'absent';
+    }
+
+    // Explicit half-day when 1st time is Present and 2nd is Absent/Leave, or 1st is Leave and 2nd is Present
     if ((firstTime == 'P' && (secondTime == 'A' || secondTime == 'L')) ||
-        ((firstTime == 'A' || firstTime == 'L') && secondTime == 'P')) {
+        (firstTime == 'L' && secondTime == 'P')) {
       return 'half_day';
     }
 

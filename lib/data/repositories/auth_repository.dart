@@ -36,7 +36,25 @@ class UserModel {
     this.isEmailVerified = false,
   });
 
-  bool get isAdmin => role == 'admin' || role == 'head_teacher';
+  bool get isAdmin => role == 'admin' || role == 'head_teacher' || isSdeoOrEdo;
+
+  /// True when the logged-in user is a Sub-Divisional Education Officer (SDEO / ASDEO)
+  /// or District Education Officer (EDO / DEO).
+  bool get isSdeoOrEdo {
+    final r = role.trim().toLowerCase();
+    final d = (designation ?? '').trim().toLowerCase();
+    return r == 'sdeo' ||
+        r == 'asdeo' ||
+        r == 'edo' ||
+        r == 'deo' ||
+        r == 'district_admin' ||
+        d.contains('sdeo') ||
+        d.contains('asdeo') ||
+        d.contains('edo') ||
+        d.contains('deo') ||
+        d.contains('district education officer') ||
+        d.contains('sub divisional education officer');
+  }
 
   UserModel copyWith({
     String? id,
@@ -99,7 +117,9 @@ class UserModel {
 
 class SchoolPendingApprovalException implements Exception {
   final String message;
-  SchoolPendingApprovalException(this.message);
+  final UserModel? user;
+  final Map<String, dynamic>? school;
+  SchoolPendingApprovalException(this.message, {this.user, this.school});
   @override
   String toString() => message;
 }
@@ -192,7 +212,7 @@ class AuthRepository {
     return inputPin == storedHash;
   }
 
-  String baseUrl = 'https://myschool-api.pages.dev'; // Cloudflare Production API
+  String baseUrl = 'https://api.maktabflow.com'; // Cloudflare Production API
 
   AuthRepository(this.db);
 
@@ -269,6 +289,26 @@ class AuthRepository {
       return jsonDecode(jsonStr) as Map<String, dynamic>;
     } catch (_) {
       return null;
+    }
+  }
+
+  /// Returns true if the cached school's approvalStatus is still pending verification.
+  Future<bool> isCachedSchoolPendingVerification() async {
+    final school = await getCachedSchool();
+    if (school == null) return false;
+    final status = (school['approvalStatus'] ?? school['approval_status'] ?? 'approved')
+        .toString()
+        .toLowerCase();
+    return status == 'pending' || status == 'pending_approval';
+  }
+
+  /// Updates the cached logged-in user's avatarUrl after an offline photo finishes syncing to R2.
+  Future<void> updateCachedUserAvatarIfMatches(String userId, String avatarUrl) async {
+    final current = await getCachedUser();
+    if (current != null && current.id == userId) {
+      final updated = current.copyWith(avatarUrl: avatarUrl);
+      final prefs = await SharedPreferences.getInstance();
+      await prefs.setString(_prefUserKey, jsonEncode(updated.toJson()));
     }
   }
 
@@ -380,7 +420,7 @@ class AuthRepository {
               'schoolName': sName,
               'schoolCode': sCode,
               'adminName': aName,
-              'adminEmail': aEmail.isNotEmpty ? aEmail : 'headteacher_${sCode.toLowerCase()}@kpk.edu.pk',
+              'adminEmail': aEmail,
               'adminPhone': aPhone,
               'adminPassword': adminPassword,
               'adminPin': aPin,
@@ -397,8 +437,10 @@ class AuthRepository {
         final data = jsonDecode(response.body);
         final isPending = data['pendingApproval'] == true;
         final msg = data['message'] as String? ?? 'School registration submitted.';
+        final remoteSchool = data['school'] as Map<String, dynamic>?;
+        final remoteUser = data['user'] as Map<String, dynamic>?;
 
-        // Also save locally so offline logins and classes are ready right away
+        // Also save locally using the real cloud IDs so offline logins and verification match D1
         await _saveSchoolToLocalDb(
           schoolName: sName,
           schoolCode: sCode,
@@ -408,7 +450,9 @@ class AuthRepository {
           adminPin: aPin,
           district: district?.trim() ?? 'Peshawar',
           tehsil: tehsil?.trim() ?? 'City Peshawar',
-          circleOffice: circleOffice?.trim() ?? 'ASDEO Circle City-I',
+          circleOffice: circleOffice?.trim() ?? '',
+          remoteSchoolId: remoteSchool?['id']?.toString(),
+          remoteAdminId: remoteUser?['id']?.toString(),
         );
 
         return SchoolRegistrationResult(
@@ -443,7 +487,7 @@ class AuthRepository {
         adminPin: aPin,
         district: district?.trim() ?? 'Peshawar',
         tehsil: tehsil?.trim() ?? 'City Peshawar',
-        circleOffice: circleOffice?.trim() ?? 'ASDEO Circle City-I',
+        circleOffice: circleOffice?.trim() ?? '',
         isOfflineMode: true,
       );
     }
@@ -460,12 +504,18 @@ class AuthRepository {
     required String district,
     required String tehsil,
     required String circleOffice,
+    String? remoteSchoolId,
+    String? remoteAdminId,
     bool isOfflineMode = false,
   }) async {
     final now = DateTime.now().millisecondsSinceEpoch;
-    final schoolId = 'school_${schoolCode.toLowerCase()}';
-    final adminId = 'usr_admin_${schoolCode.toLowerCase()}';
-    final email = adminEmail.isNotEmpty ? adminEmail : 'headteacher_${schoolCode.toLowerCase()}@kpk.edu.pk';
+    final schoolId = (remoteSchoolId != null && remoteSchoolId.isNotEmpty)
+        ? remoteSchoolId
+        : 'school_${schoolCode.toLowerCase()}';
+    final adminId = (remoteAdminId != null && remoteAdminId.isNotEmpty)
+        ? remoteAdminId
+        : 'usr_admin_${schoolCode.toLowerCase()}';
+    final email = adminEmail;
 
     // 1. School record
     await db.into(db.schools).insertOnConflictUpdate(
@@ -652,6 +702,7 @@ class AuthRepository {
                 name: user.name,
                 email: Value(user.email),
                 phone: Value(user.phone),
+                avatarUrl: Value(user.avatarUrl),
                 role: user.role,
                 pinCodeHash: Value(user.pinCodeHash ?? '1234'),
                 designation: Value(user.designation),
@@ -669,7 +720,35 @@ class AuthRepository {
         } catch (_) {}
         final err = resJson['error'] ?? 'Sign in failed (${response.statusCode})';
         if (response.statusCode == 403 && resJson['code'] == 'SCHOOL_PENDING_APPROVAL') {
-          throw SchoolPendingApprovalException(err);
+          // Legacy server fallback: build a pending session preserving the real user email
+          final lowerIdent = cleanIdent.toLowerCase();
+          final localUsers = await db.select(db.users).get();
+          final localMatch = localUsers.firstWhereOrNull(
+            (u) => (u.email ?? '').toLowerCase() == lowerIdent,
+          );
+          final pendingSchool = <String, dynamic>{
+            'id': localMatch?.schoolId ?? 'school_${(resJson['schoolCode'] ?? 'pending').toString().toLowerCase()}',
+            'name': (resJson['schoolName'] ?? 'Your School').toString(),
+            'code': (resJson['schoolCode'] ?? '').toString(),
+            'approvalStatus': 'pending',
+          };
+          final pendingUser = UserModel(
+            id: localMatch?.id ?? '',
+            schoolId: pendingSchool['id'].toString(),
+            name: localMatch?.name ?? cleanIdent.split('@').first,
+            email: (localMatch?.email?.isNotEmpty == true) ? localMatch!.email! : lowerIdent,
+            role: localMatch?.role ?? 'admin',
+            phone: localMatch?.phone,
+            avatarUrl: localMatch?.avatarUrl,
+            designation: localMatch?.designation ?? 'Head Teacher',
+            isEmailVerified: false,
+          );
+          await saveSession(
+            token: 'pending_session_${pendingUser.email}',
+            user: pendingUser,
+            school: pendingSchool,
+          );
+          throw SchoolPendingApprovalException(err, user: pendingUser, school: pendingSchool);
         }
         if (response.statusCode == 403 && resJson['code'] == 'SCHOOL_SUSPENDED') {
           throw SchoolSuspendedException(err);
@@ -804,50 +883,52 @@ class AuthRepository {
     return result;
   }
 
-  // Update Offline Unlock PIN
+  // Update Offline Unlock PIN (100% offline-first: writes to SQLite + SyncQueue outbox immediately)
   Future<bool> changePin(String newPin) async {
     final user = await getCachedUser();
     if (user == null) return false;
 
     final hashedPin = hashPin(newPin.trim());
     final now = DateTime.now().millisecondsSinceEpoch;
+    final localUser = await (db.select(db.users)..where((t) => t.id.equals(user.id))).getSingleOrNull();
+    final nextRev = (localUser?.revision ?? 1) + 1;
+
     await (db.update(db.users)..where((t) => t.id.equals(user.id))).write(
       UsersCompanion(
         pinCodeHash: Value(hashedPin),
         updatedAt: Value(now),
+        revision: Value(nextRev),
       ),
     );
 
-    final updatedModel = UserModel(
-      id: user.id,
-      schoolId: user.schoolId,
-      name: user.name,
-      email: user.email,
-      role: user.role,
-      pinCodeHash: hashedPin,
-      phone: user.phone,
-      avatarUrl: user.avatarUrl,
-      cnic: user.cnic,
-      designation: user.designation,
-    );
+    final updatedModel = user.copyWith(pinCodeHash: hashedPin);
 
     final prefs = await SharedPreferences.getInstance();
     await prefs.setString(_prefUserKey, jsonEncode(updatedModel.toJson()));
 
-    try {
-      await http
-          .post(
-            Uri.parse('$baseUrl/api/v1/auth/change-pin'),
-            headers: {'Content-Type': 'application/json'},
-            body: jsonEncode({'userId': user.id, 'newPin': newPin}),
-          )
-          .timeout(const Duration(seconds: 4));
-    } catch (_) {}
+    await db.syncDao.enqueue(
+      targetTable: 'users',
+      recordId: user.id,
+      operation: 'UPDATE',
+      payloadJson: jsonEncode({
+        'id': user.id,
+        'school_id': user.schoolId,
+        'name': user.name,
+        'email': user.email,
+        'phone': user.phone,
+        'role': user.role,
+        'pin_code_hash': hashedPin,
+        'updated_at': now,
+        'revision': nextRev,
+      }),
+      idempotencyKey: 'user_pin_${user.id}',
+      clientRevision: nextRev,
+    );
 
     return true;
   }
 
-  /// Update user profile & credentials offline-first (works without internet & syncs when connected)
+  /// Update user profile & credentials offline-first (0ms local write & syncs in background when connected)
   Future<bool> updateUserCredentials({
     required String userId,
     String? name,
@@ -916,7 +997,7 @@ class AuthRepository {
       await prefs.setString(_prefUserKey, jsonEncode(updatedModel.toJson()));
     }
 
-    // 3. Enqueue mutation in SyncQueue for Cloudflare D1
+    // 3. Enqueue mutation in SyncQueue for Cloudflare D1 background sync
     await db.syncDao.enqueue(
       targetTable: 'users',
       recordId: userId,
@@ -935,25 +1016,9 @@ class AuthRepository {
         'updated_at': now,
         'revision': nextRev,
       }),
-      idempotencyKey: 'user_cred_${userId}_$now',
+      idempotencyKey: 'user_cred_$userId',
       clientRevision: nextRev,
     );
-
-    // 4. Push to Cloudflare API if internet is currently reachable
-    try {
-      final payload = <String, dynamic>{'userId': userId};
-      if (newPin != null) payload['newPin'] = newPin;
-      if (newPassword != null) payload['newPassword'] = newPassword;
-
-      await http
-          .post(
-            Uri.parse('$baseUrl/api/v1/auth/change-pin'),
-            headers: {'Content-Type': 'application/json'},
-            body: jsonEncode(payload),
-          )
-          .timeout(const Duration(seconds: 5));
-    } catch (_) {}
-
 
     return true;
   }
@@ -1087,53 +1152,43 @@ class AuthRepository {
 
   // Request 6-digit OTP code for email verification
   Future<Map<String, dynamic>> sendVerificationEmail({String? email, String? userId}) async {
-    final prefs = await SharedPreferences.getInstance();
-    final token = prefs.getString(_prefTokenKey);
+    final token = await getAuthToken();
     final headers = <String, String>{
       'Content-Type': 'application/json',
-      if (token != null) 'Authorization': 'Bearer $token',
+      if (token != null && !token.startsWith('offline_token_') && !token.startsWith('pending_session_'))
+        'Authorization': 'Bearer $token',
     };
 
-    try {
-      final response = await http
-          .post(
-            Uri.parse('$baseUrl/api/v1/auth/send-verification-email'),
-            headers: headers,
-            body: jsonEncode({
-              if (email != null && email.isNotEmpty) 'email': email.trim().toLowerCase(),
-              'userId': ?userId,
-            }),
-          )
-          .timeout(const Duration(seconds: 6));
+    final response = await http
+        .post(
+          Uri.parse('$baseUrl/api/v1/auth/send-verification-email'),
+          headers: headers,
+          body: jsonEncode({
+            if (email != null && email.trim().isNotEmpty) 'email': email.trim().toLowerCase(),
+            if (userId != null && userId.trim().isNotEmpty) 'userId': userId.trim(),
+          }),
+        )
+        .timeout(const Duration(seconds: 10));
 
-      if (response.statusCode == 200) {
-        final data = jsonDecode(response.body) as Map<String, dynamic>;
-        if (data['alreadyVerified'] == true && userId != null) {
-          await markEmailAsVerified(userId);
-        }
-        return data;
-      } else {
-        final err = jsonDecode(response.body)['error'] ?? 'Failed to send verification email';
-        throw Exception(err);
+    final data = jsonDecode(response.body) as Map<String, dynamic>;
+    if (response.statusCode == 200) {
+      if (data['alreadyVerified'] == true && userId != null) {
+        await markEmailAsVerified(userId);
       }
-    } catch (e) {
-      if (e is Exception && e.toString().contains('Failed to send')) {
-        rethrow;
-      }
-      return {
-        'success': true,
-        'message': 'A 6-digit verification code has been dispatched to your email address.',
-      };
+      return data;
+    } else {
+      final err = data['error']?.toString() ?? 'Failed to send verification email';
+      throw Exception(err);
     }
   }
 
   // Verify email with 6-digit OTP code
   Future<bool> verifyEmail({required String code, String? email, String? userId}) async {
-    final prefs = await SharedPreferences.getInstance();
-    final token = prefs.getString(_prefTokenKey);
+    final token = await getAuthToken();
     final headers = <String, String>{
       'Content-Type': 'application/json',
-      if (token != null) 'Authorization': 'Bearer $token',
+      if (token != null && !token.startsWith('offline_token_') && !token.startsWith('pending_session_'))
+        'Authorization': 'Bearer $token',
     };
 
     try {
@@ -1143,15 +1198,22 @@ class AuthRepository {
             headers: headers,
             body: jsonEncode({
               'code': code.trim(),
-              if (email != null && email.isNotEmpty) 'email': email.trim().toLowerCase(),
-              'userId': ?userId,
+              if (email != null && email.trim().isNotEmpty) 'email': email.trim().toLowerCase(),
+              if (userId != null && userId.trim().isNotEmpty) 'userId': userId.trim(),
             }),
           )
-          .timeout(const Duration(seconds: 6));
+          .timeout(const Duration(seconds: 10));
 
       if (response.statusCode == 200) {
-        if (userId != null) {
+        if (userId != null && userId.isNotEmpty) {
           await markEmailAsVerified(userId);
+        } else {
+          final current = await getCachedUser();
+          if (current != null) {
+            final updated = current.copyWith(isEmailVerified: true);
+            final prefs = await SharedPreferences.getInstance();
+            await prefs.setString(_prefUserKey, jsonEncode(updated.toJson()));
+          }
         }
         return true;
       } else {

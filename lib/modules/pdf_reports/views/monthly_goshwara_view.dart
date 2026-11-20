@@ -73,8 +73,11 @@ class _MonthlyGoshwaraViewState extends State<MonthlyGoshwaraView> {
   @override
   void initState() {
     super.initState();
-    _reportCtrl.selectedReportType.value = ReportType.monthlyGoshwara;
-    _loadInitialData();
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted) return;
+      _reportCtrl.selectedReportType.value = ReportType.monthlyGoshwara;
+      _loadInitialData();
+    });
   }
 
   @override

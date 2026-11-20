@@ -17,6 +17,14 @@ class SaasController extends GetxController {
   final RxList<SaasSchoolTenantModel> allSchools = <SaasSchoolTenantModel>[].obs;
   final RxBool isLoading = false.obs;
   final RxBool isUpgrading = false.obs;
+  /// When an SDEO / EDO user taps "Inspect Registers" on a specific school tenant,
+  /// this flag allows them to temporarily view that school's registers and return
+  /// to the SDEO / EDO Executive Portal with 1 tap.
+  final RxBool isInspectingSchoolTenant = false.obs;
+
+  void returnToSdeoPortal() {
+    isInspectingSchoolTenant.value = false;
+  }
 
   @override
   void onInit() {
@@ -115,10 +123,11 @@ class SaasController extends GetxController {
       }
 
       await loadSubscription();
+      isInspectingSchoolTenant.value = true;
 
       Get.snackbar(
-        'Switched Active School Tenant',
-        'Now managing: ${targetSchool.name} (${targetSchool.code})',
+        'Inspecting School Registers',
+        'Now viewing: ${targetSchool.name} (${targetSchool.code})',
         snackPosition: SnackPosition.BOTTOM,
       );
     } finally {

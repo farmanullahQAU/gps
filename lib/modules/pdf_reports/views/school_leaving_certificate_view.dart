@@ -5,7 +5,7 @@ import 'package:intl/intl.dart';
 import '../../../core/database/app_database.dart';
 import '../../../core/theme/app_theme.dart';
 import '../../../core/widgets/class_picker_sheet.dart';
-import '../../../core/widgets/student_avatar.dart';
+import '../../../core/widgets/student_picker_sheet.dart';
 import '../../attendance/attendance_controller.dart';
 import '../../auth/auth_controller.dart';
 import '../pdf_generator_service.dart';
@@ -67,9 +67,12 @@ class _SchoolLeavingCertificateViewState extends State<SchoolLeavingCertificateV
   @override
   void initState() {
     super.initState();
-    _reportCtrl.selectedReportType.value = ReportType.schoolLeavingCertificate;
-    _loadSchool();
-    _loadStudentsForCurrentClass(initial: widget.initialStudent);
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted) return;
+      _reportCtrl.selectedReportType.value = ReportType.schoolLeavingCertificate;
+      _loadSchool();
+      _loadStudentsForCurrentClass(initial: widget.initialStudent);
+    });
   }
 
   @override
@@ -95,9 +98,6 @@ class _SchoolLeavingCertificateViewState extends State<SchoolLeavingCertificateV
 
   String get _dobFiguresStr => DateFormat(_dateFmt).format(_selectedDob);
   String get _dobWordsStr => PdfGeneratorService.dobToWords(_selectedDob);
-
-  int get _activeIndex =>
-      _activeStudent == null ? -1 : _classStudents.indexWhere((s) => s.id == _activeStudent!.id);
 
   Future<void> _loadStudentsForCurrentClass({Student? initial}) async {
     // Ensure classes and active class are loaded if opened directly from Home
@@ -337,13 +337,6 @@ class _SchoolLeavingCertificateViewState extends State<SchoolLeavingCertificateV
     await _loadStudentsForCurrentClass();
   }
 
-  void _step(int delta) {
-    final i = _activeIndex;
-    final next = i + delta;
-    if (i < 0 || next < 0 || next >= _classStudents.length) return;
-    _selectStudent(_classStudents[next]);
-  }
-
   // ───────────────────────── build ─────────────────────────
 
   @override
@@ -431,158 +424,82 @@ class _SchoolLeavingCertificateViewState extends State<SchoolLeavingCertificateV
   // ───────────────────────── 1. student ─────────────────────────
 
   Widget _buildStudentCard(Student s) {
-    final i = _activeIndex;
-    final total = _classStudents.length;
     final isFemale = s.gender.toLowerCase() == 'female';
     final admDt = PdfGeneratorService.parseFlexibleDate(s.admissionDate);
     final admitted = admDt != null ? DateFormat(_dateFmt).format(admDt) : s.admissionDate;
-    final roll = (s.rollNumber ?? '').trim();
 
-    return _card(
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          // class + position + prev / next
-          Row(
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Obx(() {
+          final clsName = _attCtrl.selectedClass.value?.name ?? 'Class';
+          return StudentSelectorCard(
+            students: _classStudents,
+            selectedStudent: s,
+            className: clsName,
+            onClassTap: _changeClass,
+            onStudentSelected: (st) => _selectStudent(st),
+          );
+        }),
+        const SizedBox(height: 10),
+        _card(
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
             children: [
-              Obx(() {
-                final cls = _attCtrl.selectedClass.value?.name ?? 'Class';
-                return InkWell(
-                  onTap: _changeClass,
-                  borderRadius: BorderRadius.circular(8),
-                  child: Container(
-                    padding: const EdgeInsets.symmetric(horizontal: 9, vertical: 5),
-                    decoration: BoxDecoration(
-                      color: _greenSoft,
-                      borderRadius: BorderRadius.circular(8),
-                      border: Border.all(color: const Color(0xFF86EFAC)),
-                    ),
-                    child: Row(
-                      mainAxisSize: MainAxisSize.min,
-                      children: [
-                        const Icon(Icons.school_rounded, size: 14, color: Color(0xFF166534)),
-                        const SizedBox(width: 5),
-                        Text(cls,
-                            style: const TextStyle(
-                                fontSize: 11.5, fontWeight: FontWeight.w800, color: Color(0xFF14532D))),
-                        const Icon(Icons.arrow_drop_down_rounded, size: 16, color: Color(0xFF166534)),
-                      ],
-                    ),
+              // register data — shown once, here
+              Row(
+                children: [
+                  _infoTile('Admission No', s.admissionNumber),
+                  const SizedBox(width: 8),
+                  _infoTile('Admitted', admitted),
+                  const SizedBox(width: 8),
+                  _infoTile('Gender', isFemale ? 'Female' : 'Male'),
+                ],
+              ),
+              const SizedBox(height: 8),
+              InkWell(
+                onTap: _pickDob,
+                borderRadius: BorderRadius.circular(10),
+                child: Container(
+                  width: double.infinity,
+                  padding: const EdgeInsets.fromLTRB(10, 8, 6, 8),
+                  decoration: BoxDecoration(
+                    color: _slate50,
+                    borderRadius: BorderRadius.circular(10),
+                    border: Border.all(color: AppColors.border),
                   ),
-                );
-              }),
-              const Spacer(),
-              IconButton(
-                tooltip: 'Previous student',
-                visualDensity: VisualDensity.compact,
-                icon: const Icon(Icons.chevron_left_rounded),
-                onPressed: i > 0 ? () => _step(-1) : null,
-              ),
-              Text('${i + 1} / $total',
-                  style: const TextStyle(fontSize: 11.5, fontWeight: FontWeight.w700, color: AppColors.textSecondary)),
-              IconButton(
-                tooltip: 'Next student',
-                visualDensity: VisualDensity.compact,
-                icon: const Icon(Icons.chevron_right_rounded),
-                onPressed: i >= 0 && i < total - 1 ? () => _step(1) : null,
-              ),
-            ],
-          ),
-          const SizedBox(height: 6),
-
-          // identity (tap to search)
-          InkWell(
-            onTap: () => _showStudentSearchSheet(context),
-            borderRadius: BorderRadius.circular(10),
-            child: Row(
-              children: [
-                StudentAvatar(
-                  name: s.fullName,
-                  photoUrl: s.photoUrl,
-                  gender: s.gender,
-                  radius: 24,
-                  badgeText: s.rollNumber,
-                  badgeColor: AppColors.primaryDark,
-                ),
-                const SizedBox(width: 12),
-                Expanded(
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
+                  child: Row(
                     children: [
-                      Text(s.fullName,
-                          maxLines: 1,
-                          overflow: TextOverflow.ellipsis,
-                          style: const TextStyle(
-                              fontSize: 15.5, fontWeight: FontWeight.w900, color: AppColors.textPrimary)),
-                      const SizedBox(height: 2),
-                      Text('S/O ${s.fatherOrGuardianName}',
-                          maxLines: 1,
-                          overflow: TextOverflow.ellipsis,
-                          style: const TextStyle(
-                              fontSize: 12, fontWeight: FontWeight.w600, color: AppColors.textSecondary)),
+                      Expanded(
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            Text('Date of birth  •  $_dobFiguresStr',
+                                style: const TextStyle(
+                                    fontSize: 12, fontWeight: FontWeight.w800, color: AppColors.textPrimary)),
+                            const SizedBox(height: 2),
+                            Text(_dobWordsStr,
+                                style: const TextStyle(
+                                    fontSize: 10.5, fontWeight: FontWeight.w600, color: AppColors.textSecondary)),
+                            if (_activeBForm.isNotEmpty) ...[
+                              const SizedBox(height: 2),
+                              Text('Form-B: $_activeBForm',
+                                  style: const TextStyle(
+                                      fontSize: 10.5, fontWeight: FontWeight.w600, color: AppColors.textSecondary)),
+                            ],
+                          ],
+                        ),
+                      ),
+                      const Icon(Icons.edit_calendar_rounded, size: 18, color: AppColors.primaryDark),
+                      const SizedBox(width: 4),
                     ],
                   ),
                 ),
-                const Icon(Icons.search_rounded, size: 20, color: AppColors.primaryDark),
-              ],
-            ),
-          ),
-          const Divider(height: 20, color: _slate100),
-
-          // register data — shown once, here
-          Row(
-            children: [
-              _infoTile('Admission No', s.admissionNumber),
-              const SizedBox(width: 8),
-              _infoTile('Admitted', admitted),
-              const SizedBox(width: 8),
-              _infoTile('Gender', isFemale ? 'Female' : 'Male'),
+              ),
             ],
           ),
-          const SizedBox(height: 8),
-          InkWell(
-            onTap: _pickDob,
-            borderRadius: BorderRadius.circular(10),
-            child: Container(
-              width: double.infinity,
-              padding: const EdgeInsets.fromLTRB(10, 8, 6, 8),
-              decoration: BoxDecoration(
-                color: _slate50,
-                borderRadius: BorderRadius.circular(10),
-                border: Border.all(color: AppColors.border),
-              ),
-              child: Row(
-                children: [
-                  Expanded(
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        Text('Date of birth  •  $_dobFiguresStr',
-                            style: const TextStyle(
-                                fontSize: 12, fontWeight: FontWeight.w800, color: AppColors.textPrimary)),
-                        const SizedBox(height: 2),
-                        Text(_dobWordsStr,
-                            style: const TextStyle(
-                                fontSize: 10.5, fontWeight: FontWeight.w600, color: AppColors.textSecondary)),
-                        if (_activeBForm.isNotEmpty) ...[
-                          const SizedBox(height: 2),
-                          Text('Form-B: $_activeBForm',
-                              style: const TextStyle(
-                                  fontSize: 10.5, fontWeight: FontWeight.w600, color: AppColors.textSecondary)),
-                        ],
-                      ],
-                    ),
-                  ),
-                  const Icon(Icons.edit_calendar_rounded, size: 18, color: AppColors.primaryDark),
-                  const SizedBox(width: 4),
-                ],
-              ),
-            ),
-          ),
-          if (roll.isNotEmpty)
-            const SizedBox.shrink(), // roll number already appears on the avatar badge
-        ],
-      ),
+        ),
+      ],
     );
   }
 
@@ -1165,134 +1082,6 @@ class _SchoolLeavingCertificateViewState extends State<SchoolLeavingCertificateV
           );
         }).toList(),
       ),
-    );
-  }
-
-  // ───────────────────────── student search sheet ─────────────────────────
-
-  void _showStudentSearchSheet(BuildContext context) {
-    showModalBottomSheet(
-      context: context,
-      isScrollControlled: true,
-      backgroundColor: Colors.white,
-      shape: const RoundedRectangleBorder(borderRadius: BorderRadius.vertical(top: Radius.circular(20))),
-      builder: (ctx) {
-        String query = '';
-        return StatefulBuilder(
-          builder: (context, setModalState) {
-            final q = query.toLowerCase();
-            final filtered = _classStudents.where((s) {
-              if (q.isEmpty) return true;
-              return s.fullName.toLowerCase().contains(q) ||
-                  s.fatherOrGuardianName.toLowerCase().contains(q) ||
-                  (s.rollNumber?.toLowerCase() ?? '').contains(q) ||
-                  s.admissionNumber.toLowerCase().contains(q);
-            }).toList();
-
-            return DraggableScrollableSheet(
-              initialChildSize: 0.75,
-              minChildSize: 0.5,
-              maxChildSize: 0.95,
-              expand: false,
-              builder: (_, scrollController) {
-                return Column(
-                  children: [
-                    Container(
-                      margin: const EdgeInsets.only(top: 8, bottom: 4),
-                      width: 40,
-                      height: 4,
-                      decoration: BoxDecoration(color: Colors.grey.shade300, borderRadius: BorderRadius.circular(2)),
-                    ),
-                    Padding(
-                      padding: const EdgeInsets.fromLTRB(16, 8, 16, 10),
-                      child: Row(
-                        mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                        children: [
-                          const Text('Select student',
-                              style: TextStyle(
-                                  fontSize: 14.5, fontWeight: FontWeight.w800, color: AppColors.textPrimary)),
-                          Container(
-                            padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
-                            decoration: BoxDecoration(color: _greenSoft, borderRadius: BorderRadius.circular(6)),
-                            child: Text('${filtered.length} students',
-                                style: const TextStyle(
-                                    fontSize: 11, fontWeight: FontWeight.w700, color: Color(0xFF166534))),
-                          ),
-                        ],
-                      ),
-                    ),
-                    Padding(
-                      padding: const EdgeInsets.symmetric(horizontal: 16),
-                      child: TextField(
-                        decoration: InputDecoration(
-                          hintText: 'Search by name, father, roll or admission no',
-                          hintStyle: const TextStyle(fontSize: 12.5, color: AppColors.textMuted),
-                          prefixIcon: const Icon(Icons.search_rounded, size: 20, color: AppColors.primaryDark),
-                          contentPadding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
-                          filled: true,
-                          fillColor: _slate50,
-                          border: OutlineInputBorder(
-                            borderRadius: BorderRadius.circular(10),
-                            borderSide: const BorderSide(color: AppColors.border),
-                          ),
-                          enabledBorder: OutlineInputBorder(
-                            borderRadius: BorderRadius.circular(10),
-                            borderSide: const BorderSide(color: AppColors.border),
-                          ),
-                        ),
-                        onChanged: (val) => setModalState(() => query = val),
-                      ),
-                    ),
-                    const SizedBox(height: 8),
-                    Expanded(
-                      child: filtered.isEmpty
-                          ? const Center(
-                              child: Text('No students match your search.',
-                                  style: TextStyle(color: AppColors.textSecondary)),
-                            )
-                          : ListView.separated(
-                              controller: scrollController,
-                              padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
-                              itemCount: filtered.length,
-                              separatorBuilder: (_, _) => const Divider(height: 1, color: _slate100),
-                              itemBuilder: (context, i) {
-                                final st = filtered[i];
-                                final isSelected = st.id == _activeStudent?.id;
-                                return ListTile(
-                                  dense: true,
-                                  contentPadding: const EdgeInsets.symmetric(horizontal: 8, vertical: 2),
-                                  leading: StudentAvatar(
-                                    name: st.fullName,
-                                    photoUrl: st.photoUrl,
-                                    gender: st.gender,
-                                    radius: 18,
-                                    badgeText: st.rollNumber,
-                                  ),
-                                  title: Text(st.fullName,
-                                      style: TextStyle(
-                                          fontSize: 13,
-                                          fontWeight: isSelected ? FontWeight.w900 : FontWeight.w700,
-                                          color: isSelected ? const Color(0xFF166534) : AppColors.textPrimary)),
-                                  subtitle: Text('S/O ${st.fatherOrGuardianName} • Adm #${st.admissionNumber}',
-                                      style: const TextStyle(fontSize: 11, color: AppColors.textSecondary)),
-                                  trailing: isSelected
-                                      ? const Icon(Icons.check_circle_rounded, color: Color(0xFF166534), size: 20)
-                                      : null,
-                                  onTap: () {
-                                    Navigator.pop(ctx);
-                                    _selectStudent(st);
-                                  },
-                                );
-                              },
-                            ),
-                    ),
-                  ],
-                );
-              },
-            );
-          },
-        );
-      },
     );
   }
 

@@ -1,3 +1,5 @@
+import 'dart:io';
+import 'dart:typed_data';
 import 'package:flutter/material.dart';
 import 'package:get/get.dart';
 import 'package:pdf/pdf.dart';
@@ -5,10 +7,16 @@ import 'package:pdf/widgets.dart' as pw;
 import 'package:printing/printing.dart';
 import 'package:qr_flutter/qr_flutter.dart';
 import '../../../core/database/app_database.dart';
+import '../../../core/services/cloud_storage_service.dart';
 import '../../../core/theme/app_theme.dart';
-import '../../../core/widgets/student_avatar.dart';
+import '../../pdf_reports/pdf_generator_service.dart';
 import '../students_controller.dart';
 
+/// Professional Student Identity Card — ISO/IEC 7810 ID-1 (CR80) portrait.
+///
+/// Physical size: 54.0 mm x 85.6 mm (153.07 pt x 242.65 pt, ratio 1 : 1.585).
+/// Every measurement is in PDF points; the on-screen preview is the same
+/// layout uniformly scaled, so what you see is exactly what prints.
 class StudentIdCardView extends StatefulWidget {
   final Student student;
   final String schoolName;
@@ -27,102 +35,549 @@ class StudentIdCardView extends StatefulWidget {
   State<StudentIdCardView> createState() => _StudentIdCardViewState();
 }
 
+// ─── Geometry (points) ────────────────────────────────────────────────────
+const double _kW = 54.0 * PdfPageFormat.mm; // 153.07
+const double _kH = 85.6 * PdfPageFormat.mm; // 242.65
+const double _kRadius = 3.18 * PdfPageFormat.mm; // CR80 corner radius
+const double _kPhoto = 56;
+const double _kRowH = 10;
+const double _kRowGap = 1.6;
+const double _kQrBox = 44;
+
+// ─── Palette ──────────────────────────────────────────────────────────────
+const int _cBg = 0xFF0B3D2E; // deep forest green
+const int _cBgSoft = 0xFF0F4D3A; // decorative blobs
+const int _cWave = 0xFF1F8A5B; // accent wave
+const int _cGold = 0xFFD4A62A; // gold accent
+const int _cPanel = 0xFFF2FBF6; // light panel
+const int _cRow = 0xFFDDEFE5; // info row
+const int _cMint = 0xFFA7E9C9; // light text on dark
+const int _cInk = 0xFF0F172A;
+const int _cGreenText = 0xFF0B3D2E;
+
+/// Vector shapes shared by screen + PDF.  Ops: ['M',x,y] ['L',x,y] ['C',x1,y1,x2,y2,x,y]
+class _Shape {
+  final int color;
+  final List<List<Object>> ops;
+  const _Shape(this.color, this.ops);
+}
+
+const double _w = _kW;
+final List<_Shape> _shapes = [
+  // Soft decorative blobs on the dark background
+  const _Shape(_cBgSoft, [
+    ['M', 0.0, 0.0], ['L', 52.0, 0.0], ['C', 40.0, 18.0, 18.0, 30.0, 0.0, 34.0], ['L', 0.0, 0.0],
+  ]),
+  const _Shape(_cBgSoft, [
+    ['M', _w, 200.0], ['C', 130.0, 215.0, 120.0, 232.0, 118.0, 242.65], ['L', _w, 242.65], ['L', _w, 200.0],
+  ]),
+  // Upper accent wave (sits just above the panel)
+  const _Shape(_cWave, [
+    ['M', 0.0, 60.0], ['C', 42.0, 40.0, 100.0, 82.0, _w, 50.0],
+    ['L', _w, 60.0], ['C', 100.0, 92.0, 42.0, 50.0, 0.0, 70.0], ['L', 0.0, 60.0],
+  ]),
+  // Thin gold line on the upper edge
+  const _Shape(_cGold, [
+    ['M', 0.0, 69.0], ['C', 42.0, 49.0, 100.0, 91.0, _w, 59.0],
+    ['L', _w, 61.0], ['C', 100.0, 93.0, 42.0, 51.0, 0.0, 71.0], ['L', 0.0, 69.0],
+  ]),
+  // Main light panel
+  const _Shape(_cPanel, [
+    ['M', 0.0, 71.0], ['C', 42.0, 51.0, 100.0, 93.0, _w, 61.0],
+    ['L', _w, 168.0], ['C', 112.0, 184.0, 48.0, 156.0, 0.0, 176.0], ['L', 0.0, 71.0],
+  ]),
+  // Lower accent wave
+  const _Shape(_cWave, [
+    ['M', 0.0, 176.0], ['C', 48.0, 156.0, 112.0, 184.0, _w, 168.0],
+    ['L', _w, 176.0], ['C', 112.0, 192.0, 48.0, 164.0, 0.0, 184.0], ['L', 0.0, 176.0],
+  ]),
+];
+
+class _WavePainter extends CustomPainter {
+  final double s;
+  _WavePainter(this.s);
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    for (final sh in _shapes) {
+      final p = Path();
+      for (final op in sh.ops) {
+        final v = op.sublist(1).map((e) => (e as double) * s).toList();
+        switch (op[0]) {
+          case 'M':
+            p.moveTo(v[0], v[1]);
+          case 'L':
+            p.lineTo(v[0], v[1]);
+          case 'C':
+            p.cubicTo(v[0], v[1], v[2], v[3], v[4], v[5]);
+        }
+      }
+      p.close();
+      canvas.drawPath(p, Paint()..color = Color(sh.color)..isAntiAlias = true);
+    }
+  }
+
+  @override
+  bool shouldRepaint(covariant _WavePainter old) => old.s != s;
+}
+
+void _pdfWaves(PdfGraphics g, PdfPoint size) {
+  final h = size.y; // PDF origin is bottom-left → flip Y
+  for (final sh in _shapes) {
+    g.setFillColor(PdfColor.fromInt(sh.color));
+    for (final op in sh.ops) {
+      final v = op.sublist(1).map((e) => e as double).toList();
+      switch (op[0]) {
+        case 'M':
+          g.moveTo(v[0], h - v[1]);
+        case 'L':
+          g.lineTo(v[0], h - v[1]);
+        case 'C':
+          g.curveTo(v[0], h - v[1], v[2], h - v[3], v[4], h - v[5]);
+      }
+    }
+    g.closePath();
+    g.fillPath();
+  }
+}
+
 class _StudentIdCardViewState extends State<StudentIdCardView> {
   late Student _currentStudent;
+  School? _school;
+  Uint8List? _photoBytes;
 
   @override
   void initState() {
     super.initState();
     _currentStudent = widget.student;
+    _loadSchool();
+    _loadPhoto();
   }
 
+  Future<void> _loadSchool() async {
+    try {
+      final repo = Get.find<StudentsController>().studentRepository;
+      final sch = await repo.getSchool(_currentStudent.schoolId);
+      if (mounted) setState(() => _school = sch);
+    } catch (_) {}
+  }
+
+  Future<void> _loadPhoto() async {
+    final url = _currentStudent.photoUrl;
+    if (url == null || url.trim().isEmpty) return;
+    try {
+      final resolved = CloudStorageService.resolveUrlOrPath(url);
+      File? f;
+      if (resolved.startsWith('http://') || resolved.startsWith('https://')) {
+        f = await CloudStorageService.instance.getCachedFileForRemoteUrl(resolved);
+      } else {
+        f = File(resolved);
+      }
+      if (f != null && await f.exists()) {
+        final bytes = await f.readAsBytes();
+        if (mounted) setState(() => _photoBytes = bytes);
+      }
+    } catch (_) {}
+  }
+
+  // ─── Data ───────────────────────────────────────────────────────────────
+  String get _schoolName {
+    final n = _school?.name.trim() ?? '';
+    if (n.isNotEmpty) return n.toUpperCase();
+    final w = widget.schoolName.trim();
+    return (w.isNotEmpty ? w : 'Government Primary School').toUpperCase();
+  }
+
+  String get _emis => _school?.code.trim() ?? '';
+
+  String get _session {
+    final s = _school?.academicYearStart ?? '';
+    final e = _school?.academicYearEnd ?? '';
+    if (s.length >= 4 && e.length >= 4 && s.substring(0, 4) != e.substring(0, 4)) {
+      return '${s.substring(0, 4)}-${e.substring(0, 4)}';
+    }
+    final now = DateTime.now();
+    final y = now.month >= 4 ? now.year : now.year - 1; // KPK session starts in April
+    return '$y-${y + 1}';
+  }
+
+  String get _initial {
+    final n = _currentStudent.fullName.trim();
+    return n.isNotEmpty ? n.substring(0, 1).toUpperCase() : 'S';
+  }
+
+  List<MapEntry<String, String>> get _rows => [
+        MapEntry(
+          _currentStudent.gender.toLowerCase() == 'female' ? 'D/O' : 'S/O',
+          _currentStudent.fatherOrGuardianName.toUpperCase(),
+        ),
+        MapEntry('CLASS', '${widget.className} - ${widget.sectionName}'.toUpperCase()),
+        MapEntry('ROLL NO', _currentStudent.rollNumber ?? '-'),
+        MapEntry('ADMISSION NO', _currentStudent.admissionNumber),
+      ];
+
+  // ─── PRINT ──────────────────────────────────────────────────────────────
   Future<void> _printIdCardPdf() async {
-    final doc = pw.Document();
+    final assets = await PdfGeneratorService.preloadPdfAssets();
+    final regular =
+        assets.regularFontBytes.isNotEmpty ? pw.Font.ttf(assets.regularFontBytes.buffer.asByteData()) : null;
+    final bold = assets.boldFontBytes.isNotEmpty ? pw.Font.ttf(assets.boldFontBytes.buffer.asByteData()) : null;
+    final logo = (assets.kpkGovtLogoBytes?.isNotEmpty ?? false) ? pw.MemoryImage(assets.kpkGovtLogoBytes!) : null;
+    final photo = (_photoBytes?.isNotEmpty ?? false) ? pw.MemoryImage(_photoBytes!) : null;
+
+    pw.TextStyle t(double size, {bool b = false, int color = _cInk, double ls = 0}) => pw.TextStyle(
+          font: b ? bold : regular,
+          fontWeight: b ? pw.FontWeight.bold : pw.FontWeight.normal,
+          fontSize: size,
+          color: PdfColor.fromInt(color),
+          letterSpacing: ls,
+        );
+
+    final doc = pw.Document(title: 'Student ID Card - ${_currentStudent.fullName}');
     doc.addPage(
       pw.Page(
-        pageFormat: PdfPageFormat.a4,
-        margin: const pw.EdgeInsets.all(36),
-        build: (context) => pw.Center(
-          child: pw.Container(
-            width: 260,
-            padding: const pw.EdgeInsets.all(16),
-            decoration: pw.BoxDecoration(
-              border: pw.Border.all(color: PdfColors.green900, width: 2),
-              borderRadius: const pw.BorderRadius.all(pw.Radius.circular(12)),
-            ),
-            child: pw.Column(
-              mainAxisSize: pw.MainAxisSize.min,
-              children: [
-                pw.Container(
-                  width: double.infinity,
-                  padding: const pw.EdgeInsets.all(10),
-                  color: PdfColors.green900,
-                  child: pw.Column(
-                    children: [
-                      pw.Text(
-                        widget.schoolName,
-                        style: pw.TextStyle(color: PdfColors.white, fontWeight: pw.FontWeight.bold, fontSize: 11),
-                        textAlign: pw.TextAlign.center,
-                      ),
-                      pw.SizedBox(height: 2),
-                      pw.Text(
-                        'GOVT OF KHYBER PAKHTUNKHWA • E&SED',
-                        style: pw.TextStyle(color: PdfColors.green100, fontSize: 7, fontWeight: pw.FontWeight.bold),
-                        textAlign: pw.TextAlign.center,
-                      ),
-                    ],
+        // Page == card. 1:1 on PVC card printers; on A4 print at "Actual size".
+        pageFormat: const PdfPageFormat(_kW, _kH, marginAll: 0),
+        build: (_) => pw.Container(
+          width: _kW,
+          height: _kH,
+          color: const PdfColor.fromInt(_cBg),
+          child: pw.Stack(
+            children: [
+              pw.CustomPaint(size: const PdfPoint(_kW, _kH), painter: _pdfWaves),
+              pw.Column(
+                children: [
+                  pw.SizedBox(height: 8),
+                  // School header
+                  pw.Padding(
+                    padding: const pw.EdgeInsets.symmetric(horizontal: 9),
+                    child: pw.Row(
+                      children: [
+                        pw.Container(
+                          width: 18,
+                          height: 18,
+                          padding: const pw.EdgeInsets.all(1),
+                          decoration: const pw.BoxDecoration(color: PdfColors.white, shape: pw.BoxShape.circle),
+                          child: logo != null ? pw.ClipOval(child: pw.Image(logo, fit: pw.BoxFit.cover)) : pw.SizedBox(),
+                        ),
+                        pw.SizedBox(width: 4),
+                        pw.Expanded(
+                          child: pw.Column(
+                            crossAxisAlignment: pw.CrossAxisAlignment.start,
+                            children: [
+                              pw.Text(_schoolName, style: t(5.6, b: true, color: 0xFFFFFFFF), maxLines: 2),
+                              pw.SizedBox(height: 1),
+                              pw.Text(
+                                _emis.isNotEmpty ? 'EMIS CODE: $_emis' : 'STUDENT IDENTITY CARD',
+                                style: t(3.8, color: _cMint, ls: 0.3),
+                              ),
+                            ],
+                          ),
+                        ),
+                      ],
+                    ),
                   ),
-                ),
-                pw.SizedBox(height: 12),
-                pw.Text(
-                  _currentStudent.fullName,
-                  style: pw.TextStyle(fontSize: 14, fontWeight: pw.FontWeight.bold),
-                ),
-                pw.SizedBox(height: 3),
-                pw.Text(
-                  'Father: ${_currentStudent.fatherOrGuardianName}',
-                  style: const pw.TextStyle(fontSize: 9, color: PdfColors.grey700),
-                ),
-                pw.SizedBox(height: 10),
-                pw.Row(
-                  mainAxisAlignment: pw.MainAxisAlignment.spaceAround,
-                  children: [
-                    pw.Text('Class: ${widget.className}', style: pw.TextStyle(fontSize: 8.5, fontWeight: pw.FontWeight.bold)),
-                    pw.Text('Roll: ${_currentStudent.rollNumber ?? "-"}', style: pw.TextStyle(fontSize: 8.5, fontWeight: pw.FontWeight.bold)),
-                    pw.Text('Adm: ${_currentStudent.admissionNumber}', style: pw.TextStyle(fontSize: 8.5, fontWeight: pw.FontWeight.bold)),
-                  ],
-                ),
-                pw.SizedBox(height: 12),
-                pw.BarcodeWidget(
-                  barcode: pw.Barcode.qrCode(),
-                  data: _currentStudent.qrToken,
-                  width: 110,
-                  height: 110,
-                ),
-                pw.SizedBox(height: 6),
-                pw.Text(
-                  'TOKEN: ${_currentStudent.qrToken}',
-                  style: const pw.TextStyle(fontSize: 7, color: PdfColors.grey600),
-                ),
-                pw.SizedBox(height: 12),
-                pw.Row(
-                  mainAxisAlignment: pw.MainAxisAlignment.spaceBetween,
-                  children: [
-                    pw.Text('Session 2026-27', style: const pw.TextStyle(fontSize: 7.5)),
-                    pw.Text('Head Teacher Stamp & Sign', style: pw.TextStyle(fontSize: 7.5, fontWeight: pw.FontWeight.bold)),
-                  ],
-                ),
-              ],
-            ),
+                  pw.SizedBox(height: 5),
+                  pw.Text('STUDENT ID', style: t(10, color: _cMint, ls: 1.5)),
+                  pw.SizedBox(height: 3),
+                  // Photo with gold ring
+                  pw.Container(
+                    width: _kPhoto,
+                    height: _kPhoto,
+                    padding: const pw.EdgeInsets.all(1.6),
+                    decoration: const pw.BoxDecoration(color: PdfColor.fromInt(_cGold), shape: pw.BoxShape.circle),
+                    child: pw.Container(
+                      padding: const pw.EdgeInsets.all(1.4),
+                      decoration: const pw.BoxDecoration(color: PdfColors.white, shape: pw.BoxShape.circle),
+                      child: pw.ClipOval(
+                        child: photo != null
+                            ? pw.Image(photo, fit: pw.BoxFit.cover)
+                            : pw.Container(
+                                color: const PdfColor.fromInt(_cRow),
+                                alignment: pw.Alignment.center,
+                                child: pw.Text(_initial, style: t(20, b: true, color: _cGreenText)),
+                              ),
+                      ),
+                    ),
+                  ),
+                  pw.SizedBox(height: 4),
+                  // Name
+                  pw.Container(
+                    height: 12,
+                    padding: const pw.EdgeInsets.symmetric(horizontal: 8),
+                    alignment: pw.Alignment.center,
+                    child: pw.FittedBox(
+                      fit: pw.BoxFit.scaleDown,
+                      child: pw.Text(_currentStudent.fullName.toUpperCase(), style: t(9, b: true, color: _cGreenText)),
+                    ),
+                  ),
+                  pw.SizedBox(height: 3),
+                  // Info rows
+                  pw.Padding(
+                    padding: const pw.EdgeInsets.symmetric(horizontal: 10),
+                    child: pw.Column(
+                      children: _rows
+                          .map((r) => pw.Container(
+                                height: _kRowH,
+                                margin: const pw.EdgeInsets.only(bottom: _kRowGap),
+                                padding: const pw.EdgeInsets.symmetric(horizontal: 4),
+                                decoration: const pw.BoxDecoration(
+                                  color: PdfColor.fromInt(_cRow),
+                                  borderRadius: pw.BorderRadius.all(pw.Radius.circular(2.5)),
+                                ),
+                                child: pw.Row(
+                                  children: [
+                                    pw.Text(r.key, style: t(4.4, b: true, color: _cGreenText, ls: 0.2)),
+                                    pw.SizedBox(width: 4),
+                                    pw.Expanded(
+                                      child: pw.Text(r.value,
+                                          style: t(5, b: true), textAlign: pw.TextAlign.right, maxLines: 1),
+                                    ),
+                                  ],
+                                ),
+                              ))
+                          .toList(),
+                    ),
+                  ),
+                  pw.Spacer(),
+                  // Bottom: session | QR | signature
+                  pw.Padding(
+                    padding: const pw.EdgeInsets.symmetric(horizontal: 9),
+                    child: pw.Row(
+                      crossAxisAlignment: pw.CrossAxisAlignment.end,
+                      children: [
+                        pw.Expanded(
+                          child: pw.Column(
+                            crossAxisAlignment: pw.CrossAxisAlignment.start,
+                            children: [
+                              pw.Text('SESSION', style: t(3.6, color: _cMint, ls: 0.4)),
+                              pw.SizedBox(height: 1),
+                              pw.Text(_session, style: t(5.6, b: true, color: 0xFFFFFFFF)),
+                            ],
+                          ),
+                        ),
+                        pw.Container(
+                          width: _kQrBox,
+                          height: _kQrBox,
+                          padding: const pw.EdgeInsets.all(2.5),
+                          decoration: const pw.BoxDecoration(
+                            color: PdfColors.white,
+                            borderRadius: pw.BorderRadius.all(pw.Radius.circular(3)),
+                          ),
+                          child: pw.BarcodeWidget(
+                            barcode: pw.Barcode.qrCode(errorCorrectLevel: pw.BarcodeQRCorrectionLevel.medium),
+                            data: _currentStudent.qrToken,
+                            color: const PdfColor.fromInt(_cInk),
+                          ),
+                        ),
+                        pw.Expanded(
+                          child: pw.Column(
+                            crossAxisAlignment: pw.CrossAxisAlignment.end,
+                            children: [
+                              pw.Container(width: 30, height: 0.5, color: PdfColors.white),
+                              pw.SizedBox(height: 1.5),
+                              pw.Text('HEAD TEACHER', style: t(3.6, color: _cMint, ls: 0.4)),
+                            ],
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                  pw.SizedBox(height: 8),
+                ],
+              ),
+            ],
           ),
         ),
       ),
     );
 
-    final bytes = await doc.save();
     await Printing.sharePdf(
-      bytes: bytes,
-      filename: 'KPK_IDCard_${_currentStudent.admissionNumber}.pdf'.replaceAll(' ', '_'),
+      bytes: await doc.save(),
+      filename: 'Student_ID_${_currentStudent.admissionNumber}.pdf'.replaceAll(' ', '_'),
+    );
+  }
+
+  // ─── SCREEN PREVIEW (same layout × s) ───────────────────────────────────
+  Widget _buildCard(double s) {
+    TextStyle t(double size, {bool b = false, int color = _cInk, double ls = 0}) => TextStyle(
+          fontSize: size * s,
+          fontWeight: b ? FontWeight.w700 : FontWeight.w400,
+          color: Color(color),
+          letterSpacing: ls * s,
+          height: 1.15,
+        );
+
+    return Container(
+      width: _kW * s,
+      height: _kH * s,
+      decoration: BoxDecoration(
+        color: const Color(_cBg),
+        borderRadius: BorderRadius.circular(_kRadius * s),
+        boxShadow: [
+          BoxShadow(color: Colors.black.withValues(alpha: 0.25), blurRadius: 28, offset: const Offset(0, 12)),
+        ],
+      ),
+      child: ClipRRect(
+        borderRadius: BorderRadius.circular(_kRadius * s),
+        child: Stack(
+          children: [
+            Positioned.fill(child: CustomPaint(painter: _WavePainter(s))),
+            Column(
+              children: [
+                SizedBox(height: 8 * s),
+                // School header
+                Padding(
+                  padding: EdgeInsets.symmetric(horizontal: 9 * s),
+                  child: Row(
+                    children: [
+                      Container(
+                        width: 18 * s,
+                        height: 18 * s,
+                        decoration: const BoxDecoration(color: Colors.white, shape: BoxShape.circle),
+                        child: Icon(Icons.school_rounded, size: 12 * s, color: const Color(_cBg)),
+                      ),
+                      SizedBox(width: 4 * s),
+                      Expanded(
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            Text(_schoolName,
+                                style: t(5.6, b: true, color: 0xFFFFFFFF), maxLines: 2, overflow: TextOverflow.ellipsis),
+                            SizedBox(height: 1 * s),
+                            Text(
+                              _emis.isNotEmpty ? 'EMIS CODE: $_emis' : 'STUDENT IDENTITY CARD',
+                              style: t(3.8, color: _cMint, ls: 0.3),
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                            ),
+                          ],
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+                SizedBox(height: 5 * s),
+                Text('STUDENT ID', style: t(10, color: _cMint, ls: 1.5)),
+                SizedBox(height: 3 * s),
+                // Photo with gold ring
+                Container(
+                  width: _kPhoto * s,
+                  height: _kPhoto * s,
+                  padding: EdgeInsets.all(1.6 * s),
+                  decoration: const BoxDecoration(color: Color(_cGold), shape: BoxShape.circle),
+                  child: Container(
+                    padding: EdgeInsets.all(1.4 * s),
+                    decoration: const BoxDecoration(color: Colors.white, shape: BoxShape.circle),
+                    child: ClipOval(
+                      child: _photoBytes != null
+                          ? Image.memory(_photoBytes!, fit: BoxFit.cover)
+                          : Container(
+                              color: const Color(_cRow),
+                              alignment: Alignment.center,
+                              child: Text(_initial, style: t(20, b: true, color: _cGreenText)),
+                            ),
+                    ),
+                  ),
+                ),
+                SizedBox(height: 4 * s),
+                // Name
+                Container(
+                  height: 12 * s,
+                  padding: EdgeInsets.symmetric(horizontal: 8 * s),
+                  alignment: Alignment.center,
+                  child: FittedBox(
+                    fit: BoxFit.scaleDown,
+                    child: Text(_currentStudent.fullName.toUpperCase(), style: t(9, b: true, color: _cGreenText)),
+                  ),
+                ),
+                SizedBox(height: 3 * s),
+                // Info rows
+                Padding(
+                  padding: EdgeInsets.symmetric(horizontal: 10 * s),
+                  child: Column(
+                    children: _rows
+                        .map((r) => Container(
+                              height: _kRowH * s,
+                              margin: EdgeInsets.only(bottom: _kRowGap * s),
+                              padding: EdgeInsets.symmetric(horizontal: 4 * s),
+                              decoration: BoxDecoration(
+                                color: const Color(_cRow),
+                                borderRadius: BorderRadius.circular(2.5 * s),
+                              ),
+                              child: Row(
+                                children: [
+                                  Text(r.key, style: t(4.4, b: true, color: _cGreenText, ls: 0.2)),
+                                  SizedBox(width: 4 * s),
+                                  Expanded(
+                                    child: Text(r.value,
+                                        style: t(5, b: true),
+                                        textAlign: TextAlign.right,
+                                        maxLines: 1,
+                                        overflow: TextOverflow.ellipsis),
+                                  ),
+                                ],
+                              ),
+                            ))
+                        .toList(),
+                  ),
+                ),
+                const Spacer(),
+                // Bottom: session | QR | signature
+                Padding(
+                  padding: EdgeInsets.symmetric(horizontal: 9 * s),
+                  child: Row(
+                    crossAxisAlignment: CrossAxisAlignment.end,
+                    children: [
+                      Expanded(
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            Text('SESSION', style: t(3.6, color: _cMint, ls: 0.4)),
+                            SizedBox(height: 1 * s),
+                            Text(_session, style: t(5.6, b: true, color: 0xFFFFFFFF)),
+                          ],
+                        ),
+                      ),
+                      Container(
+                        width: _kQrBox * s,
+                        height: _kQrBox * s,
+                        padding: EdgeInsets.all(2.5 * s),
+                        decoration: BoxDecoration(
+                          color: Colors.white,
+                          borderRadius: BorderRadius.circular(3 * s),
+                        ),
+                        child: QrImageView(
+                          data: _currentStudent.qrToken,
+                          version: QrVersions.auto,
+                          padding: EdgeInsets.zero,
+                          errorCorrectionLevel: QrErrorCorrectLevel.M,
+                          eyeStyle: const QrEyeStyle(eyeShape: QrEyeShape.square, color: Color(_cInk)),
+                          dataModuleStyle: const QrDataModuleStyle(
+                            dataModuleShape: QrDataModuleShape.square,
+                            color: Color(_cInk),
+                          ),
+                        ),
+                      ),
+                      Expanded(
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.end,
+                          children: [
+                            Container(width: 30 * s, height: 0.5 * s, color: Colors.white),
+                            SizedBox(height: 1.5 * s),
+                            Text('HEAD TEACHER', style: t(3.6, color: _cMint, ls: 0.4)),
+                          ],
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+                SizedBox(height: 8 * s),
+              ],
+            ),
+          ],
+        ),
+      ),
     );
   }
 
@@ -140,7 +595,7 @@ class _StudentIdCardViewState extends State<StudentIdCardView> {
           ],
         ),
         content: Text(
-          'This will generate a new cryptographic QR credential for ${_currentStudent.fullName} and permanently revoke the previous card (${_currentStudent.qrToken}).\n\nIf someone tries to scan the old card, the scanner will alert the teacher.',
+          'This will generate a new QR credential for ${_currentStudent.fullName} and permanently revoke the previous card.\n\nIf someone scans the old card, the gate scanner will reject it.',
           style: const TextStyle(fontSize: 13),
         ),
         actions: [
@@ -151,9 +606,7 @@ class _StudentIdCardViewState extends State<StudentIdCardView> {
               Navigator.pop(ctx);
               final updated = await studentsCtrl.rotateQrCode(_currentStudent);
               if (updated != null && mounted) {
-                setState(() {
-                  _currentStudent = updated;
-                });
+                setState(() => _currentStudent = updated);
               }
             },
             child: const Text('Rotate QR & Revoke Old'),
@@ -165,10 +618,14 @@ class _StudentIdCardViewState extends State<StudentIdCardView> {
 
   @override
   Widget build(BuildContext context) {
+    final screenW = MediaQuery.of(context).size.width;
+    final previewW = (screenW - 48).clamp(220.0, 320.0);
+    final s = previewW / _kW;
+
     return Scaffold(
-      backgroundColor: const Color(0xFFF1F5F9),
+      backgroundColor: const Color(0xFFE2E8F0),
       appBar: AppBar(
-        title: const Text('Student QR Identity Card'),
+        title: const Text('Student ID Card'),
         backgroundColor: AppColors.primaryDark,
         foregroundColor: Colors.white,
         actions: [
@@ -181,217 +638,44 @@ class _StudentIdCardViewState extends State<StudentIdCardView> {
       ),
       body: Center(
         child: SingleChildScrollView(
-          padding: const EdgeInsets.all(24.0),
+          padding: const EdgeInsets.symmetric(horizontal: 24, vertical: 24),
           child: Column(
             mainAxisSize: MainAxisSize.min,
             children: [
-              Container(
-                width: 325,
-                decoration: BoxDecoration(
-                  color: Colors.white,
-                  borderRadius: BorderRadius.circular(18),
-                  border: Border.all(color: const Color(0xFF0F5132), width: 2),
-                  boxShadow: [
-                    BoxShadow(
-                      color: Colors.black.withValues(alpha: 0.12),
-                      blurRadius: 20,
-                      offset: const Offset(0, 8),
-                    ),
-                  ],
-                ),
-                child: Column(
-                  children: [
-                    Container(
-                      margin: const EdgeInsets.only(top: 8),
-                      width: 48,
-                      height: 5,
-                      decoration: BoxDecoration(
-                        color: Colors.grey.shade300,
-                        borderRadius: BorderRadius.circular(10),
-                      ),
-                    ),
-                    const SizedBox(height: 8),
-                    Container(
-                      width: double.infinity,
-                      padding: const EdgeInsets.symmetric(vertical: 14, horizontal: 16),
-                      decoration: const BoxDecoration(
-                        gradient: LinearGradient(
-                          colors: [Color(0xFF0F5132), Color(0xFF14532D)],
-                        ),
-                      ),
-                      child: Column(
-                        children: [
-                          const Icon(Icons.school_rounded, color: Colors.white, size: 28),
-                          const SizedBox(height: 4),
-                          Text(
-                            widget.schoolName,
-                            style: const TextStyle(
-                              color: Colors.white,
-                              fontWeight: FontWeight.bold,
-                              fontSize: 13.5,
-                              letterSpacing: 0.3,
-                            ),
-                            textAlign: TextAlign.center,
-                          ),
-                          const SizedBox(height: 2),
-                          const Text(
-                            'GOVT OF KHYBER PAKHTUNKHWA • E&SED',
-                            style: TextStyle(
-                              color: Color(0xFF86EFAC),
-                              fontSize: 8.5,
-                              letterSpacing: 0.9,
-                              fontWeight: FontWeight.bold,
-                            ),
-                            textAlign: TextAlign.center,
-                          ),
-                        ],
-                      ),
-                    ),
-                    const SizedBox(height: 16),
-                    Stack(
-                      alignment: Alignment.center,
-                      children: [
-                        Container(
-                          width: 80,
-                          height: 80,
-                          decoration: BoxDecoration(
-                            shape: BoxShape.circle,
-                            border: Border.all(color: const Color(0xFFD97706), width: 2.5),
-                          ),
-                        ),
-                        StudentAvatar(
-                          name: _currentStudent.fullName,
-                          photoUrl: _currentStudent.photoUrl,
-                          gender: _currentStudent.gender,
-                          radius: 35,
-                        ),
-                      ],
-                    ),
-                    const SizedBox(height: 10),
-                    Padding(
-                      padding: const EdgeInsets.symmetric(horizontal: 12),
-                      child: Text(
-                        _currentStudent.fullName,
-                        style: const TextStyle(
-                          fontSize: 17,
-                          fontWeight: FontWeight.bold,
-                          color: AppColors.textPrimary,
-                        ),
-                        textAlign: TextAlign.center,
-                      ),
-                    ),
-                    const SizedBox(height: 2),
-                    Text(
-                      'Father: ${_currentStudent.fatherOrGuardianName}',
-                      style: TextStyle(fontSize: 12, color: Colors.grey.shade700, fontWeight: FontWeight.w500),
-                    ),
-                    const SizedBox(height: 14),
-                    Container(
-                      margin: const EdgeInsets.symmetric(horizontal: 16),
-                      padding: const EdgeInsets.symmetric(vertical: 10, horizontal: 12),
-                      decoration: BoxDecoration(
-                        color: const Color(0xFFF8FAFC),
-                        borderRadius: BorderRadius.circular(10),
-                        border: Border.all(color: AppColors.border),
-                      ),
-                      child: Row(
-                        mainAxisAlignment: MainAxisAlignment.spaceAround,
-                        children: [
-                          _cardBadge('CLASS', '${widget.className} (${widget.sectionName})'),
-                          Container(width: 1, height: 26, color: Colors.grey.shade300),
-                          _cardBadge('ROLL NO', _currentStudent.rollNumber ?? '-'),
-                          Container(width: 1, height: 26, color: Colors.grey.shade300),
-                          _cardBadge('ADMISSION', _currentStudent.admissionNumber),
-                        ],
-                      ),
-                    ),
-                    const SizedBox(height: 16),
-                    Container(
-                      padding: const EdgeInsets.all(10),
-                      decoration: BoxDecoration(
-                        color: Colors.white,
-                        border: Border.all(color: AppColors.border, width: 1.5),
-                        borderRadius: BorderRadius.circular(12),
-                      ),
-                      child: QrImageView(
-                        data: _currentStudent.qrToken,
-                        version: QrVersions.auto,
-                        size: 130.0,
-                        eyeStyle: const QrEyeStyle(
-                          eyeShape: QrEyeShape.square,
-                          color: Color(0xFF0F5132),
-                        ),
-                        dataModuleStyle: const QrDataModuleStyle(
-                          dataModuleShape: QrDataModuleShape.square,
-                          color: Color(0xFF0F172A),
-                        ),
-                      ),
-                    ),
-                    const SizedBox(height: 6),
-                    Text(
-                      'OPAQUE CREDENTIAL: ${_currentStudent.qrToken}',
-                      style: TextStyle(fontSize: 8, color: Colors.grey.shade600, fontFamily: 'monospace', fontWeight: FontWeight.bold),
-                    ),
-                    const SizedBox(height: 4),
-                    Text(
-                      'Zero personal information encoded in QR payload',
-                      style: TextStyle(fontSize: 8, color: Colors.teal.shade700, fontStyle: FontStyle.italic),
-                    ),
-                    const SizedBox(height: 14),
-                    Padding(
-                      padding: const EdgeInsets.symmetric(horizontal: 20),
-                      child: Row(
-                        mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                        children: [
-                          Column(
-                            crossAxisAlignment: CrossAxisAlignment.start,
-                            children: [
-                              Text('SESSION', style: TextStyle(fontSize: 8, color: Colors.grey.shade500)),
-                              const Text('2026-2027 (KPK)', style: TextStyle(fontSize: 10, fontWeight: FontWeight.bold)),
-                            ],
-                          ),
-                          Column(
-                            crossAxisAlignment: CrossAxisAlignment.end,
-                            children: [
-                              Container(width: 80, height: 1, color: Colors.grey.shade500),
-                              const SizedBox(height: 2),
-                              Text('HEAD TEACHER', style: TextStyle(fontSize: 8, color: Colors.grey.shade600, fontWeight: FontWeight.bold)),
-                            ],
-                          ),
-                        ],
-                      ),
-                    ),
-                    const SizedBox(height: 12),
-                  ],
-                ),
+              _buildCard(s),
+              const SizedBox(height: 12),
+              const Text(
+                'CR80 standard  •  54 × 85.6 mm  •  Portrait',
+                style: TextStyle(fontSize: 11, color: Color(0xFF64748B), fontWeight: FontWeight.w600),
               ),
-              const SizedBox(height: 20),
+              const SizedBox(height: 18),
               SizedBox(
-                width: 325,
+                width: previewW,
                 height: 48,
                 child: ElevatedButton.icon(
                   style: ElevatedButton.styleFrom(
-                    backgroundColor: AppColors.primary,
+                    backgroundColor: const Color(_cBg),
                     foregroundColor: Colors.white,
+                    elevation: 0,
                     shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
                   ),
-                  icon: const Icon(Icons.print_rounded),
-                  label: const Text('PRINT / EXPORT PDF ID CARD', style: TextStyle(fontWeight: FontWeight.bold)),
+                  icon: const Icon(Icons.print_rounded, size: 20),
+                  label: const Text('PRINT ID CARD', style: TextStyle(fontWeight: FontWeight.bold)),
                   onPressed: _printIdCardPdf,
                 ),
               ),
               const SizedBox(height: 10),
               SizedBox(
-                width: 325,
-                height: 44,
+                width: previewW,
+                height: 42,
                 child: OutlinedButton.icon(
                   style: OutlinedButton.styleFrom(
                     foregroundColor: Colors.amber.shade900,
                     side: BorderSide(color: Colors.amber.shade800),
                     shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
                   ),
-                  icon: const Icon(Icons.key_off_rounded, size: 18),
-                  label: const Text('ROTATE LOST QR CREDENTIAL', style: TextStyle(fontWeight: FontWeight.bold, fontSize: 12)),
+                  icon: const Icon(Icons.key_off_rounded, size: 17),
+                  label: const Text('REPLACE LOST CARD QR', style: TextStyle(fontWeight: FontWeight.bold, fontSize: 12)),
                   onPressed: () => _confirmRotateQr(context),
                 ),
               ),
@@ -399,22 +683,6 @@ class _StudentIdCardViewState extends State<StudentIdCardView> {
           ),
         ),
       ),
-    );
-  }
-
-  Widget _cardBadge(String label, String value) {
-    return Column(
-      children: [
-        Text(
-          label,
-          style: TextStyle(fontSize: 8, fontWeight: FontWeight.bold, color: Colors.grey.shade600),
-        ),
-        const SizedBox(height: 2),
-        Text(
-          value,
-          style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 10, color: AppColors.textPrimary),
-        ),
-      ],
     );
   }
 }

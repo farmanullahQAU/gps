@@ -2,9 +2,11 @@ import 'dart:convert';
 import 'dart:io';
 import 'package:crypto/crypto.dart';
 import 'package:flutter/foundation.dart';
+import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import 'package:http/http.dart' as http;
 import 'package:path/path.dart' as p;
 import 'package:path_provider/path_provider.dart';
+import 'package:shared_preferences/shared_preferences.dart';
 
 /// Industry-Standard Local-First + Cloudflare R2 Photo Storage & Caching Service
 ///
@@ -12,15 +14,22 @@ import 'package:path_provider/path_provider.dart';
 /// 1. Permanent Local Storage: Copies temporary camera/gallery files from OS `/cache`
 ///    into `<appDocumentsDir>/gps_media/{category}/{entityId}_{hash}.jpg` so OS cache
 ///    eviction never breaks local offline avatars.
-/// 2. Background Cloud R2 Sync: Uploads photos to the Cloudflare Worker R2 endpoint
-///    (`/api/v1/media/upload`) when online, returning a permanent CDN URL or R2 path.
-/// 3. Disk Caching for Remote R2 Photos: Downloads remote R2 URLs once and caches
+/// 2. Cloud R2 Upload: Uploads photos to the authenticated Cloudflare Worker R2 endpoint
+///    (`POST /api/v1/media/upload`) when online, returning a permanent HTTPS URL.
+/// 3. Offline Sync Support: When created offline, stores the permanent local file path
+///    locally; when connectivity returns, `SyncRepository` uploads local files to R2
+///    before pushing records to Cloudflare D1 so D1 always stores real HTTPS URLs.
+/// 4. Disk Caching for Remote R2 Photos: Downloads remote R2 URLs once and caches
 ///    them on disk so avatars work 100% offline even on secondary synced devices.
 class CloudStorageService {
   CloudStorageService._();
   static final CloudStorageService instance = CloudStorageService._();
 
-  static const String baseUrl = 'https://myschool-api.pages.dev';
+  static const String baseUrl = 'https://api.maktabflow.com';
+  static const String _prefTokenKey = 'auth_jwt_token';
+  static const FlutterSecureStorage _secureStorage = FlutterSecureStorage(
+    aOptions: AndroidOptions(resetOnError: true),
+  );
 
   Directory? _mediaRootDir;
 
@@ -41,18 +50,56 @@ class CloudStorageService {
     return dir;
   }
 
+  /// Returns true when [rawPath] points to a local device file (not a preset or remote R2/HTTP URL).
+  static bool isLocalFilePath(String? rawPath) {
+    if (rawPath == null || rawPath.trim().isEmpty) return false;
+    final clean = rawPath.trim();
+    if (clean.startsWith('preset_') ||
+        clean.startsWith('http://') ||
+        clean.startsWith('https://') ||
+        clean.startsWith('/api/v1/media/') ||
+        clean.startsWith('/api/v1/avatars/') ||
+        clean.startsWith('/r2/')) {
+      return false;
+    }
+    return true;
+  }
+
   /// Resolves a raw photo path or R2 relative path into a full URL or local file path.
   static String resolveUrlOrPath(String? rawPath) {
     if (rawPath == null || rawPath.trim().isEmpty) return '';
     final clean = rawPath.trim();
     if (clean.startsWith('preset_')) return clean;
-    if (clean.startsWith('/r2/') || clean.startsWith('/api/v1/media/')) {
+    if (clean.startsWith('/r2/') ||
+        clean.startsWith('/api/v1/media/') ||
+        clean.startsWith('/api/v1/avatars/')) {
       return '$baseUrl$clean';
     }
     if (clean.startsWith('file://')) {
       return clean.replaceFirst('file://', '');
     }
     return clean;
+  }
+
+  /// Resolves the active JWT auth token for authenticated R2 uploads.
+  Future<String?> _resolveAuthToken(String? explicitToken) async {
+    if (explicitToken != null && explicitToken.trim().isNotEmpty) {
+      return explicitToken.trim();
+    }
+    try {
+      final secureToken = await _secureStorage.read(key: _prefTokenKey);
+      if (secureToken != null && secureToken.isNotEmpty) {
+        return secureToken;
+      }
+    } catch (_) {}
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      final legacyToken = prefs.getString(_prefTokenKey);
+      if (legacyToken != null && legacyToken.isNotEmpty) {
+        return legacyToken;
+      }
+    } catch (_) {}
+    return null;
   }
 
   /// Checks if we have a locally cached disk copy of a remote R2 URL.
@@ -78,13 +125,12 @@ class CloudStorageService {
     return null;
   }
 
-  /// Persists a picked image from temporary cache to permanent app storage AND
-  /// attempts upload to Cloudflare R2 if online.
+  /// Persists a picked image from temporary cache to permanent app storage immediately (0ms network wait).
   ///
-  /// [category]: `'students'` or `'staff'`
-  /// [entityId]: Student ID or Teacher User ID
-  /// [sourcePath]: Path returned by `ImagePicker` or existing `photoUrl`
-  /// [authToken]: Optional JWT token for authenticated R2 bucket upload
+  /// True Offline-First Architecture:
+  /// Never blocks the user interface waiting on a slow 2G/3G network upload during enrollment or profile edit.
+  /// Always saves the permanent local file path immediately, and `SyncRepository` uploads the file to
+  /// Cloudflare R2 in the background before pushing the record to Cloudflare D1.
   Future<String?> persistAndUploadPhoto({
     required String category,
     required String entityId,
@@ -95,12 +141,10 @@ class CloudStorageService {
     final cleanSource = sourcePath.trim();
 
     // Presets or already-uploaded cloud URLs do not need re-copying
-    if (cleanSource.startsWith('preset_') ||
-        cleanSource.startsWith('http://') ||
-        cleanSource.startsWith('https://') ||
-        cleanSource.startsWith('/r2/') ||
-        cleanSource.startsWith('/api/v1/media/')) {
-      return cleanSource;
+    if (!isLocalFilePath(cleanSource)) {
+      return cleanSource.startsWith('/api/v1/') || cleanSource.startsWith('/r2/')
+          ? resolveUrlOrPath(cleanSource)
+          : cleanSource;
     }
 
     final filePath = cleanSource.startsWith('file://')
@@ -108,10 +152,10 @@ class CloudStorageService {
         : cleanSource;
     final srcFile = File(filePath);
     if (!srcFile.existsSync()) {
-      return cleanSource;
+      return null;
     }
 
-    // 1. Copy from volatile OS cache into permanent app media directory
+    // Copy from volatile OS cache into permanent app media directory immediately
     String permanentLocalPath = srcFile.path;
     try {
       final dir = await _getMediaDir(category);
@@ -124,28 +168,6 @@ class CloudStorageService {
         await destFile.writeAsBytes(bytes, flush: true);
       }
       permanentLocalPath = destFile.path;
-
-      // 2. Attempt upload to Cloudflare R2 bucket if online
-      final r2Url = await _uploadBytesToCloudflareR2(
-        category: category,
-        entityId: entityId,
-        fileName: p.basename(destFile.path),
-        bytes: bytes,
-        authToken: authToken,
-      );
-      if (r2Url != null && r2Url.isNotEmpty) {
-        // Also pre-populate the R2 local cache so this device never re-downloads its own upload
-        try {
-          final fullUrl = resolveUrlOrPath(r2Url);
-          final hash = md5.convert(utf8.encode(fullUrl)).toString();
-          final cacheDir = await _getMediaDir('r2_cache');
-          final cacheFile = File(p.join(cacheDir.path, 'r2_$hash$ext'));
-          if (!cacheFile.existsSync()) {
-            await cacheFile.writeAsBytes(bytes, flush: true);
-          }
-        } catch (_) {}
-        return r2Url;
-      }
     } catch (e) {
       debugPrint('CloudStorageService persist error: $e');
     }
@@ -153,20 +175,76 @@ class CloudStorageService {
     return permanentLocalPath;
   }
 
-  /// Uploads binary image payload to Cloudflare R2 Worker endpoint (`/api/v1/media/upload`)
+  /// Uploads an existing local file (saved while offline) to Cloudflare R2 during sync.
+  /// Returns the permanent HTTPS R2 URL on success, or null if still offline/failed.
+  Future<String?> uploadLocalFileToR2({
+    required String category,
+    required String entityId,
+    required String localPath,
+    String? authToken,
+  }) async {
+    if (!isLocalFilePath(localPath)) {
+      return resolveUrlOrPath(localPath);
+    }
+
+    final filePath = localPath.trim().startsWith('file://')
+        ? localPath.trim().replaceFirst('file://', '')
+        : localPath.trim();
+    final file = File(filePath);
+    if (!file.existsSync()) {
+      return null;
+    }
+
+    final resolvedToken = await _resolveAuthToken(authToken);
+    if (resolvedToken == null || resolvedToken.startsWith('offline_token_')) {
+      return null;
+    }
+
+    try {
+      final bytes = await file.readAsBytes();
+      if (bytes.isEmpty) return null;
+      final ext = p.extension(file.path).isNotEmpty ? p.extension(file.path) : '.jpg';
+      final r2Url = await _uploadBytesToCloudflareR2(
+        category: category,
+        entityId: entityId,
+        fileName: p.basename(file.path),
+        bytes: bytes,
+        authToken: resolvedToken,
+      );
+      if (r2Url != null && r2Url.isNotEmpty) {
+        final fullUrl = resolveUrlOrPath(r2Url);
+        await _preCacheRemoteUrl(fullUrl, bytes, ext);
+        return fullUrl;
+      }
+    } catch (e) {
+      debugPrint('CloudStorageService sync upload error: $e');
+    }
+    return null;
+  }
+
+  Future<void> _preCacheRemoteUrl(String fullUrl, Uint8List bytes, String ext) async {
+    try {
+      final hash = md5.convert(utf8.encode(fullUrl)).toString();
+      final cacheDir = await _getMediaDir('r2_cache');
+      final cacheFile = File(p.join(cacheDir.path, 'r2_$hash$ext'));
+      if (!cacheFile.existsSync()) {
+        await cacheFile.writeAsBytes(bytes, flush: true);
+      }
+    } catch (_) {}
+  }
+
+  /// Uploads binary image payload to Cloudflare R2 Worker endpoint (`POST /api/v1/media/upload`)
   Future<String?> _uploadBytesToCloudflareR2({
     required String category,
     required String entityId,
     required String fileName,
     required Uint8List bytes,
-    String? authToken,
+    required String authToken,
   }) async {
     try {
       final uri = Uri.parse('$baseUrl/api/v1/media/upload');
       final request = http.MultipartRequest('POST', uri);
-      if (authToken != null && authToken.isNotEmpty) {
-        request.headers['Authorization'] = 'Bearer $authToken';
-      }
+      request.headers['Authorization'] = 'Bearer $authToken';
       request.fields['category'] = category;
       request.fields['entityId'] = entityId;
       request.files.add(
@@ -177,17 +255,19 @@ class CloudStorageService {
         ),
       );
 
-      final streamed = await request.send().timeout(const Duration(seconds: 8));
+      final streamed = await request.send().timeout(const Duration(seconds: 15));
       final response = await http.Response.fromStream(streamed);
       if (response.statusCode == 200 || response.statusCode == 201) {
         final data = jsonDecode(response.body) as Map<String, dynamic>;
-        final url = (data['url'] ?? data['r2Url'] ?? data['path'] ?? '').toString().trim();
+        final url = (data['url'] ?? data['avatarUrl'] ?? data['r2Url'] ?? data['path'] ?? '')
+            .toString()
+            .trim();
         if (url.isNotEmpty) {
           return url;
         }
       }
-    } catch (_) {
-      // Offline or endpoint unavailable — safely retain permanent local file path
+    } catch (e) {
+      debugPrint('CloudStorageService R2 upload error: $e');
     }
     return null;
   }

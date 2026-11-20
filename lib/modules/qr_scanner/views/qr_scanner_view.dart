@@ -2,7 +2,6 @@ import 'package:flutter/material.dart';
 import 'package:get/get.dart';
 import 'package:mobile_scanner/mobile_scanner.dart';
 import '../../../core/theme/app_theme.dart';
-import '../../../core/widgets/class_picker_sheet.dart';
 import '../qr_scanner_controller.dart';
 import '../../attendance/attendance_controller.dart';
 
@@ -181,58 +180,35 @@ class _QrScannerViewState extends State<QrScannerView> with TickerProviderStateM
                         ),
                       ),
 
-                      // Active Class and Section indicator pill with interactive switcher
-                      Flexible(
-                        child: InkWell(
-                          onTap: () => showClassPickerSheet(context, attendanceCtrl),
-                          borderRadius: BorderRadius.circular(24),
-                          child: Container(
-                            padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 7),
-                            decoration: BoxDecoration(
-                              color: Colors.black.withValues(alpha: 0.70),
-                              borderRadius: BorderRadius.circular(24),
-                              border: Border.all(color: Colors.white24, width: 0.8),
-                            ),
-                            child: Obx(() {
-                              final slot = attendanceCtrl.selectedTimeSlot.value;
-                              final cls = attendanceCtrl.selectedClass.value;
-                              final sec = attendanceCtrl.selectedSection.value;
-                              return Row(
-                                mainAxisSize: MainAxisSize.min,
-                                children: [
-                                  const Icon(Icons.school_rounded, size: 16, color: Color(0xFF34D399)),
-                                  const SizedBox(width: 6),
-                                  Flexible(
-                                    child: Text(
-                                      '${cls?.name ?? "Select Class"} • ${sec?.name ?? "Sec"}',
-                                      style: const TextStyle(color: Colors.white, fontWeight: FontWeight.bold, fontSize: 12),
-                                      overflow: TextOverflow.ellipsis,
-                                    ),
-                                  ),
-                                  const SizedBox(width: 5),
-                                  Container(
-                                    padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 1.5),
-                                    decoration: BoxDecoration(
-                                      color: slot == 1
-                                          ? Colors.amberAccent.withValues(alpha: 0.25)
-                                          : Colors.lightBlueAccent.withValues(alpha: 0.25),
-                                      borderRadius: BorderRadius.circular(6),
-                                    ),
-                                    child: Text(
-                                      slot == 1 ? '1st' : '2nd',
-                                      style: TextStyle(
-                                        fontSize: 9.5,
-                                        fontWeight: FontWeight.w900,
-                                        color: slot == 1 ? Colors.amberAccent : Colors.lightBlueAccent,
-                                      ),
-                                    ),
-                                  ),
-                                  const Icon(Icons.arrow_drop_down, color: Colors.white70, size: 16),
-                                ],
-                              );
-                            }),
+                      // Time slot badge (1st / 2nd)
+                      Obx(() {
+                        final slot = attendanceCtrl.selectedTimeSlot.value;
+                        return Container(
+                          padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
+                          decoration: BoxDecoration(
+                            color: Colors.black.withValues(alpha: 0.70),
+                            borderRadius: BorderRadius.circular(20),
+                            border: Border.all(color: Colors.white24, width: 0.8),
                           ),
-                        ),
+                          child: Text(
+                            slot == 1 ? '1st Time' : '2nd Time',
+                            style: TextStyle(
+                              fontSize: 11,
+                              fontWeight: FontWeight.w800,
+                              color: slot == 1 ? Colors.amberAccent : Colors.lightBlueAccent,
+                            ),
+                          ),
+                        );
+                      }),
+
+                      const Spacer(),
+
+                      // Camera toggle (front / back)
+                      _controlCircleButton(
+                        icon: Icons.cameraswitch_rounded,
+                        color: Colors.white,
+                        tooltip: 'Switch Camera',
+                        onPressed: () => controller.cameraController.switchCamera(),
                       ),
 
                       const SizedBox(width: 8),
@@ -274,55 +250,7 @@ class _QrScannerViewState extends State<QrScannerView> with TickerProviderStateM
             ),
           ),
 
-          // 6. Watermark target indicator right below reticle
-          Positioned(
-            top: (size.height / 2) + (boxSize / 2) + 16,
-            left: 0,
-            right: 0,
-            child: Center(
-              child: Obx(() {
-                final cls = attendanceCtrl.selectedClass.value;
-                final sec = attendanceCtrl.selectedSection.value;
-                final isClassMissing = cls == null;
-
-                return Container(
-                  padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 6),
-                  decoration: BoxDecoration(
-                    color: isClassMissing
-                        ? const Color(0xFFEF4444).withValues(alpha: 0.85)
-                        : Colors.black.withValues(alpha: 0.65),
-                    borderRadius: BorderRadius.circular(20),
-                    border: Border.all(
-                      color: isClassMissing ? Colors.redAccent : Colors.white24,
-                      width: 0.8,
-                    ),
-                  ),
-                  child: Row(
-                    mainAxisSize: MainAxisSize.min,
-                    children: [
-                      Icon(
-                        isClassMissing ? Icons.warning_amber_rounded : Icons.filter_center_focus_rounded,
-                        size: 14,
-                        color: isClassMissing ? Colors.white : const Color(0xFF34D399),
-                      ),
-                      const SizedBox(width: 6),
-                      Text(
-                        isClassMissing
-                            ? 'No class selected! Tap top bar to select class.'
-                            : 'Scanning strictly for: ${cls.name} • ${sec?.name ?? "Sec"}',
-                        style: const TextStyle(
-                          color: Colors.white,
-                          fontSize: 11.5,
-                          fontWeight: FontWeight.w600,
-                          letterSpacing: 0.2,
-                        ),
-                      ),
-                    ],
-                  ),
-                );
-              }),
-            ),
-          ),
+          // 6. Reticle area (clean viewfinder without class watermark)
 
           // 7. Bottom result card — shown after every scan event
           Positioned(
@@ -433,9 +361,6 @@ class _QrScannerViewState extends State<QrScannerView> with TickerProviderStateM
     final isError = status == 'invalid' ||
         status == 'wrong_school' ||
         status == 'ineligible' ||
-        status == 'wrong_class' ||
-        status == 'wrong_section' ||
-        status == 'no_class' ||
         status == 'revoked';
 
     Color activeBorderColor = Colors.white54;
@@ -516,11 +441,7 @@ class _QrScannerViewState extends State<QrScannerView> with TickerProviderStateM
                                 ? (status == 'late' ? 'MARKED LATE' : 'MARKED PRESENT')
                                 : (isWarning
                                     ? 'ALREADY SCANNED'
-                                    : (status == 'wrong_class'
-                                        ? 'WRONG CLASS'
-                                        : (status == 'wrong_section'
-                                            ? 'WRONG SECTION'
-                                            : 'INVALID QR'))),
+                                    : 'INVALID QR'),
                             style: TextStyle(
                               color: activeBorderColor,
                               fontSize: 13,
@@ -604,189 +525,6 @@ class _QrScannerViewState extends State<QrScannerView> with TickerProviderStateM
     bool isHeld,
   ) {
     final hasStudent = student != null;
-    final attCtrl = Get.find<AttendanceController>();
-    final activeClassName = attCtrl.selectedClass.value?.name ?? 'Selected Class';
-
-    // 1. CONCISE & PRECISE CLASS MISMATCH CARD
-    if (status == 'wrong_class') {
-      final enrolledName = controller.mismatchedClassName.value.isNotEmpty
-          ? controller.mismatchedClassName.value
-          : 'Other Class';
-
-      return Container(
-        padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 14),
-        decoration: BoxDecoration(
-          color: Colors.white,
-          borderRadius: BorderRadius.circular(16),
-          border: Border.all(color: const Color(0xFFFCA5A5), width: 1.5),
-          boxShadow: [
-            BoxShadow(
-              color: Colors.black.withValues(alpha: 0.25),
-              blurRadius: 16,
-              offset: const Offset(0, 4),
-            ),
-          ],
-        ),
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            Row(
-              children: [
-                Container(
-                  width: 44,
-                  height: 44,
-                  decoration: BoxDecoration(
-                    color: const Color(0xFFFEE2E2),
-                    borderRadius: BorderRadius.circular(12),
-                  ),
-                  child: const Icon(Icons.wrong_location_rounded, size: 24, color: Color(0xFFDC2626)),
-                ),
-                const SizedBox(width: 12),
-                Expanded(
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    mainAxisSize: MainAxisSize.min,
-                    children: [
-                      Text(
-                        hasStudent ? student.fullName : 'Class Mismatch',
-                        style: const TextStyle(fontSize: 15, fontWeight: FontWeight.bold, color: AppColors.textPrimary),
-                        overflow: TextOverflow.ellipsis,
-                      ),
-                      const SizedBox(height: 3),
-                      Text(
-                        'Enrolled in $enrolledName (Active: $activeClassName)',
-                        style: const TextStyle(fontSize: 12, fontWeight: FontWeight.w600, color: Color(0xFFDC2626)),
-                        overflow: TextOverflow.ellipsis,
-                      ),
-                    ],
-                  ),
-                ),
-              ],
-            ),
-            const SizedBox(height: 12),
-            Row(
-              children: [
-                Expanded(
-                  flex: 4,
-                  child: SizedBox(
-                    height: 40,
-                    child: OutlinedButton(
-                      style: OutlinedButton.styleFrom(
-                        foregroundColor: AppColors.textSecondary,
-                        side: const BorderSide(color: AppColors.border, width: 1.2),
-                        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
-                        padding: EdgeInsets.zero,
-                      ),
-                      onPressed: controller.resumeScanning,
-                      child: const Text('Scan Next', style: TextStyle(fontSize: 12.5, fontWeight: FontWeight.w700)),
-                    ),
-                  ),
-                ),
-                if (controller.mismatchedClassId.value.isNotEmpty) ...[
-                  const SizedBox(width: 8),
-                  Expanded(
-                    flex: 6,
-                    child: SizedBox(
-                      height: 40,
-                      child: ElevatedButton.icon(
-                        style: ElevatedButton.styleFrom(
-                          backgroundColor: const Color(0xFFDC2626),
-                          foregroundColor: Colors.white,
-                          elevation: 0,
-                          shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
-                          padding: const EdgeInsets.symmetric(horizontal: 10),
-                        ),
-                        icon: const Icon(Icons.swap_horiz_rounded, size: 16),
-                        label: Text(
-                          'Switch to $enrolledName',
-                          style: const TextStyle(fontSize: 12, fontWeight: FontWeight.bold),
-                          overflow: TextOverflow.ellipsis,
-                        ),
-                        onPressed: () => controller.switchToStudentClass(),
-                      ),
-                    ),
-                  ),
-                ],
-              ],
-            ),
-          ],
-        ),
-      );
-    }
-
-    // 2. CONCISE & PRECISE SECTION MISMATCH CARD
-    if (status == 'wrong_section') {
-      return Container(
-        padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 14),
-        decoration: BoxDecoration(
-          color: Colors.white,
-          borderRadius: BorderRadius.circular(16),
-          border: Border.all(color: const Color(0xFFFDBA74), width: 1.5),
-          boxShadow: [
-            BoxShadow(
-              color: Colors.black.withValues(alpha: 0.25),
-              blurRadius: 16,
-              offset: const Offset(0, 4),
-            ),
-          ],
-        ),
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            Row(
-              children: [
-                Container(
-                  width: 44,
-                  height: 44,
-                  decoration: BoxDecoration(
-                    color: const Color(0xFFFFEDD5),
-                    borderRadius: BorderRadius.circular(12),
-                  ),
-                  child: const Icon(Icons.group_off_rounded, size: 24, color: Color(0xFFEA580C)),
-                ),
-                const SizedBox(width: 12),
-                Expanded(
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    mainAxisSize: MainAxisSize.min,
-                    children: [
-                      Text(
-                        hasStudent ? student.fullName : 'Section Mismatch',
-                        style: const TextStyle(fontSize: 15, fontWeight: FontWeight.bold, color: AppColors.textPrimary),
-                        overflow: TextOverflow.ellipsis,
-                      ),
-                      const SizedBox(height: 3),
-                      Text(
-                        message,
-                        style: const TextStyle(fontSize: 12, fontWeight: FontWeight.w600, color: Color(0xFFEA580C)),
-                        overflow: TextOverflow.ellipsis,
-                      ),
-                    ],
-                  ),
-                ),
-              ],
-            ),
-            const SizedBox(height: 12),
-            SizedBox(
-              width: double.infinity,
-              height: 40,
-              child: OutlinedButton(
-                style: OutlinedButton.styleFrom(
-                  foregroundColor: AppColors.textSecondary,
-                  side: const BorderSide(color: AppColors.border, width: 1.2),
-                  shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
-                ),
-                onPressed: controller.resumeScanning,
-                child: const Text('Scan Next Student', style: TextStyle(fontSize: 12.5, fontWeight: FontWeight.w700)),
-              ),
-            ),
-          ],
-        ),
-      );
-    }
-
     // 3. STANDARD STATUS CARDS (PRESENT, LATE, ALREADY MARKED, OR IDLE)
     IconData statusIcon = Icons.qr_code_scanner_rounded;
     Color iconColor = AppColors.primary;

@@ -22,6 +22,8 @@ class ClassSummaryRow {
   final String className;
   final String sectionName;
   final int enrolledCount;
+  final int boysCount;
+  final int girlsCount;
   final int presentCount;
   final int absentCount;
   final int lateCount;
@@ -33,6 +35,8 @@ class ClassSummaryRow {
     required this.className,
     required this.sectionName,
     required this.enrolledCount,
+    this.boysCount = 0,
+    this.girlsCount = 0,
     required this.presentCount,
     required this.absentCount,
     required this.lateCount,
@@ -365,6 +369,54 @@ class PdfGeneratorService {
     return filtered;
   }
 
+  /// Filters section students for the given report period [startDate, endDate] and
+  /// sequentially assigns roll numbers `1..N` in natural order:
+  /// - Active students are always included.
+  /// - Struck-off / transferred / graduated students are included ONLY up to the month they left/were struck off;
+  ///   in subsequent months they are excluded and remaining students shift up to contiguous roll numbers 1..N.
+  static List<Student> filterAndReindexStudentsForPeriod({
+    required List<Student> activeStudents,
+    List<Student>? allSectionStudents,
+    required DateTime startDate,
+  }) {
+    int compareRoll(Student a, Student b) {
+      final rA = int.tryParse((a.rollNumber ?? '').trim());
+      final rB = int.tryParse((b.rollNumber ?? '').trim());
+      if (rA != null && rB != null) {
+        final cmp = rA.compareTo(rB);
+        if (cmp != 0) return cmp;
+      } else if (rA != null) {
+        return -1;
+      } else if (rB != null) {
+        return 1;
+      } else {
+        final cmp = (a.rollNumber ?? '').compareTo(b.rollNumber ?? '');
+        if (cmp != 0) return cmp;
+      }
+      return a.fullName.toLowerCase().compareTo(b.fullName.toLowerCase());
+    }
+
+    final source = (allSectionStudents != null && allSectionStudents.isNotEmpty)
+        ? List<Student>.from(allSectionStudents)
+        : List<Student>.from(activeStudents);
+    source.sort(compareRoll);
+
+    final filtered = source.where((s) {
+      if (s.isDeleted) return false;
+      if (s.status == 'active') return true;
+      // For inactive / struck-off / transferred / graduated students:
+      // keep them in the register for the month they were struck off, and exclude in following months.
+      final struckDt = DateTime.fromMillisecondsSinceEpoch(s.updatedAt);
+      if (startDate.year > struckDt.year ||
+          (startDate.year == struckDt.year && startDate.month > struckDt.month)) {
+        return false;
+      }
+      return true;
+    }).toList();
+
+    return filtered;
+  }
+
   // -------------------------------------------------------------
   // Report D: Class Attendance History & Summary Register
   // -------------------------------------------------------------
@@ -389,6 +441,12 @@ class PdfGeneratorService {
     final holidayKeys = holidays.map((h) => h.date).toSet();
     final periodHolidays = _holidaysInPeriod(holidays, startDate, endDate);
 
+    final reportStudents = filterAndReindexStudentsForPeriod(
+      activeStudents: students,
+      allSectionStudents: allSectionStudents,
+      startDate: startDate,
+    );
+
     final generalInstructionalDays = calculateEligibleInstructionalDays(
       startDate: startDate,
       endDate: endDate,
@@ -406,7 +464,7 @@ class PdfGeneratorService {
     );
 
     final statsMap = <String, Map<String, int>>{};
-    for (final s in students) {
+    for (final s in reportStudents) {
       statsMap[s.id] = {'units': 0, 'P': 0, 'A': 0, 'L': 0, 'Lve': 0, 'HD': 0};
     }
 
@@ -427,8 +485,9 @@ class PdfGeneratorService {
     }
 
     bool hasIncompleteDays = false;
-    final rows = List.generate(students.length, (index) {
-      final s = students[index];
+    final rows = List.generate(reportStudents.length, (index) {
+      final s = reportStudents[index];
+      final sequentialRoll = (index + 1).toString();
       final st = statsMap[s.id]!;
       final admittedMidPeriod =
           s.admissionDate.compareTo(startStr) > 0 && s.admissionDate.compareTo(endStr) <= 0;
@@ -448,11 +507,12 @@ class PdfGeneratorService {
       final pct = (units / denom * 100).clamp(0.0, 100.0).toStringAsFixed(1);
 
       return [
-        (index + 1).toString(),
+        sequentialRoll,
         s.admissionNumber,
-        s.rollNumber ?? '-',
+        sequentialRoll,
         _asciiSafe(s.fullName),
         _asciiSafe(s.fatherOrGuardianName),
+        _asciiSafe(s.gender),
         eligibleSessions.toString(),
         units.toString(),
         (st['P']! + st['L']!).toString(),
@@ -494,6 +554,7 @@ class PdfGeneratorService {
               'Roll',
               'Student Name',
               'Father Name',
+              'Gender',
               'Sessions (2x)',
               'Hazri (Units)',
               'Full (//)',
@@ -578,14 +639,22 @@ class PdfGeneratorService {
     for (final d in daysInPeriod) {
       headers.add(DateFormat('d').format(d));
     }
-    headers.addAll(['Att', 'Abs', 'Lve', 'Lt', '%']);
+    headers.addAll(['Att', 'Abs', 'Lve', 'Lt', '%', 'Remarks']);
 
     bool hasIncompleteDays = false;
     final rows = <List<String>>[];
 
-    for (final s in students) {
+    final reportStudents = filterAndReindexStudentsForPeriod(
+      activeStudents: students,
+      allSectionStudents: allSectionStudents,
+      startDate: startDate,
+    );
+
+    for (int idx = 0; idx < reportStudents.length; idx++) {
+      final s = reportStudents[idx];
+      final sequentialRoll = (idx + 1).toString();
       int attUnits = 0, absDays = 0, lveDays = 0, lateDays = 0;
-      final row = [s.rollNumber ?? '-', _asciiSafe(s.fullName)];
+      final row = [sequentialRoll, _asciiSafe(s.fullName)];
       final admittedMidPeriod =
           s.admissionDate.compareTo(startStr) > 0 && s.admissionDate.compareTo(endStr) <= 0;
 
@@ -633,6 +702,7 @@ class PdfGeneratorService {
         lveDays.toString(),
         lateDays.toString(),
         '$pct%',
+        s.status != 'active' ? 'Struck Off' : '',
       ]);
       rows.add(row);
     }
@@ -2125,17 +2195,19 @@ class PdfGeneratorService {
             headerDecoration: const pw.BoxDecoration(color: PdfColors.green900),
             cellAlignment: pw.Alignment.centerLeft,
             cellStyle: const pw.TextStyle(fontSize: 8),
-            headers: ['Sr', 'Roll', 'Adm No', 'Student Name', 'Father Name', '1st', '2nd', 'Mark', 'Status', 'Arrival', 'Remarks'],
+            headers: ['Sr', 'Roll', 'Adm No', 'Student Name', 'Father Name', 'Gender', '1st', '2nd', 'Mark', 'Status', 'Arrival', 'Remarks'],
             data: List.generate(students.length, (i) {
               final s = students[i];
               final rec = recordMap[s.id];
               final mark = KpkDayMark.fromRecord(rec);
+              final sequentialRoll = (i + 1).toString();
               return [
-                (i + 1).toString(),
-                s.rollNumber ?? '-',
+                sequentialRoll,
+                sequentialRoll,
                 s.admissionNumber,
                 _asciiSafe(s.fullName),
                 _asciiSafe(s.fatherOrGuardianName),
+                _asciiSafe(s.gender),
                 mark.firstTime == '_' ? '-' : mark.firstTime,
                 mark.secondTime == '_' ? '-' : mark.secondTime,
                 mark.registerSymbol,
@@ -2167,11 +2239,20 @@ class PdfGeneratorService {
     final dateStr = sameDay
         ? DateFormat('dd MMMM yyyy').format(startDate)
         : '${DateFormat('dd MMM yyyy').format(startDate)} to ${DateFormat('dd MMM yyyy').format(endDate)}';
-    int totalEnrolled = 0, totalP = 0, totalA = 0, totalL = 0, totalLv = 0, totalUnmarked = 0;
+    int totalEnrolled = 0,
+        totalBoys = 0,
+        totalGirls = 0,
+        totalP = 0,
+        totalA = 0,
+        totalL = 0,
+        totalLv = 0,
+        totalUnmarked = 0;
     double weightedPctSum = 0.0;
 
     for (final row in summaries) {
       totalEnrolled += row.enrolledCount;
+      totalBoys += row.boysCount;
+      totalGirls += row.girlsCount;
       totalP += row.presentCount;
       totalA += row.absentCount;
       totalL += row.lateCount;
@@ -2186,50 +2267,87 @@ class PdfGeneratorService {
 
     pdf.addPage(
       pw.MultiPage(
-        pageFormat: PdfPageFormat.a4,
-        margin: const pw.EdgeInsets.all(28),
+        pageFormat: PdfPageFormat.a4.landscape,
+        margin: const pw.EdgeInsets.all(24),
         header: (context) => _buildHeader(
           school,
-          'KPK E&SED Inspection Summary',
-          'School-Wide Administrative Attendance Report ($dateStr)',
+          'KPK E&SED ASDEO / SDEO / DEO Inspection Summary',
+          'School-Wide Administrative Attendance & Gender Breakdown Report ($dateStr)',
         ),
-        footer: (context) => _buildFooter(context, 'Attendance Officer / Senior PST', headTeacherName),
+        footer: (context) => _buildFooter(context, 'Circle SDEO / ASDEO Inspecting Officer', headTeacherName),
         build: (context) => [
           if (totalUnmarked > 0) _buildProvisionalWarningBanner(),
-          pw.SizedBox(height: 14),
+          pw.SizedBox(height: 12),
           pw.Row(
-            mainAxisAlignment: pw.MainAxisAlignment.spaceAround,
+            mainAxisAlignment: pw.MainAxisAlignment.spaceBetween,
             children: [
               _metricCard('Total Enrolled', totalEnrolled.toString(), PdfColors.blueGrey800),
+              _metricCard('Male (Boys / طلبہ)', totalBoys.toString(), PdfColors.blue800),
+              _metricCard('Female (Girls / طالبات)', totalGirls.toString(), PdfColors.pink700),
               _metricCard('Present', totalP.toString(), PdfColors.green700),
               _metricCard('Absent', totalA.toString(), PdfColors.red700),
-              _metricCard('Late', totalL.toString(), PdfColors.amber700),
-              _metricCard('Leave', totalLv.toString(), PdfColors.blue700),
+              _metricCard('Late / Leave', '$totalL / $totalLv', PdfColors.amber800),
               _metricCard('Overall %', '$schoolPct%', PdfColors.green900),
             ],
           ),
-          pw.SizedBox(height: 20),
-          pw.Text('Class-by-Class Attendance Breakdown (Kachi to Class 5)', style: pw.TextStyle(fontWeight: pw.FontWeight.bold, fontSize: 11)),
+          pw.SizedBox(height: 16),
+          pw.Row(
+            mainAxisAlignment: pw.MainAxisAlignment.spaceBetween,
+            children: [
+              pw.Text(
+                'Class-by-Class Enrollment (Male / Female) & Attendance Breakdown (Kachi to Class 5)',
+                style: pw.TextStyle(fontWeight: pw.FontWeight.bold, fontSize: 10.5, color: PdfColors.green900),
+              ),
+              _urduParen('جماعت وار طلبہ و طالبات حاضری خلاصہ برائے معائنہ SDEO/DEO', fontSize: 8.5, color: PdfColors.green900),
+            ],
+          ),
           pw.SizedBox(height: 8),
           pw.TableHelper.fromTextArray(
-            headerStyle: pw.TextStyle(fontWeight: pw.FontWeight.bold, fontSize: 9, color: PdfColors.white),
+            headerStyle: pw.TextStyle(fontWeight: pw.FontWeight.bold, fontSize: 8.5, color: PdfColors.white),
             headerDecoration: const pw.BoxDecoration(color: PdfColors.green900),
             cellAlignment: pw.Alignment.center,
-            cellStyle: const pw.TextStyle(fontSize: 9),
-            headers: ['Class', 'Section', 'Enrolled', 'Present', 'Absent', 'Late', 'Leave', 'Unmarked', 'Attendance %'],
-            data: summaries
-                .map((s) => [
-                      _asciiSafe(s.className),
-                      _asciiSafe(s.sectionName),
-                      s.enrolledCount.toString(),
-                      s.presentCount.toString(),
-                      s.absentCount.toString(),
-                      s.lateCount.toString(),
-                      s.leaveCount.toString(),
-                      s.unmarkedCount.toString(),
-                      '${s.attendancePercentage.toStringAsFixed(1)}%',
-                    ])
-                .toList(),
+            cellStyle: const pw.TextStyle(fontSize: 8.5),
+            headers: [
+              'Class',
+              'Section',
+              'Boys (Male)',
+              'Girls (Female)',
+              'Total Enrolled',
+              'Present',
+              'Absent',
+              'Late',
+              'Leave',
+              'Unmarked',
+              'Attendance %',
+            ],
+            data: [
+              ...summaries.map((s) => [
+                    _asciiSafe(s.className),
+                    _asciiSafe(s.sectionName),
+                    s.boysCount.toString(),
+                    s.girlsCount.toString(),
+                    s.enrolledCount.toString(),
+                    s.presentCount.toString(),
+                    s.absentCount.toString(),
+                    s.lateCount.toString(),
+                    s.leaveCount.toString(),
+                    s.unmarkedCount.toString(),
+                    '${s.attendancePercentage.toStringAsFixed(1)}%',
+                  ]),
+              [
+                'GRAND TOTAL',
+                'All Sections',
+                totalBoys.toString(),
+                totalGirls.toString(),
+                totalEnrolled.toString(),
+                totalP.toString(),
+                totalA.toString(),
+                totalL.toString(),
+                totalLv.toString(),
+                totalUnmarked.toString(),
+                '$schoolPct%',
+              ],
+            ],
           ),
         ],
       ),
@@ -2447,7 +2565,7 @@ class PdfGeneratorService {
     final monthUrdu = DateFormat('MMMM yyyy').format(monthDate);
     final schoolFullName = '${school.name} ${schoolSettings.tehsil} ${schoolSettings.district}'.trim();
 
-    // Enrollment Aggregations
+    // Enrollment Aggregations (using actual Male / Female student counts from ClassSummaryRow)
     int totalBoys = 0;
     int totalGirls = 0;
     int grandTotal = 0;
@@ -2455,8 +2573,9 @@ class PdfGeneratorService {
     final enrollmentRows = <Map<String, dynamic>>[];
     for (final row in summaries) {
       final enrolled = row.enrolledCount;
-      final boys = (enrolled * 0.62).round();
-      final girls = enrolled - boys;
+      final hasActualGenderCounts = (row.boysCount + row.girlsCount) == enrolled && enrolled > 0;
+      final boys = hasActualGenderCounts ? row.boysCount : (enrolled * 0.62).round();
+      final girls = hasActualGenderCounts ? row.girlsCount : (enrolled - boys);
       totalBoys += boys;
       totalGirls += girls;
       grandTotal += enrolled;

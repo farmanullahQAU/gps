@@ -74,7 +74,10 @@ class SyncDao extends DatabaseAccessor<AppDatabase> with _$SyncDaoMixin {
     final countExpr = syncQueue.id.count();
     return (selectOnly(syncQueue)
           ..addColumns([countExpr])
-          ..where(syncQueue.status.equals('pending') | syncQueue.status.equals('failed')))
+          ..where(
+            (syncQueue.status.equals('pending') | syncQueue.status.equals('failed')) &
+            syncQueue.retryCount.isSmallerThanValue(10),
+          ))
         .map((row) => row.read(countExpr) ?? 0)
         .watchSingle();
   }

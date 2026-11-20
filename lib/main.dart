@@ -1,5 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:get/get.dart';
+import 'package:upgrader/upgrader.dart';
+import 'core/services/subscription_service.dart';
 import 'core/database/app_database.dart';
 import 'core/localization/app_translations.dart';
 import 'core/theme/app_theme.dart';
@@ -19,10 +21,13 @@ import 'modules/students/students_controller.dart';
 import 'modules/auth/views/login_view.dart';
 import 'package:flutter/services.dart';
 import 'modules/home/views/main_navigation_shell.dart';
+import 'modules/onboarding/views/onboarding_view.dart';
 import 'core/services/notification_service.dart';
+import 'package:shared_preferences/shared_preferences.dart';
 
 void main() async {
   WidgetsFlutterBinding.ensureInitialized();
+  await SubscriptionService.instance.init();
 
   // Initialize Firebase Cloud Messaging & Local Notifications
   await NotificationService.instance.init();
@@ -89,24 +94,47 @@ void main() async {
     await Get.find<StudentsController>().loadStudents();
   }
 
-  runApp(GPSAttendanceApp(initialLoggedIn: cachedUser != null));
+  final prefs = await SharedPreferences.getInstance();
+  final hasSeenOnboarding = prefs.getBool('has_seen_onboarding') ?? false;
+
+  runApp(GPSAttendanceApp(
+    initialLoggedIn: cachedUser != null,
+    showOnboarding: !hasSeenOnboarding,
+  ));
 }
 
 class GPSAttendanceApp extends StatelessWidget {
   final bool initialLoggedIn;
+  final bool showOnboarding;
 
-  const GPSAttendanceApp({super.key, required this.initialLoggedIn});
+  const GPSAttendanceApp({
+    super.key,
+    required this.initialLoggedIn,
+    this.showOnboarding = false,
+  });
 
   @override
   Widget build(BuildContext context) {
     return GetMaterialApp(
-      title: 'GPS KPK Attendance',
+      title: 'MaktabFlow',
       debugShowCheckedModeBanner: false,
       translations: AppTranslations(),
       locale: const Locale('en', 'US'),
       fallbackLocale: const Locale('en', 'US'),
       theme: AppTheme.lightTheme,
-      home: initialLoggedIn ? const MainNavigationShell() : LoginView(),
+      home: UpgradeAlert(
+        upgrader: Upgrader(
+          storeController: UpgraderStoreController(
+            onAndroid: () => UpgraderAppcastStore(
+              appcastURL: 'https://maktabflow.com/appcast.xml',
+            ),
+          ),
+          durationUntilAlertAgain: const Duration(days: 1),
+        ),
+        child: showOnboarding
+            ? OnboardingView(initialLoggedIn: initialLoggedIn)
+            : (initialLoggedIn ? const MainNavigationShell() : LoginView()),
+      ),
     );
   }
 }

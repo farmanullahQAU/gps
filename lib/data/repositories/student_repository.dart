@@ -186,6 +186,7 @@ class StudentRepository {
     String? domicileDistrict,
     String? customQrToken,
     bool freeBooksIssued = true,
+    bool triggerLiveSync = true,
   }) async {
     final isDup = await isDuplicateAdmissionNumber(
       schoolId: schoolId,
@@ -297,7 +298,7 @@ class StudentRepository {
           'updated_at': now,
           'revision': 1,
         }),
-        idempotencyKey: IdempotencyUtil.forStudent(student.id, 1),
+        idempotencyKey: 'student_${student.id}',
         clientRevision: 1,
       );
 
@@ -319,7 +320,7 @@ class StudentRepository {
           'updated_at': now,
           'revision': 1,
         }),
-        idempotencyKey: 'par_${studentId}_v1',
+        idempotencyKey: 'par_$studentId',
         clientRevision: 1,
       );
 
@@ -329,22 +330,27 @@ class StudentRepository {
         operation: 'INSERT',
         payloadJson: jsonEncode({
           'student_id': studentId,
-          'student_b_form': studentBForm,
-          'father_cnic': fatherCnic,
+          'student_b_form': resolvedCnic?.trim(),
+          'father_cnic': fatherCnic?.trim(),
+          'is_vaccinated': isVaccinated ? 1 : 0,
+          'vaccine_first_dose_date': vaccineFirstDoseDate?.trim(),
+          'vaccine_second_dose_date': vaccineSecondDoseDate?.trim(),
           'domicile_district': domicileDistrict ?? 'Peshawar',
           'free_books_issued': freeBooksIssued ? 1 : 0,
           'previous_qr_tokens_json': [],
           'updated_at': now,
           'revision': 1,
         }),
-        idempotencyKey: 'ext_${studentId}_v1',
+        idempotencyKey: 'ext_$studentId',
         clientRevision: 1,
       );
 
       return student;
     });
 
-    _triggerLiveSync();
+    if (triggerLiveSync) {
+      _triggerLiveSync();
+    }
     return student;
   }
 
@@ -452,7 +458,7 @@ class StudentRepository {
           'updated_at': now,
           'revision': nextExtRev,
         }),
-        idempotencyKey: 'ext_${existing.id}_v$nextExtRev',
+        idempotencyKey: 'ext_${existing.id}',
         clientRevision: nextExtRev,
       );
 
@@ -484,7 +490,7 @@ class StudentRepository {
               'updated_at': now,
               'revision': nextParRev,
             }),
-            idempotencyKey: 'par_${parent.id}_v$nextParRev',
+            idempotencyKey: 'par_${existing.id}',
             clientRevision: nextParRev,
           );
         }
@@ -517,15 +523,131 @@ class StudentRepository {
           'updated_at': now,
           'revision': nextRev,
         }),
-        idempotencyKey: IdempotencyUtil.forStudent(updated.id, nextRev),
+        idempotencyKey: 'student_${updated.id}',
         clientRevision: nextRev,
       );
 
       return updated;
     });
 
+    // If a student moved between sections or was reactivated, ensure roll numbers in affected section(s) are contiguous 1..N
+    if (existing.sectionId != sectionId) {
+      await rearrangeSectionRollNumbers(
+        schoolId: existing.schoolId,
+        classId: existing.classId,
+        sectionId: existing.sectionId,
+        triggerLiveSync: false,
+      );
+      await rearrangeSectionRollNumbers(
+        schoolId: existing.schoolId,
+        classId: classId,
+        sectionId: sectionId,
+        triggerLiveSync: false,
+      );
+    } else if (existing.status != status && status == 'active') {
+      await rearrangeSectionRollNumbers(
+        schoolId: existing.schoolId,
+        classId: classId,
+        sectionId: sectionId,
+        triggerLiveSync: false,
+      );
+    }
+
     _triggerLiveSync();
     return updated;
+  }
+
+  /// Reassigns contiguous roll numbers (`1, 2, 3, ..., N`) to all active students in a section
+  /// (and also purges any students who were struck off in previous calendar months from the active roll sequence).
+  /// Only updates and enqueues students whose `rollNumber` actually changed so it never causes unnecessary sync traffic.
+  Future<int> rearrangeSectionRollNumbers({
+    required String schoolId,
+    required String classId,
+    required String sectionId,
+    DateTime? forMonth,
+    bool triggerLiveSync = true,
+  }) async {
+    final targetDate = forMonth ?? DateTime.now();
+    final allInSec = await getStudentsForSection(
+      classId: classId,
+      sectionId: sectionId,
+      schoolId: schoolId,
+      includeInactive: true,
+    );
+
+    final eligible = filterEligibleForMonth(allInSec, targetDate);
+    int updatedCount = 0;
+    final now = DateTime.now().millisecondsSinceEpoch;
+
+    await db.transaction(() async {
+      for (int i = 0; i < eligible.length; i++) {
+        final s = eligible[i];
+        final expectedRoll = (i + 1).toString();
+        if ((s.rollNumber ?? '').trim() != expectedRoll) {
+          final nextRev = s.revision + 1;
+          await (db.update(db.students)..where((t) => t.id.equals(s.id))).write(
+            StudentsCompanion(
+              rollNumber: Value(expectedRoll),
+              updatedAt: Value(now),
+              revision: Value(nextRev),
+            ),
+          );
+
+          await syncDao.enqueue(
+            targetTable: 'students',
+            recordId: s.id,
+            operation: 'UPDATE',
+            payloadJson: jsonEncode({
+              'id': s.id,
+              'school_id': s.schoolId,
+              'class_id': s.classId,
+              'section_id': s.sectionId,
+              'admission_number': s.admissionNumber,
+              'roll_number': expectedRoll,
+              'full_name': s.fullName,
+              'father_or_guardian_name': s.fatherOrGuardianName,
+              'gender': s.gender,
+              'date_of_birth': s.dateOfBirth,
+              'admission_date': s.admissionDate,
+              'status': s.status,
+              'qr_token': s.qrToken,
+              'photo_url': s.photoUrl,
+              'updated_at': now,
+              'revision': nextRev,
+            }),
+            idempotencyKey: 'student_${s.id}',
+            clientRevision: nextRev,
+          );
+          updatedCount++;
+        }
+      }
+    });
+
+    if (updatedCount > 0 && triggerLiveSync) {
+      _triggerLiveSync();
+    }
+    return updatedCount;
+  }
+
+  /// Filters students eligible for roll-number sequence in [targetDate]'s month:
+  /// - Active students are always included.
+  /// - Struck-off students remain in sequence during the month they were struck off,
+  ///   and are removed from sequence starting the 1st of the following month.
+  static List<Student> filterEligibleForMonth(
+    List<Student> sortedStudents,
+    DateTime targetDate,
+  ) {
+    final sorted = sortByRollNumber(sortedStudents);
+    return sorted.where((s) {
+      if (s.isDeleted) return false;
+      if (s.status == 'active') return true;
+      final struckDt = DateTime.fromMillisecondsSinceEpoch(s.updatedAt);
+      if (targetDate.year > struckDt.year ||
+          (targetDate.year == struckDt.year && targetDate.month > struckDt.month)) {
+        return false;
+      }
+      return true;
+    }).toList();
   }
 
   // Rotate / Replace Student QR Credential (Revokes old token & generates new opaque token)
@@ -574,7 +696,7 @@ class StudentRepository {
           'updated_at': now,
           'revision': nextRev,
         }),
-        idempotencyKey: 'qr_rot_${updated.id}_v$nextRev',
+        idempotencyKey: 'student_${updated.id}',
         clientRevision: nextRev,
       );
 
@@ -588,7 +710,7 @@ class StudentRepository {
           'updated_at': now,
           'revision': nextExtRev,
         }),
-        idempotencyKey: 'ext_qr_${student.id}_v$nextExtRev',
+        idempotencyKey: 'ext_${student.id}',
         clientRevision: nextExtRev,
       );
 
@@ -622,6 +744,13 @@ class StudentRepository {
     final todayStr = DateTime.now().toIso8601String().substring(0, 10);
     final schoolClasses = await getClasses(schoolId);
     final schoolSections = await getAllSectionsForSchool(schoolId);
+    final existingAdmRows = await db.customSelect(
+      'SELECT admission_number FROM students WHERE school_id = ? AND is_deleted = 0',
+      variables: [Variable.withString(schoolId)],
+    ).get();
+    final existingAdmNumbers = existingAdmRows
+        .map((r) => r.read<String>('admission_number').trim().toLowerCase())
+        .toSet();
 
     final firstLine = lines.first;
     final delimiter = firstLine.contains('\t') ? '\t' : ',';
@@ -654,7 +783,8 @@ class StudentRepository {
 
     final bool isMappedHeader = isHeader && (admNoIdx != -1 || nameIdx != -1);
 
-    for (int i = 0; i < lines.length; i++) {
+    await db.transaction(() async {
+      for (int i = 0; i < lines.length; i++) {
       final line = lines[i];
       if (i == 0 && isHeader) continue;
 
@@ -795,7 +925,8 @@ class StudentRepository {
 
       if (targetClassId.isEmpty || targetSectionId.isEmpty) continue;
       if (admNo.isEmpty || fullName.isEmpty) continue;
-      if (await isDuplicateAdmissionNumber(schoolId: schoolId, admissionNumber: admNo)) {
+      final normalizedAdm = admNo.trim().toLowerCase();
+      if (existingAdmNumbers.contains(normalizedAdm)) {
         continue;
       }
 
@@ -817,10 +948,16 @@ class StudentRepository {
         vaccineFirstDoseDate: firstDoseDate,
         vaccineSecondDoseDate: secondDoseDate,
         customQrToken: customQrToken,
+        triggerLiveSync: false,
       );
+      existingAdmNumbers.add(normalizedAdm);
       importedCount++;
-    }
+      }
+    });
 
+    if (importedCount > 0) {
+      _triggerLiveSync();
+    }
     return importedCount;
   }
 
@@ -905,10 +1042,14 @@ class StudentRepository {
         gender: item['gender']!,
         admissionDate: todayStr,
         parentPhone: item['phone'] ?? '+923001234567',
+        triggerLiveSync: false,
       );
       created++;
     }
 
+    if (created > 0) {
+      _triggerLiveSync();
+    }
     return created;
   }
 
@@ -923,11 +1064,24 @@ class StudentRepository {
 
   Future<void> saveSchoolSettings(SchoolSettingsModel settings) async {
     final now = DateTime.now().millisecondsSinceEpoch;
+    final nextRev = settings.revision + 1;
     final updated = settings.copyWith(
       updatedAt: now,
-      revision: settings.revision + 1,
+      revision: nextRev,
     );
     await studentDao.upsertSchoolSettings(updated);
+    await syncDao.enqueue(
+      targetTable: 'school_settings',
+      recordId: settings.schoolId,
+      operation: 'UPDATE',
+      payloadJson: jsonEncode({
+        ...updated.toJson(),
+        'updated_at': now,
+        'revision': nextRev,
+      }),
+      idempotencyKey: 'settings_${settings.schoolId}',
+      clientRevision: nextRev,
+    );
     _triggerLiveSync();
   }
 
@@ -972,7 +1126,7 @@ class StudentRepository {
         'updated_at': now,
         'revision': updated.revision,
       }),
-      idempotencyKey: 'ext_${updated.studentId}_v${updated.revision}',
+      idempotencyKey: 'ext_${updated.studentId}',
       clientRevision: updated.revision,
     );
     _triggerLiveSync();
@@ -980,12 +1134,41 @@ class StudentRepository {
 
   Future<void> patchStudentDob({required String studentId, required String dobIso}) async {
     final now = DateTime.now().millisecondsSinceEpoch;
+    final existing = await (db.select(db.students)..where((t) => t.id.equals(studentId))).getSingleOrNull();
+    final nextRev = (existing?.revision ?? 1) + 1;
     await (db.update(db.students)..where((t) => t.id.equals(studentId))).write(
       StudentsCompanion(
         dateOfBirth: Value(dobIso),
         updatedAt: Value(now),
+        revision: Value(nextRev),
       ),
     );
+    if (existing != null) {
+      await syncDao.enqueue(
+        targetTable: 'students',
+        recordId: studentId,
+        operation: 'UPDATE',
+        payloadJson: jsonEncode({
+          'id': existing.id,
+          'school_id': existing.schoolId,
+          'class_id': existing.classId,
+          'section_id': existing.sectionId,
+          'admission_number': existing.admissionNumber,
+          'roll_number': existing.rollNumber,
+          'full_name': existing.fullName,
+          'father_or_guardian_name': existing.fatherOrGuardianName,
+          'gender': existing.gender,
+          'date_of_birth': dobIso,
+          'status': existing.status,
+          'qr_token': existing.qrToken,
+          'photo_url': existing.photoUrl,
+          'updated_at': now,
+          'revision': nextRev,
+        }),
+        idempotencyKey: 'student_$studentId',
+        clientRevision: nextRev,
+      );
+    }
     _triggerLiveSync();
   }
 
@@ -995,11 +1178,24 @@ class StudentRepository {
 
   Future<void> saveTeacherGoshwaraProfile(TeacherGoshwaraProfile profile) async {
     final now = DateTime.now().millisecondsSinceEpoch;
+    final nextRev = profile.revision + 1;
     final updated = profile.copyWith(
       updatedAt: now,
-      revision: profile.revision + 1,
+      revision: nextRev,
     );
     await studentDao.upsertTeacherGoshwaraProfile(updated);
+    await syncDao.enqueue(
+      targetTable: 'teacher_goshwara_profiles',
+      recordId: profile.userId,
+      operation: 'UPDATE',
+      payloadJson: jsonEncode({
+        ...updated.toJson(),
+        'updated_at': now,
+        'revision': nextRev,
+      }),
+      idempotencyKey: 'goshwara_${profile.userId}',
+      clientRevision: nextRev,
+    );
     _triggerLiveSync();
   }
 
@@ -1053,7 +1249,7 @@ class StudentRepository {
           'updated_at': now,
           'revision': nextSchoolRev,
         }),
-        idempotencyKey: 'school_${schoolId}_v$nextSchoolRev',
+        idempotencyKey: 'school_$schoolId',
         clientRevision: nextSchoolRev,
       );
 
@@ -1066,7 +1262,7 @@ class StudentRepository {
           'updated_at': now,
           'revision': nextSettingsRev,
         }),
-        idempotencyKey: 'settings_${schoolId}_v$nextSettingsRev',
+        idempotencyKey: 'settings_$schoolId',
         clientRevision: nextSettingsRev,
       );
     });
@@ -1229,6 +1425,7 @@ class StudentRepository {
     required int numericLevel,
     required String sectionName,
     String? teacherId,
+    bool triggerLiveSync = true,
   }) async {
     final now = DateTime.now().millisecondsSinceEpoch;
     final classId = 'cls_${schoolId}_${DateTime.now().microsecondsSinceEpoch}';
@@ -1273,7 +1470,7 @@ class StudentRepository {
           'updated_at': now,
           'revision': 1,
         }),
-        idempotencyKey: 'cls_ins_${classId}_$now',
+        idempotencyKey: 'cls_$classId',
         clientRevision: 1,
       );
 
@@ -1291,12 +1488,14 @@ class StudentRepository {
           'updated_at': now,
           'revision': 1,
         }),
-        idempotencyKey: 'sec_ins_${sectionId}_$now',
+        idempotencyKey: 'sec_$sectionId',
         clientRevision: 1,
       );
     });
 
-    _triggerLiveSync();
+    if (triggerLiveSync) {
+      _triggerLiveSync();
+    }
   }
 
   // Assign or update the Form Master (Class Teacher) for a class's section(s)
@@ -1337,7 +1536,7 @@ class StudentRepository {
             'updated_at': now,
             'revision': nextRev,
           }),
-          idempotencyKey: 'sec_fm_${sec.id}_v$nextRev',
+          idempotencyKey: 'sec_${sec.id}',
           clientRevision: nextRev,
         );
       }
@@ -1370,6 +1569,7 @@ class StudentRepository {
     String? cnic,
     String? designation,
     String? assignedClassId,
+    bool triggerLiveSync = true,
   }) async {
     final now = DateTime.now().millisecondsSinceEpoch;
     final id = 'usr_${DateTime.now().microsecondsSinceEpoch}';
@@ -1424,11 +1624,13 @@ class StudentRepository {
         'updated_at': now,
         'revision': 1,
       }),
-      idempotencyKey: 'user_ins_${id}_$now',
+      idempotencyKey: 'user_$id',
     );
 
     final createdUser = await (db.select(db.users)..where((t) => t.id.equals(id))).getSingle();
-    _triggerLiveSync();
+    if (triggerLiveSync) {
+      _triggerLiveSync();
+    }
     return createdUser;
   }
 
@@ -1498,7 +1700,7 @@ class StudentRepository {
         'updated_at': now,
         'revision': user.revision + 1,
       }),
-      idempotencyKey: 'user_upd_${teacherId}_$now',
+      idempotencyKey: 'user_$teacherId',
     );
 
     _triggerLiveSync();

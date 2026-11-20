@@ -10,7 +10,7 @@ class SaasRepository {
   final AppDatabase db;
   final AuthRepository authRepository;
 
-  String baseUrl = 'https://myschool-api.pages.dev';
+  String baseUrl = 'https://api.maktabflow.com';
 
   SaasRepository({required this.db, required this.authRepository});
 
@@ -159,18 +159,36 @@ class SaasRepository {
       }
     } catch (_) {}
 
-    // Fallback overview
+    // Offline Fallback overview derived from local SQLite database
+    final localSchools = await db.select(db.schools).get();
+    final localStudents = await (db.select(db.students)
+          ..where((t) => t.status.equals('active') & t.isDeleted.equals(false)))
+        .get();
+    final localStaff = await (db.select(db.users)..where((t) => t.isActive.equals(true))).get();
+    final todayStr = DateTime.now().toIso8601String().substring(0, 10);
+    final todayAtt = await (db.select(db.attendanceRecords)..where((t) => t.date.equals(todayStr))).get();
+
+    final girls = localStudents.where((s) => s.gender.trim().toLowerCase() == 'female').length;
+    final boys = localStudents.length - girls;
+    final presentToday = todayAtt.where((r) => r.status == 'present' || r.status == 'late' || r.status == 'half_day').length;
+    final absentToday = todayAtt.where((r) => r.status == 'absent').length;
+    final rate = todayAtt.isNotEmpty ? ((presentToday * 100) ~/ todayAtt.length) : 0;
+
     return SaasPlatformOverviewModel(
-      totalSchools: 1,
-      totalStudents: 15,
-      totalStaff: 3,
-      todayMarkedAttendance: 15,
-      todayPlatformAttendanceRate: 85,
+      totalSchools: localSchools.isNotEmpty ? localSchools.length : 1,
+      totalStudents: localStudents.length,
+      totalBoys: boys,
+      totalGirls: girls,
+      totalStaff: localStaff.length,
+      todayMarkedAttendance: todayAtt.length,
+      todayPresentCount: presentToday,
+      todayAbsentCount: absentToday,
+      todayPlatformAttendanceRate: rate,
       districtBreakdown: [
-        {'district': 'Peshawar', 'school_count': 1}
+        {'district': 'Peshawar', 'school_count': localSchools.isNotEmpty ? localSchools.length : 1}
       ],
       planBreakdown: [
-        {'subscription_plan': 'free', 'count': 1}
+        {'subscription_plan': 'free', 'count': localSchools.isNotEmpty ? localSchools.length : 1}
       ],
     );
   }
@@ -192,25 +210,50 @@ class SaasRepository {
       }
     } catch (_) {}
 
-    // Local schools fallback
+    // Local schools fallback derived from local SQLite
     final localSchools = await db.select(db.schools).get();
-    return localSchools
-        .map(
-          (s) => SaasSchoolTenantModel(
-            id: s.id,
-            name: s.name,
-            code: s.code,
-            district: 'Peshawar',
-            tehsil: 'City Peshawar',
-            schoolType: 'GPS',
-            subscriptionPlan: 'free',
-            subscriptionStatus: 'active',
-            approvalStatus: 'approved',
-            studentCount: 15,
-            staffCount: 3,
-          ),
-        )
-        .toList();
+    final todayStr = DateTime.now().toIso8601String().substring(0, 10);
+    final result = <SaasSchoolTenantModel>[];
+
+    for (final s in localSchools) {
+      final settings = await db.studentDao.getSchoolSettings(s.id);
+      final stds = await (db.select(db.students)
+            ..where((t) => t.schoolId.equals(s.id) & t.status.equals('active') & t.isDeleted.equals(false)))
+          .get();
+      final staff = await (db.select(db.users)
+            ..where((t) => t.schoolId.equals(s.id) & t.isActive.equals(true)))
+          .get();
+      final todayAtt = await (db.select(db.attendanceRecords)
+            ..where((t) => t.schoolId.equals(s.id) & t.date.equals(todayStr)))
+          .get();
+
+      final girls = stds.where((st) => st.gender.trim().toLowerCase() == 'female').length;
+      final boys = stds.length - girls;
+      final present = todayAtt.where((r) => r.status == 'present' || r.status == 'late' || r.status == 'half_day').length;
+
+      result.add(
+        SaasSchoolTenantModel(
+          id: s.id,
+          name: s.name,
+          code: s.code,
+          district: settings.district,
+          tehsil: settings.tehsil,
+          circleOffice: settings.circleOffice,
+          headTeacherName: settings.headTeacherName,
+          schoolType: settings.schoolType,
+          subscriptionPlan: 'free',
+          subscriptionStatus: 'active',
+          approvalStatus: 'approved',
+          studentCount: stds.length,
+          boysCount: boys,
+          girlsCount: girls,
+          staffCount: staff.length,
+          todayPresentCount: present,
+          todayMarkedCount: todayAtt.length,
+        ),
+      );
+    }
+    return result;
   }
 
   Future<bool> approveSchool(String schoolId) async {

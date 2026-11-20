@@ -12,6 +12,7 @@ class StudentsController extends GetxController {
   final RxList<Student> students = <Student>[].obs;
   final RxBool isLoading = false.obs;
   final RxString searchQuery = ''.obs;
+  final RxString genderFilter = 'all'.obs;
   final RxString statusFilter = 'active'.obs; // 'active' | 'all' | 'transferred' | 'graduated' | 'inactive'
   final Rx<Student?> selectedStudent = Rx<Student?>(null);
   final Rx<ParentContact?> selectedParent = Rx<ParentContact?>(null);
@@ -46,6 +47,13 @@ class StudentsController extends GetxController {
 
     isLoading.value = true;
     try {
+      if (cls != null && sec != null) {
+        await studentRepository.rearrangeSectionRollNumbers(
+          schoolId: schoolId,
+          classId: cls.id,
+          sectionId: sec.id,
+        );
+      }
       final list = await studentRepository.searchStudents(
         schoolId: schoolId,
         classId: cls?.id,
@@ -53,7 +61,11 @@ class StudentsController extends GetxController {
         query: searchQuery.value,
         statusFilter: statusFilter.value,
       );
-      students.assignAll(list);
+      final gf = genderFilter.value.toLowerCase();
+      final filtered = gf == 'all'
+          ? list
+          : list.where((s) => s.gender.toLowerCase() == gf).toList();
+      students.assignAll(filtered);
     } finally {
       isLoading.value = false;
     }

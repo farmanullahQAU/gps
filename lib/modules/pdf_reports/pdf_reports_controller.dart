@@ -451,12 +451,16 @@ class PdfReportsController extends GetxController {
           final lv = validSecAtt.where((r) => r.status == 'approved_leave').length;
           final totalPossibleRecords = secStudents.length * (workDays > 0 ? workDays : 1);
           final u = (totalPossibleRecords - validSecAtt.length).clamp(0, totalPossibleRecords);
+          final girlsCount = secStudents.where((s) => s.gender.trim().toLowerCase() == 'female').length;
+          final boysCount = secStudents.length - girlsCount;
 
           adminSummaries.add(
             ClassSummaryRow(
               className: cls.name,
               sectionName: sec.name,
               enrolledCount: secStudents.length,
+              boysCount: boysCount,
+              girlsCount: girlsCount,
               presentCount: p,
               absentCount: a,
               lateCount: l,
@@ -621,6 +625,18 @@ class PdfReportsController extends GetxController {
         sectionId: section.id,
         schoolId: schoolId,
       );
+      final allSectionStudents = await studentRepository.getStudentsForSection(
+        classId: schoolClass.id,
+        sectionId: section.id,
+        schoolId: schoolId,
+        includeInactive: true,
+      );
+
+      final reportStudents = PdfGeneratorService.filterAndReindexStudentsForPeriod(
+        activeStudents: students,
+        allSectionStudents: allSectionStudents,
+        startDate: startDate.value,
+      );
 
       final startStr = DateFormat('yyyy-MM-dd').format(startDate.value);
       final endStr = DateFormat('yyyy-MM-dd').format(endDate.value);
@@ -651,7 +667,9 @@ class PdfReportsController extends GetxController {
         'Roll No,Admission No,Student Name,Father Name,Gender,Form-B / CNIC,Father CNIC,Admission Date,Class,Section,Working Days,Present Days,Absent Days,Late Days,Approved Leave,Attendance Units (2x),Attendance %',
       );
 
-      for (final s in students) {
+      for (int idx = 0; idx < reportStudents.length; idx++) {
+        final s = reportStudents[idx];
+        final sequentialRoll = (idx + 1).toString();
         final sRecs = records.where((r) {
           if (r.studentId != s.id) return false;
           final dt = DateTime.tryParse(r.date);
@@ -670,7 +688,7 @@ class PdfReportsController extends GetxController {
         final pct = (units / denom * 100).clamp(0.0, 100.0).toStringAsFixed(1);
 
         sb.writeln([
-          esc(s.rollNumber ?? '-'),
+          esc(sequentialRoll),
           esc(s.admissionNumber),
           esc(s.fullName),
           esc(s.fatherOrGuardianName),

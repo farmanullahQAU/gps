@@ -165,7 +165,7 @@ class NotificationService {
       final sessionToken = await authRepo.getAuthToken();
       if (sessionToken == null || sessionToken.isEmpty) return;
 
-      final url = Uri.parse('https://myschool-api.pages.dev/api/v1/notifications/register-token');
+      final url = Uri.parse('https://api.maktabflow.com/api/v1/notifications/register-token');
       final res = await http.post(
         url,
         headers: {
@@ -202,7 +202,7 @@ class NotificationService {
       final sessionToken = await authRepo.getAuthToken();
       if (sessionToken == null || sessionToken.isEmpty) return false;
 
-      final url = Uri.parse('https://myschool-api.pages.dev/api/v1/notifications/send-alert');
+      final url = Uri.parse('https://api.maktabflow.com/api/v1/notifications/send-alert');
       final res = await http.post(
         url,
         headers: {

@@ -335,10 +335,19 @@ class _StudentInsightsViewState extends State<StudentInsightsView> {
     return list;
   }
 
+  // ---------------------------------------------------------------------------
+  // UI
+  // ---------------------------------------------------------------------------
+  static const _cGood = Color(0xFF16A34A);
+  static const _cWarn = Color(0xFFD97706);
+  static const _cBad = Color(0xFFDC2626);
+  static const _cBorder = Color(0xFFE2E8F0);
+
+  Color _pctColor(double pct) => pct >= 85 ? _cGood : (pct >= 75 ? _cWarn : _cBad);
+
   @override
   Widget build(BuildContext context) {
-    final schoolName = Get.find<AdminController>().school.value?.name ??
-        'GPS Gulbahar No. 1 Peshawar';
+    final schoolName = Get.find<AdminController>().school.value?.name ?? 'School';
     final className = _attCtrl.selectedClass.value?.name ?? 'Class';
 
     return Scaffold(
@@ -349,563 +358,141 @@ class _StudentInsightsViewState extends State<StudentInsightsView> {
         elevation: 0,
         automaticallyImplyLeading: !widget.embedInShell,
         title: Obx(() {
-          final cls = _attCtrl.selectedClass.value?.name ?? 'Class';
+          final cls = _attCtrl.selectedClass.value?.name ?? 'Select class';
           final sec = _attCtrl.selectedSection.value?.name;
-          final fmName = _attCtrl.currentClassFormMaster;
           return Column(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
+              const Text('Student Analytics', style: TextStyle(fontSize: 16, fontWeight: FontWeight.w800)),
               Text(
-                'student_attendance'.tr,
-                style: const TextStyle(fontSize: 16, fontWeight: FontWeight.w800),
-              ),
-              Text(
-                sec == null ? '$cls · FM: $fmName' : '$cls · $sec · FM: $fmName',
+                sec == null ? cls : '$cls · Section $sec',
                 style: const TextStyle(fontSize: 11.5, color: Color(0xFFD1FAE5)),
               ),
             ],
           );
         }),
         actions: [
-          IconButton(
-            tooltip: 'change_class'.tr,
-            icon: const Icon(Icons.swap_horiz_rounded),
+          TextButton.icon(
+            style: TextButton.styleFrom(foregroundColor: Colors.white),
             onPressed: () => showClassPickerSheet(context, _attCtrl),
+            icon: const Icon(Icons.swap_horiz_rounded, size: 18),
+            label: const Text('Class', style: TextStyle(fontWeight: FontWeight.w700)),
           ),
         ],
       ),
-      body: _isLoading
-          ? const Center(child: CircularProgressIndicator())
-          : Column(
-              children: [
-                // ── Top Bar: Period Presets + Unified Search ─────────
-                _buildSharedTopBar(),
-                // ── Analytics Body ──────────────────────────────────
-                Expanded(
-                  child: _buildAnalyticsTab(context, className, schoolName),
-                ),
-              ],
-            ),
-    );
-  }
-
-  // ---------------------------------------------------------------------------
-  // Shared Top Bar: Period Selector + Search Bar (Used by both tabs)
-  // ---------------------------------------------------------------------------
-  Widget _buildSharedTopBar() {
-    final startStr = DateFormat('d MMM').format(_startDate);
-    final endStr = DateFormat('d MMM yyyy').format(_endDate);
-
-    return Container(
-      decoration: BoxDecoration(
-        color: Colors.white,
-        boxShadow: [
-          BoxShadow(
-            color: Colors.black.withValues(alpha: 0.03),
-            blurRadius: 4,
-            offset: const Offset(0, 2),
-          ),
-        ],
-      ),
-      padding: const EdgeInsets.fromLTRB(16, 10, 16, 12),
-      child: Column(
+      body: Column(
         children: [
-          // Row 1: Period Presets (Sleek Horizontal Segment Bar)
-          SingleChildScrollView(
-            scrollDirection: Axis.horizontal,
-            child: Row(
-              children: [
-                _periodPill('week', 'This Week'),
-                const SizedBox(width: 6),
-                _periodPill('month', 'This Month'),
-                const SizedBox(width: 6),
-                _periodPill('last_month', 'Last Month'),
-                const SizedBox(width: 6),
-                _periodPill('session', 'Full Session'),
-                const SizedBox(width: 6),
-                // Custom Date Picker Pill
-                GestureDetector(
-                  onTap: _pickCustomRange,
-                  child: AnimatedContainer(
-                    duration: const Duration(milliseconds: 150),
-                    height: 32,
-                    padding: const EdgeInsets.symmetric(horizontal: 10),
-                    decoration: BoxDecoration(
-                      color: _activePreset == 'custom'
-                          ? AppColors.primaryDark
-                          : const Color(0xFFF1F5F9),
-                      borderRadius: BorderRadius.circular(8),
-                      border: Border.all(
-                        color: _activePreset == 'custom'
-                            ? AppColors.primaryDark
-                            : const Color(0xFFE2E8F0),
-                      ),
-                    ),
-                    child: Row(
-                      mainAxisSize: MainAxisSize.min,
-                      children: [
-                        Icon(
-                          Icons.calendar_month_rounded,
-                          size: 13,
-                          color: _activePreset == 'custom' ? Colors.white : AppColors.primaryDark,
-                        ),
-                        const SizedBox(width: 5),
-                        Text(
-                          _activePreset == 'custom' ? '$startStr–$endStr' : 'Custom Range',
-                          style: TextStyle(
-                            fontSize: 11,
-                            fontWeight: FontWeight.w700,
-                            color: _activePreset == 'custom' ? Colors.white : AppColors.textPrimary,
-                          ),
-                        ),
-                      ],
-                    ),
-                  ),
-                ),
-              ],
-            ),
-          ),
-          const SizedBox(height: 10),
-
-          // Row 2: Unified Search Input
-          SizedBox(
-            height: 38,
-            child: TextField(
-              controller: _searchCtrl,
-              onChanged: (val) => setState(() => _searchQuery = val),
-              style: const TextStyle(fontSize: 13, fontWeight: FontWeight.w500),
-              decoration: InputDecoration(
-                hintText: 'Search student by name, guardian, or roll number...',
-                hintStyle: const TextStyle(fontSize: 12, color: AppColors.textMuted),
-                prefixIcon: const Icon(Icons.search_rounded, size: 18, color: AppColors.textMuted),
-                suffixIcon: _searchQuery.isNotEmpty
-                    ? IconButton(
-                        icon: const Icon(Icons.cancel_rounded, size: 16, color: AppColors.textMuted),
-                        padding: EdgeInsets.zero,
-                        onPressed: () {
-                          _searchCtrl.clear();
-                          setState(() => _searchQuery = '');
-                        },
-                      )
-                    : null,
-                contentPadding: const EdgeInsets.symmetric(vertical: 0, horizontal: 12),
-                filled: true,
-                fillColor: const Color(0xFFF8FAFC),
-                enabledBorder: OutlineInputBorder(
-                  borderRadius: BorderRadius.circular(10),
-                  borderSide: const BorderSide(color: Color(0xFFE2E8F0)),
-                ),
-                focusedBorder: OutlineInputBorder(
-                  borderRadius: BorderRadius.circular(10),
-                  borderSide: const BorderSide(color: AppColors.primary, width: 1.5),
-                ),
-              ),
-            ),
+          _buildPeriodBar(),
+          Expanded(
+            child: _isLoading
+                ? const Center(child: CircularProgressIndicator())
+                : _attCtrl.selectedClass.value == null
+                    ? _emptyState(Icons.class_outlined, 'Select a class to see analytics.')
+                    : _buildBody(context, className, schoolName),
           ),
         ],
       ),
     );
   }
 
-  // ===========================================================================
-  // TAB 1: STUDENT ANALYTICS (EXECUTIVE COCKPIT + DETAILED METRICS)
-  // ===========================================================================
-  Widget _buildAnalyticsTab(BuildContext context, String className, String schoolName) {
-    final list = _filteredAnalyticsList;
-    final startStr = DateFormat('d MMM').format(_startDate);
-    final endStr = DateFormat('d MMM yyyy').format(_endDate);
+  // ── Period selector ────────────────────────────────────────────────────────
+  Widget _buildPeriodBar() {
+    final range = '${DateFormat('d MMM').format(_startDate)} – ${DateFormat('d MMM yyyy').format(_endDate)}';
+    final schoolDays = _studentStats.isEmpty
+        ? 0
+        : _studentStats.map((s) => s.eligibleDays).reduce((a, b) => a > b ? a : b);
 
-    final totalEnrolled = _studentStats.length;
-    final streak3Count = _studentStats.where((s) => s.consecutiveAbsentDays >= 3).length;
-    final mostAbsentCount = _studentStats.where((s) => s.absentDays > 0).length;
-    final lowPctCount = _studentStats.where((s) => s.attendancePercentage < 75.0).length;
-    final lateCount = _studentStats.where((s) => s.lateDays > 0).length;
-    final leavesCount = _studentStats.where((s) => s.leaveDays > 0).length;
-    final perfectCount = _studentStats.where((s) => s.absentDays == 0 && s.attendancePercentage >= 99.0).length;
-
-    // Aggregate class performance metrics
-    double avgAttendance = 0.0;
-    int totalAbsencesLogged = 0;
-    if (_studentStats.isNotEmpty) {
-      final sumPct = _studentStats.fold<double>(0.0, (acc, s) => acc + s.attendancePercentage);
-      avgAttendance = sumPct / _studentStats.length;
-      totalAbsencesLogged = _studentStats.fold<int>(0, (acc, s) => acc + s.absentDays);
-    }
-
-    return Column(
-      children: [
-        // ── Executive Cockpit KPI Card ───────────────────────────────────────
-        Padding(
-          padding: const EdgeInsets.fromLTRB(16, 12, 16, 8),
-          child: Container(
-            padding: const EdgeInsets.all(16),
-            decoration: BoxDecoration(
-              color: Colors.white,
-              borderRadius: BorderRadius.circular(16),
-              border: Border.all(color: const Color(0xFFE2E8F0)),
-              boxShadow: [
-                BoxShadow(
-                  color: Colors.black.withValues(alpha: 0.03),
-                  blurRadius: 10,
-                  offset: const Offset(0, 3),
-                ),
-              ],
-            ),
-            child: Column(
-              children: [
-                Row(
-                  children: [
-                    // Class Average Radial Indicator Box
-                    Container(
-                      padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
-                      decoration: BoxDecoration(
-                        color: avgAttendance >= 80
-                            ? const Color(0xFFF0FDF4)
-                            : (avgAttendance >= 70 ? const Color(0xFFFFFBEB) : const Color(0xFFFEF2F2)),
-                        borderRadius: BorderRadius.circular(12),
-                        border: Border.all(
-                          color: avgAttendance >= 80
-                              ? const Color(0xFFBBF7D0)
-                              : (avgAttendance >= 70 ? const Color(0xFFFDE68A) : const Color(0xFFFECACA)),
-                        ),
-                      ),
-                      child: Column(
-                        mainAxisSize: MainAxisSize.min,
-                        children: [
-                          Text(
-                            '${avgAttendance.toStringAsFixed(1)}%',
-                            style: TextStyle(
-                              fontSize: 18,
-                              fontWeight: FontWeight.w900,
-                              color: avgAttendance >= 80
-                                  ? const Color(0xFF15803D)
-                                  : (avgAttendance >= 70 ? const Color(0xFFB45309) : const Color(0xFFB91C1C)),
-                              letterSpacing: -0.5,
-                            ),
-                          ),
-                          const SizedBox(height: 2),
-                          const Text(
-                            'Class Rate',
-                            style: TextStyle(
-                              fontSize: 10,
-                              fontWeight: FontWeight.w700,
-                              color: AppColors.textSecondary,
-                            ),
-                          ),
-                        ],
-                      ),
-                    ),
-                    const SizedBox(width: 16),
-                    // High-Level Summary Grid
-                    Expanded(
-                      child: Row(
-                        mainAxisAlignment: MainAxisAlignment.spaceAround,
-                        children: [
-                          _kpiItem('Enrolled', '$totalEnrolled', Icons.people_outline_rounded, AppColors.primaryDark),
-                          _kpiDivider(),
-                          _kpiItem('Absences', '$totalAbsencesLogged', Icons.person_off_outlined, const Color(0xFFDC2626)),
-                          _kpiDivider(),
-                          _kpiItem('Below 75%', '$lowPctCount', Icons.warning_amber_rounded, const Color(0xFFD97706)),
-                          _kpiDivider(),
-                          _kpiItem('100% Stars', '$perfectCount', Icons.star_border_rounded, const Color(0xFF16A34A)),
-                        ],
-                      ),
-                    ),
-                  ],
-                ),
-              ],
-            ),
-          ),
-        ),
-
-        // ── Filter Strip ────────────────────────────────────────────────────
-        Container(
-          color: AppColors.bgLight,
-          padding: const EdgeInsets.fromLTRB(16, 4, 16, 8),
-          child: SingleChildScrollView(
-            scrollDirection: Axis.horizontal,
-            child: Row(
-              children: [
-                _filterChip(
-                  id: 'all',
-                  icon: Icons.groups_rounded,
-                  label: 'All Enrolled',
-                  count: totalEnrolled,
-                  color: AppColors.primaryDark,
-                ),
-                if (streak3Count > 0) ...[
-                  const SizedBox(width: 6),
-                  _filterChip(
-                    id: 'streak3',
-                    icon: Icons.error_outline_rounded,
-                    label: '3+ Days Streak',
-                    count: streak3Count,
-                    color: const Color(0xFFB91C1C),
+    return Container(
+      color: Colors.white,
+      padding: const EdgeInsets.fromLTRB(16, 12, 16, 10),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Row(
+            children: [
+              Expanded(
+                child: Container(
+                  padding: const EdgeInsets.all(3),
+                  decoration: BoxDecoration(
+                    color: const Color(0xFFF1F5F9),
+                    borderRadius: BorderRadius.circular(10),
                   ),
-                ],
-                const SizedBox(width: 6),
-                _filterChip(
-                  id: 'most_absent',
-                  icon: Icons.person_off_rounded,
-                  label: 'Most Absent',
-                  count: mostAbsentCount,
-                  color: AppColors.absent,
-                ),
-                const SizedBox(width: 6),
-                _filterChip(
-                  id: 'low_pct',
-                  icon: Icons.warning_amber_rounded,
-                  label: 'Below 75%',
-                  count: lowPctCount,
-                  color: const Color(0xFFDC2626),
-                ),
-                const SizedBox(width: 6),
-                _filterChip(
-                  id: 'late',
-                  icon: Icons.schedule_rounded,
-                  label: 'Late Comers',
-                  count: lateCount,
-                  color: AppColors.late,
-                ),
-                const SizedBox(width: 6),
-                _filterChip(
-                  id: 'leaves',
-                  icon: Icons.event_note_rounded,
-                  label: 'On Leave',
-                  count: leavesCount,
-                  color: AppColors.leave,
-                ),
-                const SizedBox(width: 6),
-                _filterChip(
-                  id: 'perfect',
-                  icon: Icons.star_rounded,
-                  label: '100% Stars',
-                  count: perfectCount,
-                  color: const Color(0xFF16A34A),
-                ),
-              ],
-            ),
-          ),
-        ),
-
-        // ── Student Cards List ──────────────────────────────────────────────
-        Expanded(
-          child: list.isEmpty
-              ? _emptyState('No students match this filter for $startStr – $endStr.')
-              : ListView.separated(
-                  padding: const EdgeInsets.fromLTRB(16, 2, 16, 24),
-                  itemCount: list.length,
-                  separatorBuilder: (_, _) => const SizedBox(height: 8),
-                  itemBuilder: (ctx, i) => _buildStudentCard(context, list[i], className, schoolName),
-                ),
-        ),
-      ],
-    );
-  }
-
-  Widget _kpiItem(String label, String value, IconData icon, Color color) {
-    return Column(
-      mainAxisSize: MainAxisSize.min,
-      crossAxisAlignment: CrossAxisAlignment.center,
-      children: [
-        Row(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            Icon(icon, size: 13, color: color),
-            const SizedBox(width: 3),
-            Text(
-              value,
-              style: TextStyle(
-                fontSize: 15,
-                fontWeight: FontWeight.w900,
-                color: color,
-              ),
-            ),
-          ],
-        ),
-        const SizedBox(height: 3),
-        Text(
-          label,
-          style: const TextStyle(
-            fontSize: 10,
-            fontWeight: FontWeight.w700,
-            color: AppColors.textSecondary,
-          ),
-        ),
-      ],
-    );
-  }
-
-  Widget _kpiDivider() {
-    return Container(
-      width: 1,
-      height: 24,
-      color: const Color(0xFFE2E8F0),
-    );
-  }
-
-  Widget _buildStudentCard(
-    BuildContext context,
-    StudentPeriodStats item,
-    String className,
-    String schoolName,
-  ) {
-    final s = item.student;
-    final pct = item.attendancePercentage;
-    final isLowPct = pct < 75.0;
-
-    final Color statusColor = pct >= 85
-        ? const Color(0xFF16A34A)
-        : (pct >= 75 ? const Color(0xFFD97706) : const Color(0xFFDC2626));
-
-    return Container(
-      decoration: BoxDecoration(
-        color: Colors.white,
-        borderRadius: BorderRadius.circular(14),
-        border: Border.all(
-          color: isLowPct ? const Color(0xFFFECACA) : const Color(0xFFE2E8F0),
-          width: isLowPct ? 1.2 : 1,
-        ),
-        boxShadow: [
-          BoxShadow(
-            color: Colors.black.withValues(alpha: 0.02),
-            blurRadius: 6,
-            offset: const Offset(0, 2),
-          ),
-        ],
-      ),
-      child: Material(
-        color: Colors.transparent,
-        borderRadius: BorderRadius.circular(14),
-        child: InkWell(
-          borderRadius: BorderRadius.circular(14),
-          onTap: () => _openDossier(context, item, className, schoolName),
-          child: Padding(
-            padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
-            child: Row(
-              children: [
-                // Real Student Avatar with R2 & Local File support
-                StudentAvatar(
-                  name: s.fullName,
-                  photoUrl: s.photoUrl,
-                  gender: s.gender,
-                  radius: 22,
-                ),
-                const SizedBox(width: 12),
-
-                // Core Student Information (Concise, Clean)
-                Expanded(
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
+                  child: Row(
                     children: [
-                      Row(
-                        children: [
-                          // Roll Number badge
-                          if (s.rollNumber != null && s.rollNumber!.isNotEmpty) ...[
-                            Container(
-                              padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 1.5),
-                              decoration: BoxDecoration(
-                                color: const Color(0xFFF1F5F9),
-                                borderRadius: BorderRadius.circular(5),
-                                border: Border.all(color: const Color(0xFFCBD5E1)),
-                              ),
-                              child: Text(
-                                '#${s.rollNumber}',
-                                style: const TextStyle(
-                                  fontSize: 10,
-                                  fontWeight: FontWeight.w800,
-                                  color: Color(0xFF334155),
-                                ),
-                              ),
-                            ),
-                            const SizedBox(width: 6),
-                          ],
-                          Expanded(
-                            child: Text(
-                              s.fullName,
-                              maxLines: 1,
-                              overflow: TextOverflow.ellipsis,
-                              style: const TextStyle(
-                                fontSize: 13.5,
-                                fontWeight: FontWeight.w800,
-                                color: AppColors.textPrimary,
-                              ),
-                            ),
-                          ),
-                        ],
-                      ),
-                      const SizedBox(height: 3),
-                      Text(
-                        'S/O ${s.fatherOrGuardianName}',
-                        maxLines: 1,
-                        overflow: TextOverflow.ellipsis,
-                        style: const TextStyle(
-                          fontSize: 11,
-                          fontWeight: FontWeight.w500,
-                          color: AppColors.textSecondary,
-                        ),
-                      ),
-                      const SizedBox(height: 6),
-
-                      // Attendance Metric Pills (Present, Absent, Leave)
-                      Row(
-                        children: [
-                          _metricPill('${item.presentDays}P', const Color(0xFF16A34A), const Color(0xFFDCFCE7)),
-                          const SizedBox(width: 5),
-                          if (item.absentDays > 0) ...[
-                            _metricPill('${item.absentDays}A', const Color(0xFFDC2626), const Color(0xFFFEE2E2)),
-                            const SizedBox(width: 5),
-                          ],
-                          if (item.lateDays > 0) ...[
-                            _metricPill('${item.lateDays}L', const Color(0xFFB45309), const Color(0xFFFEF3C7)),
-                            const SizedBox(width: 5),
-                          ],
-                          if (item.leaveDays > 0) ...[
-                            _metricPill('${item.leaveDays}Lv', const Color(0xFF0369A1), const Color(0xFFE0F2FE)),
-                          ],
-                        ],
-                      ),
+                      _periodSegment('week', 'Week'),
+                      _periodSegment('month', 'Month'),
+                      _periodSegment('last_month', 'Last Month'),
+                      _periodSegment('session', 'Session'),
                     ],
                   ),
                 ),
-                const SizedBox(width: 12),
-
-                // Attendance Percentage Circular Badge
-                Column(
-                  crossAxisAlignment: CrossAxisAlignment.end,
-                  children: [
-                    Container(
-                      padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 5),
-                      decoration: BoxDecoration(
-                        color: isLowPct
-                            ? const Color(0xFFFEF2F2)
-                            : statusColor.withValues(alpha: 0.1),
-                        borderRadius: BorderRadius.circular(10),
-                        border: Border.all(
-                          color: isLowPct
-                              ? const Color(0xFFFCA5A5)
-                              : statusColor.withValues(alpha: 0.3),
-                          width: 1.2,
-                        ),
-                      ),
-                      child: Text(
-                        '${pct.toStringAsFixed(0)}%',
-                        style: TextStyle(
-                          fontSize: 14,
-                          fontWeight: FontWeight.w900,
-                          color: isLowPct ? const Color(0xFFB91C1C) : statusColor,
-                        ),
-                      ),
+              ),
+              const SizedBox(width: 8),
+              Material(
+                color: _activePreset == 'custom' ? AppColors.primaryDark : const Color(0xFFF1F5F9),
+                borderRadius: BorderRadius.circular(10),
+                child: InkWell(
+                  borderRadius: BorderRadius.circular(10),
+                  onTap: _pickCustomRange,
+                  child: SizedBox(
+                    width: 40,
+                    height: 38,
+                    child: Icon(
+                      Icons.calendar_month_rounded,
+                      size: 19,
+                      color: _activePreset == 'custom' ? Colors.white : AppColors.primaryDark,
                     ),
-                    const SizedBox(height: 4),
-                    const Icon(
-                      Icons.chevron_right_rounded,
-                      size: 18,
-                      color: AppColors.textMuted,
-                    ),
-                  ],
+                  ),
                 ),
+              ),
+            ],
+          ),
+          const SizedBox(height: 8),
+          Row(
+            children: [
+              const Icon(Icons.event_rounded, size: 13, color: AppColors.textMuted),
+              const SizedBox(width: 5),
+              Text(range, style: const TextStyle(fontSize: 11.5, fontWeight: FontWeight.w600, color: AppColors.textSecondary)),
+              if (schoolDays > 0) ...[
+                const Text('  •  ', style: TextStyle(color: AppColors.textMuted)),
+                Text('$schoolDays school days',
+                    style: const TextStyle(fontSize: 11.5, fontWeight: FontWeight.w600, color: AppColors.textSecondary)),
               ],
+            ],
+          ),
+        ],
+      ),
+    );
+  }
+
+  Widget _periodSegment(String key, String label) {
+    final selected = _activePreset == key;
+    return Expanded(
+      child: GestureDetector(
+        onTap: () => _applyPreset(key),
+        child: AnimatedContainer(
+          duration: const Duration(milliseconds: 150),
+          height: 32,
+          alignment: Alignment.center,
+          decoration: BoxDecoration(
+            color: selected ? Colors.white : Colors.transparent,
+            borderRadius: BorderRadius.circular(8),
+            boxShadow: selected
+                ? [BoxShadow(color: Colors.black.withValues(alpha: 0.08), blurRadius: 4, offset: const Offset(0, 1))]
+                : null,
+          ),
+          child: FittedBox(
+            fit: BoxFit.scaleDown,
+            child: Padding(
+              padding: const EdgeInsets.symmetric(horizontal: 4),
+              child: Text(
+                label,
+                style: TextStyle(
+                  fontSize: 12,
+                  fontWeight: selected ? FontWeight.w800 : FontWeight.w600,
+                  color: selected ? AppColors.primaryDark : AppColors.textSecondary,
+                ),
+              ),
             ),
           ),
         ),
@@ -913,27 +500,315 @@ class _StudentInsightsViewState extends State<StudentInsightsView> {
     );
   }
 
-  Widget _metricPill(String text, Color textColor, Color bgColor) {
+  // ── Body ──────────────────────────────────────────────────────────────────
+  Widget _buildBody(BuildContext context, String className, String schoolName) {
+    final list = _filteredAnalyticsList;
+    final total = _studentStats.length;
+    final atRisk = _studentStats.where((s) => s.attendancePercentage < 75.0).length;
+    final streak = _studentStats.where((s) => s.consecutiveAbsentDays >= 3).length;
+    final late = _studentStats.where((s) => s.lateDays > 0).length;
+    final perfect = _studentStats.where((s) => s.absentDays == 0 && s.attendancePercentage >= 99.0).length;
+    final avg = total == 0
+        ? 0.0
+        : _studentStats.fold<double>(0, (a, s) => a + s.attendancePercentage) / total;
+
+    return CustomScrollView(
+      slivers: [
+        SliverToBoxAdapter(child: _summaryCard(avg, total, atRisk, perfect)),
+        SliverToBoxAdapter(
+          child: SingleChildScrollView(
+            scrollDirection: Axis.horizontal,
+            padding: const EdgeInsets.fromLTRB(16, 4, 16, 8),
+            child: Row(
+              children: [
+                _filterChip('all', 'All', total, AppColors.primaryDark),
+                _filterChip('low_pct', 'Below 75%', atRisk, _cBad),
+                _filterChip('streak3', 'Absent 3+ days', streak, const Color(0xFFB91C1C)),
+                _filterChip('late', 'Late comers', late, _cWarn),
+                _filterChip('perfect', 'Perfect', perfect, _cGood),
+              ],
+            ),
+          ),
+        ),
+        SliverToBoxAdapter(
+          child: Padding(
+            padding: const EdgeInsets.fromLTRB(16, 0, 16, 10),
+            child: SizedBox(
+              height: 40,
+              child: TextField(
+                controller: _searchCtrl,
+                onChanged: (v) => setState(() => _searchQuery = v),
+                style: const TextStyle(fontSize: 13),
+                decoration: InputDecoration(
+                  hintText: 'Search by name or roll no',
+                  hintStyle: const TextStyle(fontSize: 12.5, color: AppColors.textMuted),
+                  prefixIcon: const Icon(Icons.search_rounded, size: 19, color: AppColors.textMuted),
+                  suffixIcon: _searchQuery.isEmpty
+                      ? null
+                      : IconButton(
+                          icon: const Icon(Icons.close_rounded, size: 17),
+                          onPressed: () {
+                            _searchCtrl.clear();
+                            setState(() => _searchQuery = '');
+                          },
+                        ),
+                  filled: true,
+                  fillColor: Colors.white,
+                  contentPadding: EdgeInsets.zero,
+                  enabledBorder: OutlineInputBorder(
+                    borderRadius: BorderRadius.circular(10),
+                    borderSide: const BorderSide(color: _cBorder),
+                  ),
+                  focusedBorder: OutlineInputBorder(
+                    borderRadius: BorderRadius.circular(10),
+                    borderSide: const BorderSide(color: AppColors.primary, width: 1.4),
+                  ),
+                ),
+              ),
+            ),
+          ),
+        ),
+        if (list.isEmpty)
+          SliverFillRemaining(
+            hasScrollBody: false,
+            child: _emptyState(Icons.search_off_rounded, 'No students match this filter.'),
+          )
+        else
+          SliverPadding(
+            padding: const EdgeInsets.fromLTRB(16, 0, 16, 24),
+            sliver: SliverList.separated(
+              itemCount: list.length,
+              separatorBuilder: (_, _) => const SizedBox(height: 8),
+              itemBuilder: (ctx, i) => _studentTile(context, list[i], className, schoolName),
+            ),
+          ),
+      ],
+    );
+  }
+
+  Widget _summaryCard(double avg, int total, int atRisk, int perfect) {
+    final color = _pctColor(avg);
+    final verdict = avg >= 85 ? 'Good attendance' : (avg >= 75 ? 'Needs attention' : 'Below KPK target');
+
     return Container(
-      padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 1.5),
+      margin: const EdgeInsets.fromLTRB(16, 12, 16, 8),
+      padding: const EdgeInsets.all(16),
       decoration: BoxDecoration(
-        color: bgColor,
-        borderRadius: BorderRadius.circular(4),
+        color: Colors.white,
+        borderRadius: BorderRadius.circular(16),
+        border: Border.all(color: _cBorder),
       ),
-      child: Text(
-        text,
-        style: TextStyle(
-          fontSize: 9.5,
-          fontWeight: FontWeight.w800,
-          color: textColor,
+      child: Row(
+        children: [
+          SizedBox(
+            width: 74,
+            height: 74,
+            child: Stack(
+              alignment: Alignment.center,
+              children: [
+                SizedBox.expand(
+                  child: CircularProgressIndicator(
+                    value: (avg / 100).clamp(0.0, 1.0),
+                    strokeWidth: 7,
+                    strokeCap: StrokeCap.round,
+                    backgroundColor: color.withValues(alpha: 0.12),
+                    valueColor: AlwaysStoppedAnimation(color),
+                  ),
+                ),
+                Text('${avg.toStringAsFixed(0)}%',
+                    style: TextStyle(fontSize: 18, fontWeight: FontWeight.w900, color: color)),
+              ],
+            ),
+          ),
+          const SizedBox(width: 16),
+          Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                const Text('Class average',
+                    style: TextStyle(fontSize: 11.5, fontWeight: FontWeight.w600, color: AppColors.textSecondary)),
+                const SizedBox(height: 2),
+                Text(verdict, style: TextStyle(fontSize: 15, fontWeight: FontWeight.w800, color: color)),
+                const SizedBox(height: 10),
+                Row(
+                  children: [
+                    _summaryStat('$total', 'Students', AppColors.textPrimary),
+                    _summaryStat('$atRisk', 'Below 75%', _cBad),
+                    _summaryStat('$perfect', 'Perfect', _cGood),
+                  ],
+                ),
+              ],
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+
+  Widget _summaryStat(String value, String label, Color color) {
+    return Expanded(
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Text(value, style: TextStyle(fontSize: 16, fontWeight: FontWeight.w900, color: color)),
+          Text(label, style: const TextStyle(fontSize: 10.5, color: AppColors.textSecondary)),
+        ],
+      ),
+    );
+  }
+
+  Widget _studentTile(BuildContext context, StudentPeriodStats item, String className, String schoolName) {
+    final s = item.student;
+    final pct = item.attendancePercentage;
+    final color = _pctColor(pct);
+    final rel = s.gender.toLowerCase() == 'female' ? 'D/O' : 'S/O';
+    final roll = (s.rollNumber ?? '').isNotEmpty ? 'Roll ${s.rollNumber}  •  ' : '';
+
+    return Material(
+      color: Colors.white,
+      borderRadius: BorderRadius.circular(14),
+      child: InkWell(
+        borderRadius: BorderRadius.circular(14),
+        onTap: () => _openDossier(context, item, className, schoolName),
+        child: Container(
+          padding: const EdgeInsets.fromLTRB(12, 12, 8, 12),
+          decoration: BoxDecoration(
+            borderRadius: BorderRadius.circular(14),
+            border: Border.all(color: pct < 75 ? const Color(0xFFFECACA) : _cBorder),
+          ),
+          child: Row(
+            children: [
+              StudentAvatar(name: s.fullName, photoUrl: s.photoUrl, gender: s.gender, radius: 22),
+              const SizedBox(width: 12),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Row(
+                      children: [
+                        Expanded(
+                          child: Text(
+                            s.fullName,
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: const TextStyle(fontSize: 14, fontWeight: FontWeight.w800, color: AppColors.textPrimary),
+                          ),
+                        ),
+                        const SizedBox(width: 8),
+                        Text('${pct.toStringAsFixed(0)}%',
+                            style: TextStyle(fontSize: 15, fontWeight: FontWeight.w900, color: color)),
+                      ],
+                    ),
+                    const SizedBox(height: 2),
+                    Text(
+                      '$roll$rel ${s.fatherOrGuardianName}',
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: const TextStyle(fontSize: 11, color: AppColors.textSecondary),
+                    ),
+                    const SizedBox(height: 8),
+                    ClipRRect(
+                      borderRadius: BorderRadius.circular(4),
+                      child: LinearProgressIndicator(
+                        value: (pct / 100).clamp(0.0, 1.0),
+                        minHeight: 5,
+                        backgroundColor: color.withValues(alpha: 0.12),
+                        valueColor: AlwaysStoppedAnimation(color),
+                      ),
+                    ),
+                    const SizedBox(height: 7),
+                    Wrap(
+                      spacing: 12,
+                      runSpacing: 4,
+                      children: [
+                        _stat('Present', item.presentDays, _cGood),
+                        _stat('Absent', item.absentDays, _cBad),
+                        if (item.lateDays > 0) _stat('Late', item.lateDays, _cWarn),
+                        if (item.leaveDays > 0) _stat('Leave', item.leaveDays, const Color(0xFF0369A1)),
+                      ],
+                    ),
+                    if (item.consecutiveAbsentDays >= 3) ...[
+                      const SizedBox(height: 6),
+                      Row(
+                        children: [
+                          const Icon(Icons.error_outline_rounded, size: 13, color: _cBad),
+                          const SizedBox(width: 4),
+                          Text(
+                            'Absent ${item.consecutiveAbsentDays} days in a row',
+                            style: const TextStyle(fontSize: 11, fontWeight: FontWeight.w700, color: _cBad),
+                          ),
+                        ],
+                      ),
+                    ],
+                  ],
+                ),
+              ),
+              const Icon(Icons.chevron_right_rounded, color: AppColors.textMuted),
+            ],
+          ),
         ),
       ),
     );
   }
 
+  Widget _stat(String label, int value, Color color) {
+    return Row(
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        Container(width: 7, height: 7, decoration: BoxDecoration(color: color, shape: BoxShape.circle)),
+        const SizedBox(width: 4),
+        Text('$label ', style: const TextStyle(fontSize: 11, color: AppColors.textSecondary)),
+        Text('$value', style: const TextStyle(fontSize: 11, fontWeight: FontWeight.w800, color: AppColors.textPrimary)),
+      ],
+    );
+  }
 
+  Widget _filterChip(String id, String label, int count, Color color) {
+    final selected = _analyticsFilter == id;
+    return Padding(
+      padding: const EdgeInsets.only(right: 6),
+      child: GestureDetector(
+        onTap: () => setState(() => _analyticsFilter = id),
+        child: AnimatedContainer(
+          duration: const Duration(milliseconds: 140),
+          height: 32,
+          padding: const EdgeInsets.symmetric(horizontal: 11),
+          alignment: Alignment.center,
+          decoration: BoxDecoration(
+            color: selected ? color : Colors.white,
+            borderRadius: BorderRadius.circular(16),
+            border: Border.all(color: selected ? color : _cBorder),
+          ),
+          child: Text(
+            '$label  $count',
+            style: TextStyle(
+              fontSize: 12,
+              fontWeight: FontWeight.w700,
+              color: selected ? Colors.white : AppColors.textPrimary,
+            ),
+          ),
+        ),
+      ),
+    );
+  }
 
-
+  Widget _emptyState(IconData icon, String message) {
+    return Center(
+      child: Padding(
+        padding: const EdgeInsets.all(32),
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Icon(icon, size: 40, color: AppColors.textMuted),
+            const SizedBox(height: 10),
+            Text(message,
+                textAlign: TextAlign.center,
+                style: const TextStyle(fontSize: 13, color: AppColors.textSecondary)),
+          ],
+        ),
+      ),
+    );
+  }
 
   void _openDossier(
     BuildContext context,
@@ -949,111 +824,6 @@ class _StudentInsightsViewState extends State<StudentInsightsView> {
         startDate: _startDate,
         endDate: _endDate,
         onPhoneUpdated: _loadAnalytics,
-      ),
-    );
-  }
-
-  // ---------------------------------------------------------------------------
-  // Helper Micro-Widgets
-  // ---------------------------------------------------------------------------
-  Widget _periodPill(String key, String label) {
-    final selected = _activePreset == key;
-    return GestureDetector(
-      onTap: () => _applyPreset(key),
-      child: AnimatedContainer(
-        duration: const Duration(milliseconds: 150),
-        height: 32,
-        padding: const EdgeInsets.symmetric(horizontal: 12),
-        alignment: Alignment.center,
-        decoration: BoxDecoration(
-          color: selected ? AppColors.primaryDark : const Color(0xFFF1F5F9),
-          borderRadius: BorderRadius.circular(8),
-          border: Border.all(
-            color: selected ? AppColors.primaryDark : const Color(0xFFE2E8F0),
-          ),
-        ),
-        child: Text(
-          label,
-          style: TextStyle(
-            fontSize: 11,
-            fontWeight: FontWeight.w700,
-            color: selected ? Colors.white : AppColors.textPrimary,
-          ),
-        ),
-      ),
-    );
-  }
-
-  /// Compact, tactile filter chip for the Analytics tab
-  Widget _filterChip({
-    required String id,
-    required IconData icon,
-    required String label,
-    required int count,
-    required Color color,
-  }) {
-    final selected = _analyticsFilter == id;
-    return GestureDetector(
-      onTap: () => setState(() => _analyticsFilter = id),
-      child: AnimatedContainer(
-        duration: const Duration(milliseconds: 130),
-        height: 31,
-        padding: const EdgeInsets.symmetric(horizontal: 9),
-        alignment: Alignment.center,
-        decoration: BoxDecoration(
-          color: selected ? color : color.withValues(alpha: 0.08),
-          borderRadius: BorderRadius.circular(8),
-          border: Border.all(
-            color: selected ? color : color.withValues(alpha: 0.28),
-            width: selected ? 1.4 : 1,
-          ),
-        ),
-        child: Row(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            Icon(icon, size: 13, color: selected ? Colors.white : color),
-            const SizedBox(width: 5),
-            Text(
-              label,
-              style: TextStyle(
-                fontSize: 11,
-                fontWeight: FontWeight.w800,
-                color: selected ? Colors.white : color,
-              ),
-            ),
-            const SizedBox(width: 5),
-            Container(
-              padding: const EdgeInsets.symmetric(horizontal: 5, vertical: 1),
-              decoration: BoxDecoration(
-                color: selected ? Colors.white.withValues(alpha: 0.25) : color.withValues(alpha: 0.15),
-                borderRadius: BorderRadius.circular(12),
-              ),
-              child: Text(
-                '$count',
-                style: TextStyle(
-                  fontSize: 9.5,
-                  fontWeight: FontWeight.w900,
-                  color: selected ? Colors.white : color,
-                ),
-              ),
-            ),
-          ],
-        ),
-      ),
-    );
-  }
-
-
-
-  Widget _emptyState(String message) {
-    return Center(
-      child: Column(
-        mainAxisSize: MainAxisSize.min,
-        children: [
-          const Icon(Icons.search_off_rounded, size: 36, color: AppColors.textMuted),
-          const SizedBox(height: 8),
-          Text(message, style: const TextStyle(fontSize: 12.5, color: AppColors.textSecondary)),
-        ],
       ),
     );
   }

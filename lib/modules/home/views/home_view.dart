@@ -4,6 +4,7 @@ import 'dart:ui' as ui;
 import 'package:flutter/material.dart';
 import 'package:get/get.dart';
 import 'package:intl/intl.dart';
+import '../../sync/sync_controller.dart';
 import '../../../core/theme/app_theme.dart';
 import '../../../core/widgets/attendance_charts.dart';
 import '../../../core/widgets/class_picker_sheet.dart';
@@ -55,6 +56,8 @@ class HomeView extends StatelessWidget {
           crossAxisAlignment: CrossAxisAlignment.start,
           children: const [
             _GreetingHeader(),
+            SizedBox(height: 8),
+            _SyncStatusPill(),
             SizedBox(height: _kGap),
             _EmailVerificationBanner(),
             _TodayAttendanceCard(),
@@ -66,6 +69,88 @@ class HomeView extends StatelessWidget {
         ),
       ),
     );
+  }
+}
+
+class _SyncStatusPill extends StatelessWidget {
+  const _SyncStatusPill();
+
+  @override
+  Widget build(BuildContext context) {
+    if (!Get.isRegistered<SyncController>()) return const SizedBox.shrink();
+    final syncCtrl = Get.find<SyncController>();
+
+    return Obx(() {
+      final isSyncing = syncCtrl.isSyncing.value;
+      final pending = syncCtrl.pendingCount.value;
+      final lastSync = syncCtrl.lastSyncedAt.value;
+      final hasPending = pending > 0;
+
+      final label = isSyncing
+          ? 'Syncing with cloud...'
+          : (hasPending
+              ? '$pending pending change(s) • Tap to sync'
+              : (lastSync != null
+                  ? 'Last synced: ${DateFormat('hh:mm a, dd MMM').format(lastSync)}'
+                  : 'Saved locally • Tap to sync'));
+
+      return Align(
+        alignment: Alignment.centerLeft,
+        child: InkWell(
+          onTap: isSyncing ? null : () => syncCtrl.syncNow(),
+          borderRadius: BorderRadius.circular(20),
+          child: Container(
+            padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 5),
+            decoration: BoxDecoration(
+              color: isSyncing
+                  ? const Color(0xFFEFF6FF)
+                  : (hasPending
+                      ? const Color(0xFFFFFBEB)
+                      : (lastSync != null ? const Color(0xFFF0FDF4) : const Color(0xFFF8FAFC))),
+              borderRadius: BorderRadius.circular(20),
+              border: Border.all(
+                color: isSyncing
+                    ? const Color(0xFFBFDBFE)
+                    : (hasPending
+                        ? const Color(0xFFFDE68A)
+                        : (lastSync != null ? const Color(0xFFBBF7D0) : const Color(0xFFE2E8F0))),
+              ),
+            ),
+            child: Row(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                Icon(
+                  isSyncing
+                      ? Icons.sync_rounded
+                      : (hasPending
+                          ? Icons.cloud_upload_rounded
+                          : (lastSync != null ? Icons.cloud_done_rounded : Icons.cloud_off_rounded)),
+                  size: 13.5,
+                  color: isSyncing
+                      ? const Color(0xFF2563EB)
+                      : (hasPending
+                          ? const Color(0xFFD97706)
+                          : (lastSync != null ? const Color(0xFF16A34A) : AppColors.textSecondary)),
+                ),
+                const SizedBox(width: 6),
+                Text(
+                  label,
+                  style: TextStyle(
+                    fontSize: 11,
+                    fontWeight: FontWeight.w600,
+                    color: isSyncing
+                        ? const Color(0xFF1D4ED8)
+                        : (hasPending
+                            ? const Color(0xFFB45309)
+                            : (lastSync != null ? const Color(0xFF15803D) : AppColors.textSecondary)),
+                  ),
+                ),
+              ],
+            ),
+          ),
+        ),
+      );
+    });
   }
 }
 
@@ -104,7 +189,7 @@ class _GreetingHeader extends StatelessWidget {
           child: Icon(icon, size: 26, color: _kBrand),
         );
       } else {
-        final path = avatarUrl.startsWith('/') ? 'https://myschool-api.pages.dev$avatarUrl' : avatarUrl;
+        final path = avatarUrl.startsWith('/') ? 'https://api.maktabflow.com$avatarUrl' : avatarUrl;
         if (path.startsWith('http://') || path.startsWith('https://')) {
           return ClipOval(
             child: Image.network(

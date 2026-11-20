@@ -53,14 +53,13 @@ class QrScannerController extends GetxController {
   final RxBool autoScanNext = false.obs;
   static const String _kAutoScanPrefKey = 'qr_auto_scan_next_v2';
 
-  // Mismatch routing info exposed to the view
-  final RxString mismatchedClassName = ''.obs;
-  final RxString mismatchedClassId = ''.obs;
+  // Cached school settings per schoolId to avoid repeated DB queries on every scan.
+  final Map<String, dynamic> _cachedSchoolSettings = {};
 
   // Atomic lock — prevents the same frame from entering processQrToken twice.
   bool _isProcessingToken = false;
 
-  // Per-student cooldown map (only for same-class duplicate guard)
+  // Per-student cooldown map (duplicate rapid-scan guard)
   final Map<String, int> _scanCooldownMap = {};
 
   @override
@@ -94,8 +93,6 @@ class QrScannerController extends GetxController {
   void resetSession() {
     lastScannedStudent.value = null;
     lastStatus.value = '';
-    mismatchedClassId.value = '';
-    mismatchedClassName.value = '';
     lastScannedMessage.value = 'Ready to scan student QR ID cards';
     isResultHeld.value = false;
     _isProcessingToken = false;
@@ -108,27 +105,8 @@ class QrScannerController extends GetxController {
     _isProcessingToken = false;
     lastScannedStudent.value = null;
     lastStatus.value = '';
-    mismatchedClassId.value = '';
-    mismatchedClassName.value = '';
     lastScannedMessage.value = 'Ready to scan student QR ID cards';
     HapticFeedback.selectionClick();
-  }
-
-  /// Switch the active scanner class to the student's registered class.
-  Future<void> switchToStudentClass() async {
-    if (mismatchedClassId.value.isNotEmpty) {
-      final attendanceCtrl = Get.find<AttendanceController>();
-      await attendanceCtrl.switchClassById(mismatchedClassId.value);
-      mismatchedClassId.value = '';
-      mismatchedClassName.value = '';
-      lastScannedStudent.value = null;
-      lastStatus.value = '';
-      lastScannedMessage.value =
-          'Switched to ${attendanceCtrl.selectedClass.value?.name ?? "Class"}. Ready to scan.';
-      isResultHeld.value = false;
-      _isProcessingToken = false;
-      HapticFeedback.selectionClick();
-    }
   }
 
   // ─── Camera callback ──────────────────────────────────────────────────────
@@ -192,76 +170,12 @@ class QrScannerController extends GetxController {
         return;
       }
 
-      // ── 3. Class check — BEFORE cooldown / duplicate checks ───────────────
-      //       This guarantees a wrong-class card NEVER shows "already scanned".
-      final attendanceCtrl = Get.find<AttendanceController>();
-      final activeClass = attendanceCtrl.selectedClass.value;
-
-      if (activeClass == null) {
-        HapticFeedback.heavyImpact();
-        _emit(
-          student: null,
-          status: 'no_class',
-          message: 'No class selected. Tap the top bar to choose a class.',
-          holdMs: _kRejectHoldMs,
-        );
-        return;
-      }
-
-      final studentClassId = student.classId.trim();
-      final activeClassId  = activeClass.id.trim();
-
-      if (studentClassId != activeClassId) {
-        // Double heavy buzz — teacher can feel the rejection without looking.
-        HapticFeedback.heavyImpact();
-        Future.delayed(const Duration(milliseconds: 130), () => HapticFeedback.heavyImpact());
-
-        final studentClass = attendanceCtrl.classesList.firstWhereOrNull(
-          (c) => c.id.trim() == studentClassId,
-        );
-        final enrolledName = studentClass?.name ?? 'Class ($studentClassId)';
-
-        mismatchedClassId.value   = studentClassId;
-        mismatchedClassName.value = enrolledName;
-
-        _emit(
-          student: student,
-          status: 'wrong_class',
-          message: 'Wrong Class: ${student.fullName} is enrolled in $enrolledName '
-              '(scanner is set to ${activeClass.name})',
-          holdMs: _kRejectHoldMs,
-        );
-        return;
-      }
-
-      // ── 4. Section check ──────────────────────────────────────────────────
-      final activeSection   = attendanceCtrl.selectedSection.value;
-      final studentSectionId = student.sectionId.trim();
-      final activeSectionId  = activeSection?.id.trim();
-
-      if (activeSectionId != null && activeSectionId.isNotEmpty && studentSectionId != activeSectionId) {
-        HapticFeedback.heavyImpact();
-        Future.delayed(const Duration(milliseconds: 130), () => HapticFeedback.heavyImpact());
-
-        final studentSec = attendanceCtrl.sectionsList.firstWhereOrNull(
-          (s) => s.id.trim() == studentSectionId,
-        );
-        final enrolledSec = studentSec?.name ?? 'Section ($studentSectionId)';
-
-        mismatchedClassId.value   = '';
-        mismatchedClassName.value = '';
-
-        _emit(
-          student: student,
-          status: 'wrong_section',
-          message: 'Wrong Section: ${student.fullName} is in $enrolledSec (selected: ${activeSection?.name})',
-          holdMs: _kRejectHoldMs,
-        );
-        return;
-      }
-
-      // ── 5. Enrolment eligibility ──────────────────────────────────────────
-      final dateStr = attendanceCtrl.dateString;
+      // ── 3. Enrolment eligibility ──────────────────────────────────────────
+      final attendanceCtrl = Get.isRegistered<AttendanceController>()
+          ? Get.find<AttendanceController>()
+          : null;
+      final dateStr = attendanceCtrl?.dateString ?? DateFormat('yyyy-MM-dd').format(DateTime.now());
+      final activeSlot = attendanceCtrl?.selectedTimeSlot.value ?? 1;
 
       if (student.status != 'active') {
         HapticFeedback.vibrate();
@@ -285,7 +199,7 @@ class QrScannerController extends GetxController {
         return;
       }
 
-      // ── 6. Per-student cooldown (same-class duplicate rapid-scan guard) ───
+      // ── 4. Per-student cooldown (duplicate rapid-scan guard) ──────────────
       final lastScanTime = _scanCooldownMap[student.id] ?? 0;
       if (now - lastScanTime < _kCooldownMs) {
         HapticFeedback.selectionClick();
@@ -298,10 +212,13 @@ class QrScannerController extends GetxController {
         return;
       }
 
-      // ── 7. Already-marked check ───────────────────────────────────────────
-      final activeSlot     = attendanceCtrl.selectedTimeSlot.value;
-      final existingRecord = attendanceCtrl.attendanceMap[student.id];
-      final currentMark    = KpkDayMark.fromRecord(existingRecord);
+      // ── 5. Already-marked check (direct single-row DB lookup) ─────────────
+      final existingRecord = await attendanceRepository.getStudentAttendanceForDate(
+        studentId: student.id,
+        date: dateStr,
+        schoolId: student.schoolId,
+      );
+      final currentMark = KpkDayMark.fromRecord(existingRecord);
 
       if (activeSlot == 1 && currentMark.firstTime == 'P') {
         HapticFeedback.selectionClick();
@@ -324,15 +241,13 @@ class QrScannerController extends GetxController {
         return;
       }
 
-      // ── 8. Mark attendance ────────────────────────────────────────────────
+      // ── 6. Mark attendance ────────────────────────────────────────────────
       _scanCooldownMap[student.id] = now;
 
-      mismatchedClassId.value   = '';
-      mismatchedClassName.value = '';
-
-      final auth     = Get.find<AuthController>();
-      final userId   = auth.currentUser.value?.id ?? 'usr_teacher_001';
-      final settings = await studentRepository.getSchoolSettings(student.schoolId);
+      final auth = Get.find<AuthController>();
+      final userId = auth.currentUser.value?.id ?? 'usr_teacher_001';
+      final settings = _cachedSchoolSettings[student.schoolId] ??=
+          await studentRepository.getSchoolSettings(student.schoolId);
       final cutoffParts = settings.lateCutoffTime.split(':');
       final cutoffHour  = int.tryParse(cutoffParts.first) ?? 8;
       final cutoffMin   = cutoffParts.length > 1 ? (int.tryParse(cutoffParts[1]) ?? 15) : 15;

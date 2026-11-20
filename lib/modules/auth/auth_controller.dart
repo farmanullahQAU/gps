@@ -15,6 +15,7 @@ class AuthController extends GetxController {
 
   final Rx<UserModel?> currentUser = Rx<UserModel?>(null);
   final RxBool isLoading = false.obs;
+  final RxBool isSchoolPendingVerification = false.obs;
   final RxString errorMessage = ''.obs;
   final RxList<SchoolTenantOption> multipleSchoolTenants = <SchoolTenantOption>[].obs;
 
@@ -156,6 +157,9 @@ class AuthController extends GetxController {
   Future<void> loadCachedSession() async {
     final cached = await authRepository.getCachedUser();
     currentUser.value = cached;
+    isSchoolPendingVerification.value = cached != null
+        ? await authRepository.isCachedSchoolPendingVerification()
+        : false;
     if (cached != null) {
       if (Get.isRegistered<AttendanceController>() && Get.find<AttendanceController>().classesList.isEmpty) {
         await Get.find<AttendanceController>().loadClasses();
@@ -169,13 +173,48 @@ class AuthController extends GetxController {
     }
     await checkBiometricStatus();
 
-    // Check cloud for verification status if email not verified in local cache
-    if (currentUser.value != null && !isEmailVerified) {
-      authRepository.refreshSessionFromCloud().then((updated) {
+    // Check cloud for email/school verification updates if gated
+    if (currentUser.value != null && (!isEmailVerified || isSchoolPendingVerification.value)) {
+      authRepository.refreshSessionFromCloud().then((updated) async {
         if (updated != null) {
           currentUser.value = updated;
+          isSchoolPendingVerification.value = await authRepository.isCachedSchoolPendingVerification();
         }
       });
+    }
+  }
+
+  /// Explicitly checks cloud backend for updated email verification & school approval status.
+  Future<void> refreshVerificationStatus() async {
+    final updated = await authRepository.refreshSessionFromCloud();
+    if (updated != null) {
+      currentUser.value = updated;
+    }
+    final stillPending = await authRepository.isCachedSchoolPendingVerification();
+    isSchoolPendingVerification.value = stillPending;
+
+    if (!stillPending && isEmailVerified) {
+      if (Get.isRegistered<AdminController>()) {
+        await Get.find<AdminController>().loadAllAdminData();
+      }
+      if (Get.isRegistered<AttendanceController>()) {
+        await Get.find<AttendanceController>().loadClasses();
+      }
+      Get.snackbar(
+        'Verified',
+        'Your school and email are verified. Welcome!',
+        backgroundColor: const Color(0xFFDCFCE7),
+        colorText: const Color(0xFF166534),
+        snackPosition: SnackPosition.BOTTOM,
+      );
+    } else if (stillPending) {
+      Get.snackbar(
+        'Still Pending',
+        'Your school is still awaiting approval. Please check again shortly.',
+        snackPosition: SnackPosition.BOTTOM,
+        backgroundColor: const Color(0xFFFEF3C7),
+        colorText: const Color(0xFF92400E),
+      );
     }
   }
 
@@ -189,15 +228,35 @@ class AuthController extends GetxController {
 
   Future<Map<String, dynamic>> sendVerificationEmail() async {
     final user = currentUser.value;
-    final res = await authRepository.sendVerificationEmail(
-      email: user?.email,
-      userId: user?.id,
-    );
-    if (res['alreadyVerified'] == true && user != null) {
-      currentUser.value = user.copyWith(isEmailVerified: true);
-      showVerificationBanner.value = false;
+    try {
+      final res = await authRepository.sendVerificationEmail(
+        email: user?.email,
+        userId: user?.id,
+      );
+      if (res['alreadyVerified'] == true && user != null) {
+        currentUser.value = user.copyWith(isEmailVerified: true);
+        showVerificationBanner.value = false;
+      } else if (res['success'] == true || res['ok'] == true) {
+        Get.snackbar(
+          'Code Sent',
+          res['message']?.toString() ?? 'Verification code sent to ${user?.email ?? 'your email'}.',
+          backgroundColor: const Color(0xFFDCFCE7),
+          colorText: const Color(0xFF166534),
+          snackPosition: SnackPosition.BOTTOM,
+        );
+      }
+      return res;
+    } catch (e) {
+      final msg = e.toString().replaceAll('Exception: ', '');
+      Get.snackbar(
+        'Unable to Send Code',
+        msg,
+        backgroundColor: const Color(0xFFFEE2E2),
+        colorText: const Color(0xFF991B1B),
+        snackPosition: SnackPosition.BOTTOM,
+      );
+      return {'success': false, 'error': msg};
     }
-    return res;
   }
 
   Future<bool> verifyEmailWithOtp(String code) async {
@@ -259,6 +318,7 @@ class AuthController extends GetxController {
         pin: pin,
       );
       currentUser.value = user;
+      isSchoolPendingVerification.value = await authRepository.isCachedSchoolPendingVerification();
 
       // Sync FCM device token to backend for push notifications
       final token = NotificationService.instance.fcmToken;
@@ -278,7 +338,7 @@ class AuthController extends GetxController {
         Get.find<StudentsController>().resetState();
         await Get.find<StudentsController>().loadStudents();
       }
-      if (Get.isRegistered<SyncController>()) {
+      if (Get.isRegistered<SyncController>() && user.isEmailVerified && !isSchoolPendingVerification.value) {
         // Only force a full pull if this device has no local classes for this school yet;
         // otherwise perform a fast incremental delta sync from the stored cursor.
         final needsInitialHydration = Get.isRegistered<AttendanceController>() &&
@@ -297,9 +357,12 @@ class AuthController extends GetxController {
       multipleSchoolTenants.value = e.schools;
       return false;
     } on SchoolPendingApprovalException catch (e) {
+      if (e.user != null) {
+        currentUser.value = e.user;
+      }
+      isSchoolPendingVerification.value = true;
       errorMessage.value = e.message;
-      _showPendingApprovalNotice(e.message);
-      return false;
+      return true;
     } on SchoolSuspendedException catch (e) {
       errorMessage.value = e.message;
       Get.snackbar(
@@ -320,56 +383,6 @@ class AuthController extends GetxController {
     } finally {
       isLoading.value = false;
     }
-  }
-
-  void _showPendingApprovalNotice(String message) {
-    Get.dialog(
-      Dialog(
-        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
-        child: Padding(
-          padding: const EdgeInsets.all(22.0),
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              Container(
-                padding: const EdgeInsets.all(14),
-                decoration: BoxDecoration(
-                  color: const Color(0xFFFEF3C7),
-                  shape: BoxShape.circle,
-                  border: Border.all(color: const Color(0xFFFBBF24), width: 1.5),
-                ),
-                child: const Icon(Icons.hourglass_top_rounded, color: Color(0xFFB45309), size: 36),
-              ),
-              const SizedBox(height: 16),
-              const Text(
-                'Registration Pending Approval',
-                style: TextStyle(fontSize: 17, fontWeight: FontWeight.bold, color: Color(0xFF1E293B)),
-                textAlign: TextAlign.center,
-              ),
-              const SizedBox(height: 10),
-              Text(
-                message,
-                textAlign: TextAlign.center,
-                style: const TextStyle(fontSize: 13, height: 1.45, color: Color(0xFF475569)),
-              ),
-              const SizedBox(height: 20),
-              SizedBox(
-                width: double.infinity,
-                child: ElevatedButton(
-                  style: ElevatedButton.styleFrom(
-                    backgroundColor: const Color(0xFF14532D),
-                    foregroundColor: Colors.white,
-                    shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
-                  ),
-                  onPressed: () => Get.back(),
-                  child: const Text('Understood'),
-                ),
-              ),
-            ],
-          ),
-        ),
-      ),
-    );
   }
 
   Future<SchoolRegistrationResult?> registerSchool({
@@ -417,6 +430,9 @@ class AuthController extends GetxController {
     final ok = await authRepository.changePin(newPin);
     if (ok) {
       await loadCachedSession();
+      if (Get.isRegistered<SyncController>()) {
+        Get.find<SyncController>().notifyMutation();
+      }
       Get.snackbar('PIN Updated', 'Your offline unlock PIN has been updated successfully.');
     }
     return ok;
@@ -481,21 +497,8 @@ class AuthController extends GetxController {
     }
   }
 
-  Future<void> seedDemoData({String initialRole = 'admin'}) async {
-    try {
-      isLoading.value = true;
-      await authRepository.seedLocalDemoData(initialRole: initialRole);
-      await loadCachedSession();
-      Get.snackbar(
-        'KPK School Demo Initialized',
-        'Loaded GPS Gulbahar No. 1 Peshawar (EMIS-12405) with Kachi to Class 5.',
-      );
-    } catch (e) {
-      Get.snackbar('Error', 'Failed to seed demo: $e');
-    } finally {
-      isLoading.value = false;
-    }
-  }
+
+
 
   /// Wipes all local SQLite tables clean, purges cached sessions, and resets in-memory controllers.
   /// Used when switching from demo/test data to actual real school records.
@@ -573,6 +576,9 @@ class AuthController extends GetxController {
       );
       if (ok) {
         await loadCachedSession();
+        if (Get.isRegistered<SyncController>()) {
+          Get.find<SyncController>().notifyMutation();
+        }
         Get.snackbar(
           'Profile Updated',
           'Your profile and offline credentials have been saved locally and queued for synchronization.',
@@ -636,9 +642,54 @@ class AuthController extends GetxController {
     }
   }
 
+  /// Launches a dedicated KP E&SED Circle SDEO / District EDO officer session
+  /// so an inspecting officer can view the Circle/District Executive Portal directly.
+  Future<bool> loginAsSdeoExecutivePortal({
+    String officerTitle = 'Circle SDEO / District EDO',
+    String role = 'sdeo',
+  }) async {
+    try {
+      isLoading.value = true;
+      final existingSchools = await authRepository.db.select(authRepository.db.schools).get();
+      final primarySchool = existingSchools.isNotEmpty ? existingSchools.first : null;
+      final schoolId = primarySchool?.id ?? 'school_kpk_01';
+
+      final sdeoUser = UserModel(
+        id: 'user_sdeo_kpk_01',
+        schoolId: schoolId,
+        name: officerTitle,
+        email: 'sdeo.monitoring@kpese.gov.pk',
+        role: role,
+        designation: 'Sub-Divisional Education Officer (SDEO / EDO)',
+        isEmailVerified: true,
+      );
+
+      await authRepository.saveSession(
+        token: 'sdeo_executive_token',
+        user: sdeoUser,
+        school: {
+          'id': schoolId,
+          'name': primarySchool?.name ?? 'KP E&SED Circle SDEO Office',
+          'code': primarySchool?.code ?? 'SDEO-CIRCLE',
+          'status': 'approved',
+        },
+      );
+
+      currentUser.value = sdeoUser;
+      isSchoolPendingVerification.value = false;
+      return true;
+    } catch (e) {
+      Get.snackbar('SDEO Portal Error', '$e', snackPosition: SnackPosition.BOTTOM);
+      return false;
+    } finally {
+      isLoading.value = false;
+    }
+  }
+
   Future<void> logout() async {
     await authRepository.logout();
     currentUser.value = null;
+    isSchoolPendingVerification.value = false;
     if (Get.isRegistered<AttendanceController>()) {
       Get.find<AttendanceController>().resetState();
     }

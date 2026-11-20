@@ -4,6 +4,7 @@ import 'package:http/http.dart' as http;
 import 'package:shared_preferences/shared_preferences.dart';
 import '../../core/database/app_database.dart';
 import '../../core/database/daos/sync_dao.dart';
+import '../../core/services/cloud_storage_service.dart';
 import 'auth_repository.dart';
 
 enum SyncStatus { idle, syncing, success, offline, error }
@@ -13,7 +14,7 @@ class SyncRepository {
   final AuthRepository authRepository;
   late final SyncDao syncDao;
 
-  String baseUrl = 'https://myschool-api.pages.dev';
+  String baseUrl = 'https://api.maktabflow.com';
 
   SyncRepository(this.db, this.authRepository) {
     syncDao = db.syncDao;
@@ -44,7 +45,7 @@ class SyncRepository {
       return _isLastOnline;
     }
     try {
-      final res = await http.get(Uri.parse('$baseUrl/health')).timeout(const Duration(seconds: 2));
+      final res = await http.get(Uri.parse('$baseUrl/health')).timeout(const Duration(seconds: 5));
       _isLastOnline = (res.statusCode == 200);
       _lastHealthCheckTime = now;
       return _isLastOnline;
@@ -88,10 +89,7 @@ class SyncRepository {
   }
 
   // Push local outbox mutations to Cloudflare Workers D1 backend in chunks of up to 100 items
-  Future<int> pushPending({int limit = 200}) async {
-    final allPending = await syncDao.getPendingItems(limit: limit);
-    if (allPending.isEmpty) return 0;
-
+  Future<int> pushPending({int? limit}) async {
     final token = await authRepository.getAuthToken();
     if (token == null) {
       throw Exception('Authentication token missing. Please log in.');
@@ -99,23 +97,78 @@ class SyncRepository {
 
     int totalSynced = 0;
     const int batchSize = 100;
+    final Set<int> attemptedIds = <int>{};
 
-    for (int offset = 0; offset < allPending.length; offset += batchSize) {
-      final end = (offset + batchSize < allPending.length) ? offset + batchSize : allPending.length;
-      final pending = allPending.sublist(offset, end);
+    while (limit == null || totalSynced < limit) {
+      final pendingBatch = await syncDao.getPendingItems(limit: batchSize);
+      final pending = pendingBatch.where((item) => !attemptedIds.contains(item.id)).toList();
+      if (pending.isEmpty) break;
+
+      for (final item in pending) {
+        attemptedIds.add(item.id);
+      }
+
       final pendingById = {for (final item in pending) item.id: item};
-      final items = pending.map((item) {
-        return {
+      final items = <Map<String, dynamic>>[];
+
+      for (final item in pending) {
+        final payload = Map<String, dynamic>.from(jsonDecode(item.payloadJson) as Map);
+
+        // Industry-standard offline-first media sync:
+        // Upload any local file paths to Cloudflare R2 BEFORE pushing to D1 so backend
+        // always stores permanent HTTPS R2 URLs and NEVER receives local device cache paths.
+        if (item.targetTable == 'students') {
+          final rawPhoto = payload['photo_url']?.toString();
+          if (CloudStorageService.isLocalFilePath(rawPhoto)) {
+            final uploadedUrl = await CloudStorageService.instance.uploadLocalFileToR2(
+              category: 'students',
+              entityId: item.recordId,
+              localPath: rawPhoto!,
+              authToken: token,
+            );
+            if (uploadedUrl != null && uploadedUrl.isNotEmpty) {
+              payload['photo_url'] = uploadedUrl;
+              await (db.update(db.students)..where((t) => t.id.equals(item.recordId))).write(
+                StudentsCompanion(photoUrl: Value(uploadedUrl)),
+              );
+            } else {
+              // Never pollute backend D1 with local device file path
+              payload.remove('photo_url');
+            }
+          }
+        } else if (item.targetTable == 'users') {
+          final rawAvatar = payload['avatar_url']?.toString();
+          if (CloudStorageService.isLocalFilePath(rawAvatar)) {
+            final uploadedUrl = await CloudStorageService.instance.uploadLocalFileToR2(
+              category: 'staff',
+              entityId: item.recordId,
+              localPath: rawAvatar!,
+              authToken: token,
+            );
+            if (uploadedUrl != null && uploadedUrl.isNotEmpty) {
+              payload['avatar_url'] = uploadedUrl;
+              await (db.update(db.users)..where((t) => t.id.equals(item.recordId))).write(
+                UsersCompanion(avatarUrl: Value(uploadedUrl)),
+              );
+              await authRepository.updateCachedUserAvatarIfMatches(item.recordId, uploadedUrl);
+            } else {
+              // Never pollute backend D1 with local device file path
+              payload.remove('avatar_url');
+            }
+          }
+        }
+
+        items.add({
           'id': item.id.toString(),
           'tableName': item.targetTable,
           'recordId': item.recordId,
           'operation': item.operation,
-          'payload': jsonDecode(item.payloadJson),
+          'payload': payload,
           'idempotencyKey': item.idempotencyKey,
           'clientRevision': item.clientRevision,
           'timestamp': item.createdAt,
-        };
-      }).toList();
+        });
+      }
 
       try {
         final response = await http
@@ -127,7 +180,7 @@ class SyncRepository {
               },
               body: jsonEncode({'items': items}),
             )
-            .timeout(const Duration(seconds: 15));
+            .timeout(const Duration(seconds: 25));
 
         if (response.statusCode == 200) {
           final resData = jsonDecode(response.body);
@@ -182,6 +235,10 @@ class SyncRepository {
           for (final item in pending) {
             await syncDao.markFailed(item.id, e.toString());
           }
+        }
+        // If earlier batches succeeded, return partial count instead of losing it.
+        if (totalSynced > 0) {
+          return totalSynced;
         }
         rethrow;
       }
@@ -341,10 +398,20 @@ class SyncRepository {
           final studentsList = data['students'] as List<dynamic>? ?? [];
           for (final raw in studentsList) {
             final st = raw as Map<String, dynamic>;
+            final stId = st['id'].toString();
             final isDeleted = (st['is_deleted'] == 1 || st['is_deleted'] == true);
+            final remotePhoto = st['photo_url']?.toString();
+            String? resolvedPhoto =
+                (remotePhoto != null && !CloudStorageService.isLocalFilePath(remotePhoto))
+                    ? remotePhoto
+                    : null;
+            if (resolvedPhoto == null) {
+              final localSt = await (db.select(db.students)..where((t) => t.id.equals(stId))).getSingleOrNull();
+              resolvedPhoto = localSt?.photoUrl;
+            }
             await db.into(db.students).insertOnConflictUpdate(
                   StudentsCompanion.insert(
-                    id: st['id'].toString(),
+                    id: stId,
                     schoolId: st['school_id'].toString(),
                     classId: st['class_id'].toString(),
                     sectionId: st['section_id'].toString(),
@@ -357,7 +424,7 @@ class SyncRepository {
                     admissionDate: (st['admission_date'] ?? '2026-04-01').toString(),
                     status: Value((st['status'] ?? 'active').toString()),
                     qrToken: st['qr_token'].toString(),
-                    photoUrl: Value(st['photo_url']?.toString()),
+                    photoUrl: Value(resolvedPhoto),
                     isDeleted: Value(isDeleted),
                     createdAt: int.tryParse(st['created_at']?.toString() ?? '0') ?? 0,
                     updatedAt: int.tryParse(st['updated_at']?.toString() ?? '0') ?? 0,
@@ -478,6 +545,7 @@ class SyncRepository {
                 marking_method = excluded.marking_method,
                 updated_at = excluded.updated_at,
                 revision = excluded.revision
+              WHERE excluded.revision >= attendance_records.revision
             ''', [
               a['id'].toString(),
               a['school_id'].toString(),
@@ -505,6 +573,15 @@ class SyncRepository {
             final u = raw as Map<String, dynamic>;
             final uId = u['id'].toString();
             final serverRev = int.tryParse(u['revision']?.toString() ?? '1') ?? 1;
+            final remoteAvatar = u['avatar_url']?.toString();
+            String? resolvedAvatar =
+                (remoteAvatar != null && !CloudStorageService.isLocalFilePath(remoteAvatar))
+                    ? remoteAvatar
+                    : null;
+            if (resolvedAvatar == null) {
+              final localUser = await (db.select(db.users)..where((t) => t.id.equals(uId))).getSingleOrNull();
+              resolvedAvatar = localUser?.avatarUrl;
+            }
 
             await db.into(db.users).insertOnConflictUpdate(
                   UsersCompanion.insert(
@@ -515,7 +592,7 @@ class SyncRepository {
                     phone: Value(u['phone']?.toString()),
                     role: (u['role'] ?? 'teacher').toString(),
                     pinCodeHash: Value(u['pin_code_hash']?.toString()),
-                    avatarUrl: Value(u['avatar_url']?.toString()),
+                    avatarUrl: Value(resolvedAvatar),
                     cnic: Value(u['cnic']?.toString()),
                     designation: Value(u['designation']?.toString() ?? 'Primary School Teacher (PST)'),
                     isActive: Value(u['is_active'] == 1 || u['is_active'] == true),
@@ -584,15 +661,134 @@ class SyncRepository {
                 );
             mergedCount++;
           }
+
+          // 13. Merge Teacher Goshwara Profiles
+          final goshwaraList = data['teacher_goshwara_profiles'] as List<dynamic>? ?? [];
+          for (final raw in goshwaraList) {
+            final g = raw as Map<String, dynamic>;
+            await db.customStatement('''
+              INSERT INTO teacher_goshwara_profiles
+                (user_id, father_name, personal_no, dob, academic_qualification, professional_qualification, appointment_date, transfer_in_date, current_bps, bps_award_date, basic_pay, village, union_council, district, employment_type, updated_at, revision)
+              VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+              ON CONFLICT(user_id) DO UPDATE SET
+                father_name = excluded.father_name,
+                personal_no = excluded.personal_no,
+                dob = excluded.dob,
+                academic_qualification = excluded.academic_qualification,
+                professional_qualification = excluded.professional_qualification,
+                appointment_date = excluded.appointment_date,
+                transfer_in_date = excluded.transfer_in_date,
+                current_bps = excluded.current_bps,
+                bps_award_date = excluded.bps_award_date,
+                basic_pay = excluded.basic_pay,
+                village = excluded.village,
+                union_council = excluded.union_council,
+                district = excluded.district,
+                employment_type = excluded.employment_type,
+                updated_at = excluded.updated_at,
+                revision = excluded.revision
+              WHERE excluded.revision >= teacher_goshwara_profiles.revision
+            ''', [
+              g['user_id'].toString(),
+              (g['father_name'] ?? '').toString(),
+              (g['personal_no'] ?? '').toString(),
+              (g['dob'] ?? '').toString(),
+              (g['academic_qualification'] ?? '').toString(),
+              (g['professional_qualification'] ?? '').toString(),
+              (g['appointment_date'] ?? '').toString(),
+              (g['transfer_in_date'] ?? '').toString(),
+              (g['current_bps'] ?? '').toString(),
+              (g['bps_award_date'] ?? '').toString(),
+              double.tryParse(g['basic_pay']?.toString() ?? '0') ?? 0.0,
+              (g['village'] ?? '').toString(),
+              (g['union_council'] ?? '').toString(),
+              (g['district'] ?? '').toString(),
+              (g['employment_type'] ?? 'permanent').toString(),
+              int.tryParse(g['updated_at']?.toString() ?? '0') ?? 0,
+              int.tryParse(g['revision']?.toString() ?? '1') ?? 1,
+            ]);
+            mergedCount++;
+          }
         });
 
         await prefs.setInt(cursorKey, serverTimestamp);
         return mergedCount;
       }
       return 0;
-    } catch (_) {
-      return 0;
+    } catch (e) {
+      // For network errors (common in rural Pakistan), silently return 0.
+      // For auth/server errors, rethrow so the controller can handle them.
+      final errStr = e.toString().toLowerCase();
+      final isNetworkError = errStr.contains('socketexception') ||
+          errStr.contains('timeoutexception') ||
+          errStr.contains('clientexception') ||
+          errStr.contains('failed host lookup') ||
+          errStr.contains('connection refused') ||
+          errStr.contains('network is unreachable');
+      if (isNetworkError) return 0;
+      rethrow;
     }
+  }
+
+  /// Scans local SQLite students and users for any photos/avatars still stored as local file
+  /// paths (e.g. captured while offline), uploads them to Cloudflare R2, and replaces the local
+  /// paths with permanent HTTPS R2 URLs in both local SQLite and Cloudflare D1.
+  Future<int> syncPendingLocalMedia(String schoolId) async {
+    final token = await authRepository.getAuthToken();
+    if (token == null || token.startsWith('offline_token_')) return 0;
+
+    int uploadedCount = 0;
+
+    // 1. Students with local photo paths
+    final localStudents = await (db.select(db.students)
+          ..where((t) => t.schoolId.equals(schoolId) & t.isDeleted.equals(false)))
+        .get();
+    for (final st in localStudents) {
+      if (CloudStorageService.isLocalFilePath(st.photoUrl)) {
+        final r2Url = await CloudStorageService.instance.uploadLocalFileToR2(
+          category: 'students',
+          entityId: st.id,
+          localPath: st.photoUrl!,
+          authToken: token,
+        );
+        if (r2Url != null && r2Url.isNotEmpty) {
+          await (db.update(db.students)..where((t) => t.id.equals(st.id))).write(
+            StudentsCompanion(
+              photoUrl: Value(r2Url),
+              updatedAt: Value(DateTime.now().millisecondsSinceEpoch),
+            ),
+          );
+          uploadedCount++;
+        }
+      }
+    }
+
+    // 2. Users/Teachers with local avatar paths
+    final localUsers = await (db.select(db.users)
+          ..where((t) => t.schoolId.equals(schoolId)))
+        .get();
+    for (final u in localUsers) {
+      if (CloudStorageService.isLocalFilePath(u.avatarUrl)) {
+        final r2Url = await CloudStorageService.instance.uploadLocalFileToR2(
+          category: 'staff',
+          entityId: u.id,
+          localPath: u.avatarUrl!,
+          authToken: token,
+        );
+        if (r2Url != null && r2Url.isNotEmpty) {
+          await (db.update(db.users)..where((t) => t.id.equals(u.id))).write(
+            UsersCompanion(
+              avatarUrl: Value(r2Url),
+              updatedAt: Value(DateTime.now().millisecondsSinceEpoch),
+            ),
+          );
+          await authRepository.updateCachedUserAvatarIfMatches(u.id, r2Url);
+          uploadedCount++;
+        }
+      }
+    }
+
+    return uploadedCount;
   }
 
   // Purge already synced items

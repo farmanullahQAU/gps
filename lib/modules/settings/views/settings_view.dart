@@ -43,7 +43,7 @@ class SettingsView extends StatelessWidget {
           child: Icon(icon, size: 34, color: AppColors.primaryDark),
         );
       } else {
-        final path = avatarUrl.startsWith('/') ? 'https://myschool-api.pages.dev$avatarUrl' : avatarUrl;
+        final path = avatarUrl.startsWith('/') ? 'https://api.maktabflow.com$avatarUrl' : avatarUrl;
         if (path.startsWith('http://') || path.startsWith('https://')) {
           return ClipOval(
             child: Image.network(
@@ -447,7 +447,7 @@ class SettingsView extends StatelessWidget {
             if (isAdmin) ...[
               const SizedBox(height: 20),
               // 4. Administrator Governance Group
-              _sectionHeader('ADMINISTRATION & GOVERNANCE'),
+              _sectionHeader('ADMINISTRATION, SDEO PORTAL & DATA TAKEOUT'),
               const SizedBox(height: 8),
               Container(
                 decoration: _cardBox(),
@@ -462,6 +462,24 @@ class SettingsView extends StatelessWidget {
                         await adminCtrl.loadAllAdminData();
                         Get.to(() => const AdminSetupView());
                       },
+                    ),
+                    const Divider(height: 1, indent: 56, color: AppColors.border),
+                    ListTile(
+                      leading: const Icon(Icons.cloud_download_rounded, color: Color(0xFF047857)),
+                      title: const Text('Export All School Data (Full Takeout)', style: TextStyle(fontSize: 13.5, fontWeight: FontWeight.w700)),
+                      subtitle: const Text('Download complete 14-table JSON & Excel/CSV archive locally (0 server burst)', style: TextStyle(fontSize: 11.5, color: AppColors.textSecondary)),
+                      trailing: const Icon(Icons.chevron_right_rounded, color: AppColors.textMuted),
+                      onTap: () => DatabaseBackupService.instance.showBackupRestoreModal(
+                        context,
+                        db: adminCtrl.studentRepository.db,
+                        schoolId: user?.schoolId,
+                        onRestored: () async {
+                          await adminCtrl.loadAllAdminData();
+                          if (Get.isRegistered<AttendanceController>()) {
+                            await Get.find<AttendanceController>().loadClasses();
+                          }
+                        },
+                      ),
                     ),
                   ],
                 ),
@@ -486,14 +504,6 @@ class SettingsView extends StatelessWidget {
                       Get.offAll(() => LoginView());
                     },
                   ),
-                  const Divider(height: 1, indent: 56, color: AppColors.border),
-                  ListTile(
-                    leading: const Icon(Icons.delete_forever_rounded, color: Color(0xFFDC2626)),
-                    title: const Text('Clear All Database Data', style: TextStyle(fontSize: 13.5, fontWeight: FontWeight.w700, color: Color(0xFFDC2626))),
-                    subtitle: const Text('Wipe all local tables and session to start fresh with actual school data', style: TextStyle(fontSize: 11.5, color: AppColors.textSecondary)),
-                    trailing: const Icon(Icons.chevron_right_rounded, color: AppColors.textMuted),
-                    onTap: () => _confirmClearAllData(context, authCtrl),
-                  ),
                 ],
               ),
             ),
@@ -503,49 +513,6 @@ class SettingsView extends StatelessWidget {
     );
   }
 
-  void _confirmClearAllData(BuildContext context, AuthController authCtrl) {
-    showDialog(
-      context: context,
-      builder: (ctx) => AlertDialog(
-        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
-        title: const Row(
-          children: [
-            Icon(Icons.warning_amber_rounded, color: AppColors.absent, size: 26),
-            SizedBox(width: 10),
-            Expanded(
-              child: Text(
-                'Clear All Database Data?',
-                style: TextStyle(fontWeight: FontWeight.bold, fontSize: 16),
-              ),
-            ),
-          ],
-        ),
-        content: const Text(
-          'This will permanently delete all records across all database tables (schools, users, classes, sections, students, and attendance records) and sign you out so you can set up fresh with actual school data.\n\nThis action cannot be undone. Are you sure you want to proceed?',
-          style: TextStyle(fontSize: 12.5, height: 1.45),
-        ),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.pop(ctx),
-            child: const Text('Cancel'),
-          ),
-          ElevatedButton(
-            style: ElevatedButton.styleFrom(
-              backgroundColor: AppColors.absent,
-              foregroundColor: Colors.white,
-              shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(8)),
-            ),
-            onPressed: () async {
-              Navigator.pop(ctx);
-              await authCtrl.clearAllDatabaseData();
-              Get.offAll(() => LoginView());
-            },
-            child: const Text('Clear All Tables', style: TextStyle(fontWeight: FontWeight.bold)),
-          ),
-        ],
-      ),
-    );
-  }
 
   Widget _sectionHeader(String title) {
     return Padding(

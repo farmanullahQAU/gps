@@ -299,21 +299,13 @@ class _LoginViewState extends State<LoginView> {
             setState(() {
               _useFullSignIn = true;
               _isAuthenticating = false;
-              _loginIdentifierCtrl.text = user.email.isNotEmpty ? user.email : (user.phone ?? '');
+              _loginIdentifierCtrl.text = user.email.isNotEmpty ? user.email : '';
             });
           },
           icon: const Icon(Icons.switch_account_rounded, size: 16, color: AppColors.primary),
           label: const Text(
             'Switch User or Sign In with Password',
             style: TextStyle(fontSize: 12.5, fontWeight: FontWeight.w700, color: AppColors.primary),
-          ),
-        ),
-        TextButton.icon(
-          onPressed: () => _confirmClearAllData(context, controller),
-          icon: const Icon(Icons.delete_sweep_rounded, size: 15, color: Color(0xFFEF4444)),
-          label: const Text(
-            'Clear Stored Data (Start Fresh with Real School)',
-            style: TextStyle(fontSize: 12, fontWeight: FontWeight.w600, color: Color(0xFFEF4444)),
           ),
         ),
       ],
@@ -324,39 +316,74 @@ class _LoginViewState extends State<LoginView> {
     return Column(
       children: [
         Container(
-          width: 54,
-          height: 54,
+          width: 64,
+          height: 64,
           decoration: BoxDecoration(
             color: Colors.white,
-            borderRadius: BorderRadius.circular(15),
+            borderRadius: BorderRadius.circular(18),
             boxShadow: [
               BoxShadow(
-                color: Colors.black.withValues(alpha: 0.12),
-                blurRadius: 14,
-                offset: const Offset(0, 4),
+                color: Colors.black.withValues(alpha: 0.18),
+                blurRadius: 18,
+                offset: const Offset(0, 6),
               ),
             ],
           ),
-          child: const Icon(Icons.school_rounded, size: 30, color: AppColors.primaryDark),
+          child: const Icon(Icons.school_rounded, size: 34, color: AppColors.primaryDark),
         ),
-        const SizedBox(height: 14),
+        const SizedBox(height: 16),
         const Text(
-          'School Attendance Portal',
+          'School Attendance',
           style: TextStyle(
-            fontSize: 22,
-            fontWeight: FontWeight.bold,
+            fontSize: 24,
+            fontWeight: FontWeight.w800,
             color: Colors.white,
-            letterSpacing: -0.2,
+            letterSpacing: -0.4,
           ),
           textAlign: TextAlign.center,
         ),
         const SizedBox(height: 4),
         Text(
-          'Smart Attendance & Student Management',
-          style: TextStyle(fontSize: 12.5, color: Colors.white.withValues(alpha: 0.8)),
+          'Attendance & Student Management',
+          style: TextStyle(
+            fontSize: 13,
+            color: Colors.white.withValues(alpha: 0.78),
+            fontWeight: FontWeight.w500,
+          ),
           textAlign: TextAlign.center,
         ),
       ],
+    );
+  }
+
+  InputDecoration _loginFieldDecoration({
+    required String label,
+    required String hint,
+    required IconData icon,
+    Widget? suffix,
+  }) {
+    return InputDecoration(
+      labelText: label,
+      hintText: hint,
+      labelStyle: const TextStyle(fontSize: 13, color: AppColors.textSecondary, fontWeight: FontWeight.w600),
+      hintStyle: TextStyle(fontSize: 13, color: Colors.grey.shade400),
+      prefixIcon: Icon(icon, color: AppColors.primaryDark, size: 20),
+      suffixIcon: suffix,
+      filled: true,
+      fillColor: const Color(0xFFF8FAFC),
+      contentPadding: const EdgeInsets.symmetric(horizontal: 14, vertical: 14),
+      border: OutlineInputBorder(
+        borderRadius: BorderRadius.circular(12),
+        borderSide: const BorderSide(color: Color(0xFFE2E8F0)),
+      ),
+      enabledBorder: OutlineInputBorder(
+        borderRadius: BorderRadius.circular(12),
+        borderSide: const BorderSide(color: Color(0xFFE2E8F0)),
+      ),
+      focusedBorder: OutlineInputBorder(
+        borderRadius: BorderRadius.circular(12),
+        borderSide: const BorderSide(color: AppColors.primaryDark, width: 1.6),
+      ),
     );
   }
 
@@ -364,14 +391,19 @@ class _LoginViewState extends State<LoginView> {
     return Form(
       key: _signInFormKey,
       child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
+        crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
           Row(
             mainAxisAlignment: MainAxisAlignment.spaceBetween,
             children: [
               const Text(
-                'Sign In to School',
-                style: TextStyle(fontSize: 18, fontWeight: FontWeight.bold, color: AppColors.textPrimary),
+                'Sign In',
+                style: TextStyle(
+                  fontSize: 20,
+                  fontWeight: FontWeight.w800,
+                  color: AppColors.textPrimary,
+                  letterSpacing: -0.3,
+                ),
               ),
               if (showSwitchBack)
                 TextButton(
@@ -382,44 +414,36 @@ class _LoginViewState extends State<LoginView> {
                       _isAuthenticating = false;
                     });
                   },
-                  child: const Text('Back to PIN', style: TextStyle(fontSize: 12, fontWeight: FontWeight.w700, color: AppColors.primary)),
+                  child: const Text('Use PIN', style: TextStyle(fontSize: 12.5, fontWeight: FontWeight.w700, color: AppColors.primaryDark)),
                 ),
             ],
           ),
-          const SizedBox(height: 3),
+          const SizedBox(height: 4),
           Text(
-            'Please enter your credentials to sign in',
+            'Enter your email and password',
             style: TextStyle(fontSize: 12.5, color: Colors.grey.shade600),
           ),
           const SizedBox(height: 20),
 
-          // User Identifier (Email or CNIC Number)
+          // Email Address
           TextFormField(
             controller: _loginIdentifierCtrl,
             enabled: !_isAuthenticating,
-            keyboardType: TextInputType.text,
-            decoration: InputDecoration(
-              labelText: 'Email or CNIC',
-              hintText: 'Email or CNIC',
-              prefixIcon: const Icon(Icons.person_pin_rounded, color: AppColors.primary, size: 20),
-              border: OutlineInputBorder(borderRadius: BorderRadius.circular(10)),
-              isDense: true,
+            keyboardType: TextInputType.emailAddress,
+            autofillHints: const [AutofillHints.email],
+            textInputAction: TextInputAction.next,
+            decoration: _loginFieldDecoration(
+              label: 'Email Address',
+              hint: 'name@example.com',
+              icon: Icons.email_outlined,
             ),
             validator: (v) {
               if (v == null || v.trim().isEmpty) {
-                return 'Please enter your Email or CNIC';
+                return 'Please enter your email address';
               }
               final val = v.trim();
-              final isEmail = val.contains('@');
-              final digits = val.replaceAll(RegExp(r'[^0-9]'), '');
-
-              // If entered email format, check basic email structure
-              if (isEmail && (!val.contains('.') || val.length < 5)) {
+              if (!val.contains('@') || !val.contains('.') || val.length < 5) {
                 return 'Please enter a valid email address';
-              }
-              // If entered CNIC or ID
-              if (!isEmail && digits.length < 5 && val.length < 3) {
-                return 'Please enter a valid CNIC or Username';
               }
               return null;
             },
@@ -431,11 +455,12 @@ class _LoginViewState extends State<LoginView> {
             controller: _loginPassCtrl,
             obscureText: _obscurePassword,
             enabled: !_isAuthenticating,
-            decoration: InputDecoration(
-              labelText: 'Password',
-              hintText: 'Password',
-              prefixIcon: const Icon(Icons.lock_outline_rounded, color: AppColors.primary, size: 20),
-              suffixIcon: IconButton(
+            autofillHints: const [AutofillHints.password],
+            decoration: _loginFieldDecoration(
+              label: 'Password',
+              hint: 'Enter your password',
+              icon: Icons.lock_outline_rounded,
+              suffix: IconButton(
                 icon: Icon(
                   _obscurePassword ? Icons.visibility_off_outlined : Icons.visibility_outlined,
                   color: Colors.grey.shade600,
@@ -443,8 +468,6 @@ class _LoginViewState extends State<LoginView> {
                 ),
                 onPressed: () => setState(() => _obscurePassword = !_obscurePassword),
               ),
-              border: OutlineInputBorder(borderRadius: BorderRadius.circular(10)),
-              isDense: true,
             ),
             validator: (v) {
               if (v == null || v.isEmpty) {
@@ -458,34 +481,34 @@ class _LoginViewState extends State<LoginView> {
             child: TextButton(
               style: TextButton.styleFrom(
                 visualDensity: VisualDensity.compact,
-                padding: const EdgeInsets.only(top: 4, bottom: 2),
+                padding: const EdgeInsets.only(top: 6, bottom: 2),
               ),
               onPressed: _isAuthenticating ? null : () => _openForgotPasswordDialog(context, controller),
               child: const Text(
                 'Forgot password?',
                 style: TextStyle(
                   fontSize: 12.5,
-                  fontWeight: FontWeight.w600,
-                  color: AppColors.primary,
+                  fontWeight: FontWeight.w700,
+                  color: AppColors.primaryDark,
                 ),
               ),
             ),
           ),
 
-          const SizedBox(height: 18),
+          const SizedBox(height: 16),
 
           // Sign In Submit Button
           Obx(() {
             final isLoading = _isAuthenticating || controller.isLoading.value;
             return SizedBox(
               width: double.infinity,
-              height: 48,
+              height: 50,
               child: ElevatedButton.icon(
                 style: ElevatedButton.styleFrom(
                   backgroundColor: AppColors.primaryDark,
                   foregroundColor: Colors.white,
-                  shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
-                  elevation: 2,
+                  shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
+                  elevation: 0,
                 ),
                 icon: isLoading
                     ? const SizedBox(
@@ -495,8 +518,8 @@ class _LoginViewState extends State<LoginView> {
                       )
                     : const Icon(Icons.login_rounded, size: 19),
                 label: Text(
-                  isLoading ? 'SIGNING IN TO PORTAL...' : 'SIGN IN TO PORTAL',
-                  style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 13.5, letterSpacing: 0.5),
+                  isLoading ? 'Signing in...' : 'Sign In',
+                  style: const TextStyle(fontWeight: FontWeight.w800, fontSize: 14.5, letterSpacing: 0.2),
                 ),
                 onPressed: isLoading
                     ? null
@@ -561,13 +584,13 @@ class _LoginViewState extends State<LoginView> {
                   style: OutlinedButton.styleFrom(
                     foregroundColor: const Color(0xFF0F766E),
                     side: const BorderSide(color: Color(0xFF0F766E), width: 1.4),
-                    shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
+                    shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
                     backgroundColor: const Color(0xFFF0FDFA),
                   ),
-                  icon: const Icon(Icons.fingerprint_rounded, size: 24),
+                  icon: const Icon(Icons.fingerprint_rounded, size: 22),
                   label: Text(
-                    'UNLOCK WITH BIOMETRICS$displayName',
-                    style: const TextStyle(fontWeight: FontWeight.w800, fontSize: 13, letterSpacing: 0.3),
+                    'Unlock with Biometrics$displayName',
+                    style: const TextStyle(fontWeight: FontWeight.w800, fontSize: 13),
                     overflow: TextOverflow.ellipsis,
                   ),
                   onPressed: isLoading
@@ -590,40 +613,44 @@ class _LoginViewState extends State<LoginView> {
             );
           }),
 
-          const SizedBox(height: 22),
+          const SizedBox(height: 20),
+          Divider(color: Colors.grey.shade200, height: 1),
+          const SizedBox(height: 16),
 
-          // Simple, Professional Register Link
-          Wrap(
-            alignment: WrapAlignment.center,
-            crossAxisAlignment: WrapCrossAlignment.center,
-            children: [
-              Text(
-                "Don't have an account? ",
-                style: TextStyle(fontSize: 13, color: Colors.grey.shade600),
-              ),
-              GestureDetector(
-                onTap: () async {
-                  final result = await Navigator.push<Map<String, String>>(
-                    context,
-                    MaterialPageRoute(builder: (_) => const RegisterSchoolView()),
-                  );
-                  if (result != null) {
-                    setState(() {
-                      if (result['identifier'] != null) _loginIdentifierCtrl.text = result['identifier']!;
-                      if (result['emis'] != null) _loginEmisCtrl.text = result['emis']!;
-                    });
-                  }
-                },
-                child: const Text(
-                  'Register your school',
-                  style: TextStyle(
-                    fontSize: 13,
-                    fontWeight: FontWeight.bold,
-                    color: AppColors.primary,
+          // Register Link
+          Center(
+            child: Wrap(
+              alignment: WrapAlignment.center,
+              crossAxisAlignment: WrapCrossAlignment.center,
+              children: [
+                Text(
+                  'New school? ',
+                  style: TextStyle(fontSize: 13, color: Colors.grey.shade600),
+                ),
+                GestureDetector(
+                  onTap: () async {
+                    final result = await Navigator.push<Map<String, String>>(
+                      context,
+                      MaterialPageRoute(builder: (_) => const RegisterSchoolView()),
+                    );
+                    if (result != null) {
+                      setState(() {
+                        if (result['identifier'] != null) _loginIdentifierCtrl.text = result['identifier']!;
+                        if (result['emis'] != null) _loginEmisCtrl.text = result['emis']!;
+                      });
+                    }
+                  },
+                  child: const Text(
+                    'Register your school',
+                    style: TextStyle(
+                      fontSize: 13,
+                      fontWeight: FontWeight.w800,
+                      color: AppColors.primaryDark,
+                    ),
                   ),
                 ),
-              ),
-            ],
+              ],
+            ),
           ),
         ],
       ),
@@ -749,38 +776,81 @@ class _LoginViewState extends State<LoginView> {
   Widget _buildFooter(BuildContext context, AuthController controller) {
     return Column(
       children: [
-        Wrap(
-          alignment: WrapAlignment.center,
-          crossAxisAlignment: WrapCrossAlignment.center,
-          spacing: 8,
-          runSpacing: 4,
-          children: [
-            TextButton(
-              style: TextButton.styleFrom(
-                foregroundColor: const Color(0xFFD1FAE5),
-                visualDensity: VisualDensity.compact,
+        Container(
+          width: double.infinity,
+          padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
+          decoration: BoxDecoration(
+            color: Colors.white.withValues(alpha: 0.10),
+            borderRadius: BorderRadius.circular(14),
+            border: Border.all(color: Colors.white.withValues(alpha: 0.22)),
+          ),
+          child: Row(
+            children: [
+              Container(
+                padding: const EdgeInsets.all(8),
+                decoration: BoxDecoration(
+                  color: Colors.white.withValues(alpha: 0.16),
+                  borderRadius: BorderRadius.circular(10),
+                ),
+                child: const Icon(Icons.account_balance_rounded, color: Colors.white, size: 20),
               ),
-              onPressed: () => _confirmLoadDemo(context, controller),
-              child: const Text(
-                'Explore Sample Demo',
-                style: TextStyle(fontSize: 12, fontWeight: FontWeight.w600, decoration: TextDecoration.underline),
+              const SizedBox(width: 12),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    const Text(
+                      'KP E&SED Circle SDEO / EDO Portal',
+                      style: TextStyle(
+                        fontSize: 12.5,
+                        fontWeight: FontWeight.w800,
+                        color: Colors.white,
+                      ),
+                    ),
+                    Text(
+                      'District & Circle inspection, Male/Female parity & Goshwara stats',
+                      style: TextStyle(
+                        fontSize: 10.5,
+                        color: Colors.white.withValues(alpha: 0.78),
+                      ),
+                    ),
+                  ],
+                ),
               ),
-            ),
-            TextButton.icon(
-              style: TextButton.styleFrom(
-                foregroundColor: const Color(0xFFFCA5A5),
-                visualDensity: VisualDensity.compact,
+              const SizedBox(width: 8),
+              ElevatedButton(
+                style: ElevatedButton.styleFrom(
+                  backgroundColor: Colors.white,
+                  foregroundColor: const Color(0xFF0F3D26),
+                  visualDensity: VisualDensity.compact,
+                  padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+                  shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(9)),
+                  elevation: 0,
+                ),
+                onPressed: _isAuthenticating
+                    ? null
+                    : () async {
+                        setState(() => _isAuthenticating = true);
+                        try {
+                          final ok = await controller.loginAsSdeoExecutivePortal();
+                          if (ok) {
+                            Get.offAll(() => const MainNavigationShell());
+                          } else {
+                            if (mounted) setState(() => _isAuthenticating = false);
+                          }
+                        } catch (_) {
+                          if (mounted) setState(() => _isAuthenticating = false);
+                        }
+                      },
+                child: const Text(
+                  'Open Portal',
+                  style: TextStyle(fontSize: 11.5, fontWeight: FontWeight.w900),
+                ),
               ),
-              icon: const Icon(Icons.delete_sweep_rounded, size: 14),
-              onPressed: () => _confirmClearAllData(context, controller),
-              label: const Text(
-                'Clear Database Tables',
-                style: TextStyle(fontSize: 12, fontWeight: FontWeight.w600, decoration: TextDecoration.underline),
-              ),
-            ),
-          ],
+            ],
+          ),
         ),
-        const SizedBox(height: 4),
+        const SizedBox(height: 14),
         Text(
           '© 2026 School Management System • All rights reserved',
           style: TextStyle(fontSize: 11, color: Colors.white.withValues(alpha: 0.6)),
@@ -790,101 +860,7 @@ class _LoginViewState extends State<LoginView> {
     );
   }
 
-  void _confirmClearAllData(BuildContext context, AuthController controller) {
-    showDialog(
-      context: context,
-      builder: (ctx) => AlertDialog(
-        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
-        title: const Row(
-          children: [
-            Icon(Icons.warning_amber_rounded, color: AppColors.absent, size: 26),
-            SizedBox(width: 10),
-            Expanded(
-              child: Text(
-                'Clear All Database Data?',
-                style: TextStyle(fontWeight: FontWeight.bold, fontSize: 16),
-              ),
-            ),
-          ],
-        ),
-        content: const Text(
-          'This will permanently delete all records across all database tables (schools, users, classes, sections, students, attendance records, and audit logs) and clear all saved sessions on this device.\n\nAre you sure you want to proceed and start fresh with actual school data?',
-          style: TextStyle(fontSize: 12.5, height: 1.45),
-        ),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.pop(ctx),
-            child: const Text('Cancel'),
-          ),
-          ElevatedButton(
-            style: ElevatedButton.styleFrom(
-              backgroundColor: AppColors.absent,
-              foregroundColor: Colors.white,
-              shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(8)),
-            ),
-            onPressed: () async {
-              Navigator.pop(ctx);
-              setState(() {
-                _isAuthenticating = true;
-                _useFullSignIn = true;
-                _quickPinCtrl.clear();
-                _loginIdentifierCtrl.clear();
-                _loginPassCtrl.clear();
-              });
-              await controller.clearAllDatabaseData();
-              if (mounted) {
-                setState(() => _isAuthenticating = false);
-              }
-            },
-            child: const Text('Clear All Tables', style: TextStyle(fontWeight: FontWeight.bold)),
-          ),
-        ],
-      ),
-    );
-  }
 
-  void _confirmLoadDemo(BuildContext context, AuthController controller) {
-    showDialog(
-      context: context,
-      builder: (ctx) => AlertDialog(
-        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
-        title: const Row(
-          children: [
-            Icon(Icons.school_rounded, color: AppColors.primary),
-            SizedBox(width: 10),
-            Text('Load Sample School?'),
-          ],
-        ),
-        content: const Text(
-          'This will initialize sample classes, teachers, and student attendance records for demonstration.',
-          style: TextStyle(fontSize: 13, height: 1.4),
-        ),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.pop(ctx),
-            child: const Text('Cancel'),
-          ),
-          ElevatedButton(
-            style: ElevatedButton.styleFrom(
-              backgroundColor: AppColors.primaryDark,
-              foregroundColor: Colors.white,
-              shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(8)),
-            ),
-            onPressed: () async {
-              Navigator.pop(ctx);
-              setState(() {
-                _isAuthenticating = true;
-                _useFullSignIn = true;
-              });
-              await controller.seedDemoData(initialRole: 'admin');
-              Get.offAll(() => const MainNavigationShell());
-            },
-            child: const Text('Load Demo'),
-          ),
-        ],
-      ),
-    );
-  }
 
   void _openForgotPasswordDialog(BuildContext context, AuthController controller) {
     showGeneralDialog(
@@ -951,7 +927,7 @@ class _ForgotPasswordDialog extends StatefulWidget {
 }
 
 class _ForgotPasswordDialogState extends State<_ForgotPasswordDialog> {
-  // Mode: 0 = Via Email (OTP), 1 = Via CNIC & Security PIN
+  // Mode: 0 = Via Email (OTP), 1 = Via Security PIN (Offline)
   int _recoveryMode = 0;
 
   // Email Flow Step: 0 = Enter Email, 1 = Verify Code & Set Password, 2 = Success
@@ -1181,7 +1157,7 @@ class _ForgotPasswordDialogState extends State<_ForgotPasswordDialog> {
                                 ),
                                 const SizedBox(width: 6),
                                 Text(
-                                  'Via CNIC & PIN',
+                                  'Via PIN (Offline)',
                                   style: TextStyle(
                                     fontSize: 12.5,
                                     fontWeight: _recoveryMode == 1 ? FontWeight.bold : FontWeight.w500,
@@ -1340,17 +1316,34 @@ class _ForgotPasswordDialogState extends State<_ForgotPasswordDialog> {
           TextFormField(
             controller: _otpCtrl,
             keyboardType: TextInputType.number,
+            autofillHints: const [AutofillHints.oneTimeCode],
             maxLength: 6,
             textAlign: TextAlign.center,
-            style: const TextStyle(fontSize: 20, fontWeight: FontWeight.bold, letterSpacing: 6),
+            style: const TextStyle(
+              fontSize: 22,
+              fontWeight: FontWeight.w800,
+              letterSpacing: 10,
+              color: AppColors.textPrimary,
+            ),
             decoration: InputDecoration(
-              labelText: '6-Digit Code *',
-              hintText: '• • • • • •',
+              labelText: '6-Digit Verification Code *',
+              hintText: '••••••',
+              hintStyle: TextStyle(color: Colors.grey.shade400, letterSpacing: 10),
+              helperText: 'Check your email inbox or spam folder',
+              helperStyle: const TextStyle(fontSize: 10.5),
               counterText: '',
-              prefixIcon: const Icon(Icons.security_rounded, size: 18, color: AppColors.primary),
-              border: OutlineInputBorder(borderRadius: BorderRadius.circular(8)),
-              contentPadding: const EdgeInsets.symmetric(horizontal: 10, vertical: 10),
-              isDense: true,
+              filled: true,
+              fillColor: const Color(0xFFF8FAFC),
+              border: OutlineInputBorder(borderRadius: BorderRadius.circular(12)),
+              enabledBorder: OutlineInputBorder(
+                borderRadius: BorderRadius.circular(12),
+                borderSide: const BorderSide(color: Color(0xFFCBD5E1)),
+              ),
+              focusedBorder: OutlineInputBorder(
+                borderRadius: BorderRadius.circular(12),
+                borderSide: const BorderSide(color: AppColors.primary, width: 1.8),
+              ),
+              contentPadding: const EdgeInsets.symmetric(horizontal: 14, vertical: 14),
             ),
             validator: (v) {
               if (v == null || v.trim().length != 6) {
@@ -1426,7 +1419,7 @@ class _ForgotPasswordDialogState extends State<_ForgotPasswordDialog> {
     );
   }
 
-  // --- METHOD 2: VIA CNIC & SECURITY PIN (Instant & Works Offline/Online) ---
+  // --- METHOD 2: VIA SECURITY PIN (Instant & Works Offline/Online) ---
   Widget _buildCnicRecoveryForm() {
     return Form(
       key: _cnicFormKey,
@@ -1447,7 +1440,7 @@ class _ForgotPasswordDialogState extends State<_ForgotPasswordDialog> {
                 const SizedBox(width: 8),
                 Expanded(
                   child: Text(
-                    'For staff without email or when offline. Enter your CNIC and your 4-digit Security PIN to instantly reset.',
+                    'Works offline. Enter your email and 4-digit Security PIN to instantly reset your password.',
                     style: TextStyle(fontSize: 11, color: Colors.blueGrey.shade800, height: 1.3),
                   ),
                 ),
@@ -1457,20 +1450,19 @@ class _ForgotPasswordDialogState extends State<_ForgotPasswordDialog> {
           const SizedBox(height: 12),
           TextFormField(
             controller: _cnicCtrl,
-            keyboardType: TextInputType.text,
+            keyboardType: TextInputType.emailAddress,
             style: const TextStyle(fontSize: 13),
             decoration: InputDecoration(
-              labelText: 'CNIC *',
-              hintText: 'CNIC number',
-              prefixIcon: const Icon(Icons.badge_outlined, size: 18, color: AppColors.primary),
+              labelText: 'Email Address *',
+              hintText: 'your@email.com',
+              prefixIcon: const Icon(Icons.email_outlined, size: 18, color: AppColors.primary),
               border: OutlineInputBorder(borderRadius: BorderRadius.circular(8)),
               contentPadding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
               isDense: true,
             ),
             validator: (v) {
-              if (v == null || v.trim().isEmpty) return 'Enter your CNIC number';
-              final digits = v.replaceAll(RegExp(r'\D'), '');
-              if (digits.length < 5) return 'Please enter a valid CNIC';
+              if (v == null || v.trim().isEmpty) return 'Enter your email address';
+              if (!v.contains('@')) return 'Please enter a valid email';
               return null;
             },
           ),

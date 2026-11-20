@@ -52,6 +52,19 @@ class AttendanceRepository {
     );
   }
 
+  // Get a single student's attendance record for a date (fast gate-scanner lookup)
+  Future<AttendanceRecord?> getStudentAttendanceForDate({
+    required String studentId,
+    required String date,
+    String? schoolId,
+  }) {
+    return attendanceDao.getStudentAttendanceForDate(
+      studentId: studentId,
+      date: date,
+      schoolId: schoolId,
+    );
+  }
+
   // Get session status (draft vs finalized)
   Future<AttendanceSessionModel?> getSession({
     required String sectionId,

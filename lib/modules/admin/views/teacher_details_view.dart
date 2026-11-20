@@ -353,7 +353,7 @@ class _TeacherDetailsViewState extends State<TeacherDetailsView> {
 
   Widget _buildHeroHeader({required bool canEdit}) {
     final avatar = _avatarPath?.trim() ?? '';
-    final rawUrl = avatar.startsWith('/') ? 'https://myschool-api.pages.dev$avatar' : avatar;
+    final rawUrl = avatar.startsWith('/') ? 'https://api.maktabflow.com$avatar' : avatar;
     final isNetwork = rawUrl.startsWith('http://') || rawUrl.startsWith('https://');
     final isHT = _role == 'admin';
 
@@ -573,7 +573,7 @@ class _TeacherDetailsViewState extends State<TeacherDetailsView> {
     final currentUser = authCtrl.currentUser.value;
     final isAdmin = currentUser?.isAdmin ?? false;
     final isOwnProfile = currentUser?.id == widget.teacher.id;
-    final canEdit = isAdmin || isOwnProfile;
+    final canEdit = isOwnProfile;
 
     return Scaffold(
       backgroundColor: const Color(0xFFF8FAFC),
@@ -600,6 +600,30 @@ class _TeacherDetailsViewState extends State<TeacherDetailsView> {
             // 1. Sleek Profile Hero Header
             _buildHeroHeader(canEdit: canEdit),
 
+            if (!canEdit) ...[
+              const SizedBox(height: 12),
+              Container(
+                padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
+                decoration: BoxDecoration(
+                  color: const Color(0xFFF1F5F9),
+                  borderRadius: BorderRadius.circular(10),
+                  border: Border.all(color: const Color(0xFFCBD5E1)),
+                ),
+                child: const Row(
+                  children: [
+                    Icon(Icons.lock_outline_rounded, size: 16, color: Color(0xFF475569)),
+                    SizedBox(width: 8),
+                    Expanded(
+                      child: Text(
+                        'View-only mode • Only the staff member can edit their own profile.',
+                        style: TextStyle(fontSize: 11.5, fontWeight: FontWeight.w600, color: Color(0xFF475569)),
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+            ],
+
             const SizedBox(height: 14),
 
             // 2. Personal & Cadre Information Card
@@ -609,7 +633,7 @@ class _TeacherDetailsViewState extends State<TeacherDetailsView> {
               children: [
                 TextField(
                   controller: _nameCtrl,
-                  enabled: isAdmin,
+                  enabled: canEdit,
                   decoration: const InputDecoration(labelText: 'Full Name', prefixIcon: Icon(Icons.badge_outlined, size: 20)),
                 ),
                 const SizedBox(height: 12),

@@ -17,9 +17,9 @@ void main() {
     await tester.pumpWidget(MaterialApp(home: LoginView()));
     await tester.pump();
 
-    expect(find.text('School Attendance Portal'), findsOneWidget);
-    expect(find.text('Smart Attendance & Student Management'), findsOneWidget);
-    expect(find.text('SIGN IN TO PORTAL'), findsOneWidget);
+    expect(find.text('School Attendance'), findsOneWidget);
+    expect(find.text('Attendance & Student Management'), findsOneWidget);
+    expect(find.text('KP E&SED Circle SDEO / EDO Portal'), findsOneWidget);
 
     Get.reset();
     await db.close();

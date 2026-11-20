@@ -116,11 +116,39 @@ class StudentsListView extends StatelessWidget {
                       scrollDirection: Axis.horizontal,
                       child: Row(
                         children: [
-                          _statusChip(controller, 'active', 'Active Enrolled'),
-                          _statusChip(controller, 'transferred', 'Transferred (SLC)'),
-                          _statusChip(controller, 'graduated', 'Class 5 Graduated'),
-                          _statusChip(controller, 'inactive', 'Struck Off'),
-                          _statusChip(controller, 'all', 'All Records'),
+                          Container(
+                            padding: const EdgeInsets.all(3),
+                            decoration: BoxDecoration(
+                              color: AppColors.bgLight,
+                              borderRadius: BorderRadius.circular(10),
+                              border: Border.all(color: AppColors.border),
+                            ),
+                            child: Row(
+                              mainAxisSize: MainAxisSize.min,
+                              children: [
+                                _statusChip(controller, 'active', 'Active'),
+                                _statusChip(controller, 'inactive', 'Struck Off'),
+                                _statusChip(controller, 'all', 'All'),
+                              ],
+                            ),
+                          ),
+                          const SizedBox(width: 8),
+                          Container(
+                            padding: const EdgeInsets.all(3),
+                            decoration: BoxDecoration(
+                              color: AppColors.bgLight,
+                              borderRadius: BorderRadius.circular(10),
+                              border: Border.all(color: AppColors.border),
+                            ),
+                            child: Row(
+                              mainAxisSize: MainAxisSize.min,
+                              children: [
+                                _genderChip(controller, 'all', 'All', Icons.people_outline_rounded),
+                                _genderChip(controller, 'male', 'Male', Icons.male_rounded),
+                                _genderChip(controller, 'female', 'Female', Icons.female_rounded),
+                              ],
+                            ),
+                          ),
                         ],
                       ),
                     )),
@@ -359,31 +387,62 @@ class StudentsListView extends StatelessWidget {
 
   Widget _statusChip(StudentsController controller, String statusKey, String label) {
     final isSelected = controller.statusFilter.value == statusKey;
-    return Padding(
-      padding: const EdgeInsets.only(right: 6.0),
-      child: InkWell(
-        onTap: () {
-          controller.statusFilter.value = statusKey;
-          controller.loadStudents();
-        },
-        borderRadius: BorderRadius.circular(18),
-        child: Container(
-          padding: const EdgeInsets.symmetric(horizontal: 11, vertical: 6),
-          decoration: BoxDecoration(
-            color: isSelected ? AppColors.primaryDark : AppColors.bgLight,
-            borderRadius: BorderRadius.circular(18),
-            border: Border.all(
-              color: isSelected ? AppColors.primaryDark : AppColors.border,
-            ),
+    return GestureDetector(
+      onTap: () {
+        controller.statusFilter.value = statusKey;
+        controller.loadStudents();
+      },
+      child: AnimatedContainer(
+        duration: const Duration(milliseconds: 160),
+        padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
+        decoration: BoxDecoration(
+          color: isSelected ? AppColors.primaryDark : Colors.transparent,
+          borderRadius: BorderRadius.circular(7),
+        ),
+        child: Text(
+          label,
+          style: TextStyle(
+            fontSize: 11.5,
+            fontWeight: isSelected ? FontWeight.w700 : FontWeight.w600,
+            color: isSelected ? Colors.white : AppColors.textSecondary,
           ),
-          child: Text(
-            label,
-            style: TextStyle(
-              fontSize: 11,
-              fontWeight: FontWeight.w700,
+        ),
+      ),
+    );
+  }
+
+  Widget _genderChip(StudentsController controller, String genderKey, String label, IconData icon) {
+    final isSelected = controller.genderFilter.value == genderKey;
+    return GestureDetector(
+      onTap: () {
+        controller.genderFilter.value = genderKey;
+        controller.loadStudents();
+      },
+      child: AnimatedContainer(
+        duration: const Duration(milliseconds: 160),
+        padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
+        decoration: BoxDecoration(
+          color: isSelected ? AppColors.primary : Colors.transparent,
+          borderRadius: BorderRadius.circular(7),
+        ),
+        child: Row(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Icon(
+              icon,
+              size: 13.5,
               color: isSelected ? Colors.white : AppColors.textSecondary,
             ),
-          ),
+            const SizedBox(width: 4),
+            Text(
+              label,
+              style: TextStyle(
+                fontSize: 11.5,
+                fontWeight: isSelected ? FontWeight.w700 : FontWeight.w600,
+                color: isSelected ? Colors.white : AppColors.textSecondary,
+              ),
+            ),
+          ],
         ),
       ),
     );
@@ -805,13 +864,15 @@ class StudentsListView extends StatelessWidget {
                 const SizedBox(height: 10),
 
                 const Text(
-                  'Expected CSV Format / Columns:',
+                  'Supported CSV Formats (Auto-Detected):',
                   style: TextStyle(fontSize: 11.5, fontWeight: FontWeight.w700, color: AppColors.textPrimary),
                 ),
-                const SizedBox(height: 3),
+                const SizedBox(height: 4),
                 const Text(
-                  'AdmissionNo, RollNo, FullName, FatherName, Gender, Phone, BForm',
-                  style: TextStyle(fontSize: 10.5, fontFamily: 'monospace', color: Color(0xFF0F766E), fontWeight: FontWeight.w600),
+                  '1. Current Class: AdmissionNo, RollNo, FullName, FatherName, Gender, Phone, BForm\n'
+                  '2. Multi-Class: ClassName, SectionName, AdmissionNo, RollNo, FullName, FatherName, Gender, Phone\n'
+                  '3. EMIS / Headered CSV: ADM_NO, STD_NAME, STD_FNAME, CLASS, SECTION, GENDER, CNIC',
+                  style: TextStyle(fontSize: 10.5, fontFamily: 'monospace', color: Color(0xFF0F766E), fontWeight: FontWeight.w600, height: 1.4),
                 ),
                 const SizedBox(height: 8),
 

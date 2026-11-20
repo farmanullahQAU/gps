@@ -102,12 +102,12 @@ class UtilitiesView extends StatelessWidget {
             _ToolCardGroup(
               children: [
                 _ToolTile(
-                  icon: Icons.backup_rounded,
+                  icon: Icons.cloud_download_rounded,
                   iconColor: const Color(0xFF047857), // Forest Emerald
                   iconBg: const Color(0xFFECFDF5),
-                  title: 'backup_restore'.tr,
-                  subtitle: 'Export / import offline register snapshots (.sqlite)',
-                  badge: 'Safety',
+                  title: 'Full School Data Takeout & Backup',
+                  subtitle: 'Export all 14 database tables as JSON or Excel/CSV (100% local, 0 server burst)',
+                  badge: 'Takeout',
                   badgeColor: const Color(0xFFECFDF5),
                   badgeTextColor: const Color(0xFF047857),
                   onTap: () => DatabaseBackupService.instance.showBackupRestoreModal(

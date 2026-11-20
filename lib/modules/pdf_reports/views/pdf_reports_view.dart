@@ -1,19 +1,16 @@
 import 'package:flutter/material.dart';
 import 'package:get/get.dart';
-import '../../../core/database/app_database.dart';
 import '../../../core/theme/app_theme.dart';
 import '../../../core/utils/kpk_register_helper.dart';
 import '../../../core/widgets/class_picker_sheet.dart';
+import '../../../core/widgets/student_picker_sheet.dart';
 import '../pdf_generator_service.dart';
 import '../pdf_reports_controller.dart';
 import '../../attendance/attendance_controller.dart';
 import 'monthly_goshwara_view.dart';
 import 'school_leaving_certificate_view.dart';
 
-/// Compact, scannable Official KPK PDF Reports screen:
-/// 1. Unified Scope & Period Header (Class + Form Master, Date Range & Quick Presets)
-/// 2. Compact 5-Template Selection List (fits on one screen without clutter)
-/// 3. Sticky Bottom Preview & Print Action Bar
+/// Clean, precise, production-ready Reports & Certificates View.
 class PdfReportsView extends StatelessWidget {
   const PdfReportsView({super.key});
 
@@ -23,7 +20,7 @@ class PdfReportsView extends StatelessWidget {
     final attendanceCtrl = Get.find<AttendanceController>();
 
     return Scaffold(
-      backgroundColor: AppColors.bgLight,
+      backgroundColor: const Color(0xFFF8FAFC),
       appBar: AppBar(
         backgroundColor: AppColors.primaryDark,
         foregroundColor: Colors.white,
@@ -35,76 +32,74 @@ class PdfReportsView extends StatelessWidget {
       ),
       body: Column(
         children: [
-          // 1. Compact Scope & Reporting Period Header
+          // 1. Clean Filter Bar (Class + Period + Quick Presets)
           Container(
             decoration: const BoxDecoration(
               color: Colors.white,
-              border: Border(bottom: BorderSide(color: AppColors.border)),
+              border: Border(bottom: BorderSide(color: Color(0xFFE2E8F0))),
             ),
-            padding: const EdgeInsets.fromLTRB(12, 10, 12, 10),
+            padding: const EdgeInsets.fromLTRB(14, 12, 14, 12),
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                // Row 1: Class Selection & Current Date in One Row
                 Obx(() {
                   final selectedCls = attendanceCtrl.selectedClass.value;
-                  final cls = selectedCls?.name ?? 'Class';
+                  final cls = selectedCls?.name ?? 'Select Class';
                   final periodRange = controller.periodFormattedRange;
 
                   return Row(
                     children: [
-                      // 1. Compact Class Selection Widget (Clean class name with dropdown arrow, no duplicate number)
+                      // Class Selector Pill
                       InkWell(
                         onTap: () => showClassPickerSheet(context, attendanceCtrl),
                         borderRadius: BorderRadius.circular(10),
                         child: Container(
-                          height: 38,
-                          padding: const EdgeInsets.symmetric(horizontal: 10),
+                          height: 40,
+                          padding: const EdgeInsets.symmetric(horizontal: 12),
                           decoration: BoxDecoration(
-                            color: AppColors.bgLight,
+                            color: const Color(0xFFF0FDF4),
                             borderRadius: BorderRadius.circular(10),
-                            border: Border.all(color: AppColors.border),
+                            border: Border.all(color: const Color(0xFFBBF7D0)),
                           ),
                           child: Row(
                             mainAxisSize: MainAxisSize.min,
                             children: [
+                              const Icon(Icons.class_outlined, size: 16, color: AppColors.primaryDark),
+                              const SizedBox(width: 6),
                               Text(
                                 cls,
                                 style: const TextStyle(
                                   fontSize: 12.5,
                                   fontWeight: FontWeight.w800,
-                                  color: AppColors.textPrimary,
+                                  color: AppColors.primaryDark,
                                 ),
                               ),
-                              const SizedBox(width: 3),
-                              const Icon(Icons.arrow_drop_down_rounded, size: 20, color: AppColors.textSecondary),
+                              const SizedBox(width: 2),
+                              const Icon(Icons.keyboard_arrow_down_rounded, size: 18, color: AppColors.primaryDark),
                             ],
                           ),
                         ),
                       ),
                       const SizedBox(width: 8),
 
-                      // 2. Selected Date Range Widget with Stepper chevrons (like attendance page)
+                      // Period Stepper
                       Expanded(
                         child: Container(
-                          height: 38,
+                          height: 40,
                           decoration: BoxDecoration(
-                            color: AppColors.bgLight,
+                            color: const Color(0xFFF8FAFC),
                             borderRadius: BorderRadius.circular(10),
-                            border: Border.all(color: AppColors.border),
+                            border: Border.all(color: const Color(0xFFE2E8F0)),
                           ),
                           child: Row(
                             children: [
-                              Material(
-                                color: Colors.transparent,
-                                child: InkWell(
-                                  borderRadius: const BorderRadius.horizontal(left: Radius.circular(9)),
-                                  onTap: () => controller.stepPreviousDay(),
-                                  child: const SizedBox(
-                                    width: 30,
-                                    height: 38,
-                                    child: Icon(Icons.chevron_left_rounded, size: 20, color: AppColors.textSecondary),
-                                  ),
+                              InkWell(
+                                borderRadius: const BorderRadius.horizontal(left: Radius.circular(9)),
+                                onTap: () => controller.stepPreviousDay(),
+                                child: const SizedBox(
+                                  width: 32,
+                                  height: 40,
+                                  child: Icon(Icons.chevron_left_rounded, size: 20, color: AppColors.textSecondary),
                                 ),
                               ),
                               Expanded(
@@ -135,16 +130,13 @@ class PdfReportsView extends StatelessWidget {
                                   ),
                                 ),
                               ),
-                              Material(
-                                color: Colors.transparent,
-                                child: InkWell(
-                                  borderRadius: const BorderRadius.horizontal(right: Radius.circular(9)),
-                                  onTap: () => controller.stepNextDay(),
-                                  child: const SizedBox(
-                                    width: 30,
-                                    height: 38,
-                                    child: Icon(Icons.chevron_right_rounded, size: 20, color: AppColors.textSecondary),
-                                  ),
+                              InkWell(
+                                borderRadius: const BorderRadius.horizontal(right: Radius.circular(9)),
+                                onTap: () => controller.stepNextDay(),
+                                child: const SizedBox(
+                                  width: 32,
+                                  height: 40,
+                                  child: Icon(Icons.chevron_right_rounded, size: 20, color: AppColors.textSecondary),
                                 ),
                               ),
                             ],
@@ -154,9 +146,9 @@ class PdfReportsView extends StatelessWidget {
                     ],
                   );
                 }),
-                const SizedBox(height: 8),
+                const SizedBox(height: 10),
 
-                // Row 2: Period Presets Strip with smooth horizontal scroll and active highlighting
+                // Period Presets
                 Obx(() {
                   final active = controller.selectedPreset.value;
                   return SingleChildScrollView(
@@ -164,47 +156,17 @@ class PdfReportsView extends StatelessWidget {
                     physics: const BouncingScrollPhysics(),
                     child: Row(
                       children: [
-                        _presetPill(
-                          title: 'Today',
-                          icon: Icons.today_rounded,
-                          isSelected: active == 'today',
-                          onTap: () => controller.setPreset('today'),
-                        ),
+                        _presetChip('Today', active == 'today', () => controller.setPreset('today')),
                         const SizedBox(width: 6),
-                        _presetPill(
-                          title: 'This Month',
-                          icon: Icons.calendar_view_month_rounded,
-                          isSelected: active == 'this_month',
-                          onTap: () => controller.setPreset('this_month'),
-                        ),
+                        _presetChip('This Month', active == 'this_month', () => controller.setPreset('this_month')),
                         const SizedBox(width: 6),
-                        _presetPill(
-                          title: 'Last Month',
-                          icon: Icons.history_rounded,
-                          isSelected: active == 'last_month',
-                          onTap: () => controller.setPreset('last_month'),
-                        ),
+                        _presetChip('Last Month', active == 'last_month', () => controller.setPreset('last_month')),
                         const SizedBox(width: 6),
-                        _presetPill(
-                          title: 'Pick Month',
-                          icon: Icons.edit_calendar_rounded,
-                          isSelected: active == 'pick_month',
-                          onTap: () => _showMonthPickerSheet(context, controller),
-                        ),
+                        _presetChip('Pick Month', active == 'pick_month', () => _showMonthPickerSheet(context, controller)),
                         const SizedBox(width: 6),
-                        _presetPill(
-                          title: 'Full Session',
-                          icon: Icons.school_rounded,
-                          isSelected: active == 'full_period',
-                          onTap: () => controller.setPreset('full_period'),
-                        ),
+                        _presetChip('Full Session', active == 'full_period', () => controller.setPreset('full_period')),
                         const SizedBox(width: 6),
-                        _presetPill(
-                          title: 'Custom',
-                          icon: Icons.date_range_rounded,
-                          isSelected: active == 'custom',
-                          onTap: () => _pickCustomRange(context, controller),
-                        ),
+                        _presetChip('Custom', active == 'custom', () => _pickCustomRange(context, controller)),
                       ],
                     ),
                   );
@@ -213,271 +175,139 @@ class PdfReportsView extends StatelessWidget {
             ),
           ),
 
-          // 2. Official KPK Report Format Cards
+          // 2. Clean Report Templates & Quick Forms
           Expanded(
             child: ListView(
-              padding: const EdgeInsets.fromLTRB(14, 12, 14, 16),
+              padding: const EdgeInsets.fromLTRB(14, 14, 14, 18),
               children: [
-                // Top Highlight: Dedicated Statutory Forms & Certificates
-                Container(
-                  padding: const EdgeInsets.all(12),
-                  decoration: BoxDecoration(
-                    color: Colors.white,
-                    borderRadius: BorderRadius.circular(14),
-                    border: Border.all(color: AppColors.border),
-                    boxShadow: [
-                      BoxShadow(
-                        color: Colors.black.withValues(alpha: 0.02),
-                        blurRadius: 6,
-                        offset: const Offset(0, 2),
+                // Quick Forms Row (Monthly Goshwara & Leaving Certificate)
+                Row(
+                  children: [
+                    Expanded(
+                      child: _quickFormTile(
+                        title: 'Monthly Goshwara',
+                        urdu: 'ماہانہ گوشوارہ',
+                        icon: Icons.table_chart_rounded,
+                        color: const Color(0xFF0F5132),
+                        onTap: () => Get.to(() => const MonthlyGoshwaraView()),
                       ),
-                    ],
-                  ),
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      const Text(
-                        'STATUTORY FORMS & CERTIFICATES',
-                        style: TextStyle(
-                          fontSize: 10.5,
-                          fontWeight: FontWeight.w800,
-                          letterSpacing: 0.8,
-                          color: AppColors.textSecondary,
-                        ),
+                    ),
+                    const SizedBox(width: 10),
+                    Expanded(
+                      child: _quickFormTile(
+                        title: 'Leaving Certificate',
+                        urdu: 'سرٹیفکیٹ داخل خارج',
+                        icon: Icons.workspace_premium_rounded,
+                        color: const Color(0xFF047857),
+                        onTap: () => Get.to(() => const SchoolLeavingCertificateView()),
                       ),
-                      const SizedBox(height: 10),
-                      Row(
-                        children: [
-                          Expanded(
-                            child: Material(
-                              color: const Color(0xFFF0FDF4),
-                              borderRadius: BorderRadius.circular(10),
-                              child: InkWell(
-                                onTap: () => Get.to(() => const MonthlyGoshwaraView()),
-                                borderRadius: BorderRadius.circular(10),
-                                child: Padding(
-                                  padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 10),
-                                  child: Row(
-                                    children: [
-                                      Container(
-                                        width: 34,
-                                        height: 34,
-                                        decoration: BoxDecoration(
-                                          color: const Color(0xFF0F5132),
-                                          borderRadius: BorderRadius.circular(8),
-                                        ),
-                                        child: const Icon(Icons.table_view_rounded, color: Colors.white, size: 18),
-                                      ),
-                                      const SizedBox(width: 8),
-                                      const Expanded(
-                                        child: Column(
-                                          crossAxisAlignment: CrossAxisAlignment.start,
-                                          children: [
-                                            Text(
-                                              'ماہانہ گوشوارہ',
-                                              maxLines: 1,
-                                              overflow: TextOverflow.ellipsis,
-                                              style: TextStyle(fontSize: 12.5, fontWeight: FontWeight.w800, color: Color(0xFF0F5132)),
-                                            ),
-                                            Text(
-                                              'Monthly Goshwara',
-                                              maxLines: 1,
-                                              overflow: TextOverflow.ellipsis,
-                                              style: TextStyle(fontSize: 10, color: AppColors.textSecondary),
-                                            ),
-                                          ],
-                                        ),
-                                      ),
-                                      const Icon(Icons.chevron_right_rounded, size: 18, color: Color(0xFF0F5132)),
-                                    ],
-                                  ),
-                                ),
-                              ),
-                            ),
-                          ),
-                          const SizedBox(width: 8),
-                          Expanded(
-                            child: Material(
-                              color: const Color(0xFFECFDF5),
-                              borderRadius: BorderRadius.circular(10),
-                              child: InkWell(
-                                onTap: () => Get.to(() => const SchoolLeavingCertificateView()),
-                                borderRadius: BorderRadius.circular(10),
-                                child: Padding(
-                                  padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 10),
-                                  child: Row(
-                                    children: [
-                                      Container(
-                                        width: 34,
-                                        height: 34,
-                                        decoration: BoxDecoration(
-                                          color: const Color(0xFF047857),
-                                          borderRadius: BorderRadius.circular(8),
-                                        ),
-                                        child: const Icon(Icons.workspace_premium_rounded, color: Colors.white, size: 18),
-                                      ),
-                                      const SizedBox(width: 8),
-                                      const Expanded(
-                                        child: Column(
-                                          crossAxisAlignment: CrossAxisAlignment.start,
-                                          children: [
-                                            Text(
-                                              'سرٹیفکیٹ داخل خارج',
-                                              maxLines: 1,
-                                              overflow: TextOverflow.ellipsis,
-                                              style: TextStyle(fontSize: 12.5, fontWeight: FontWeight.w800, color: Color(0xFF047857)),
-                                            ),
-                                            Text(
-                                              'Leaving Certificate (SLC)',
-                                              maxLines: 1,
-                                              overflow: TextOverflow.ellipsis,
-                                              style: TextStyle(fontSize: 10, color: AppColors.textSecondary),
-                                            ),
-                                          ],
-                                        ),
-                                      ),
-                                      const Icon(Icons.chevron_right_rounded, size: 18, color: Color(0xFF047857)),
-                                    ],
-                                  ),
-                                ),
-                              ),
-                            ),
-                          ),
-                        ],
-                      ),
-                    ],
-                  ),
+                    ),
+                  ],
                 ),
 
-                const SizedBox(height: 14),
+                const SizedBox(height: 18),
 
                 const Padding(
-                  padding: EdgeInsets.only(left: 2, bottom: 8),
+                  padding: EdgeInsets.only(left: 2, bottom: 10),
                   child: Text(
-                    'SELECT OFFICIAL KPK REPORT FORMAT',
+                    'REPORT TEMPLATES',
                     style: TextStyle(
                       fontSize: 11,
                       fontWeight: FontWeight.w800,
-                      letterSpacing: 0.5,
+                      letterSpacing: 0.7,
                       color: AppColors.textSecondary,
                     ),
                   ),
                 ),
-                Obx(() => Column(
-                      children: [
-                        _reportCard(
-                          controller,
-                          type: ReportType.monthlyMatrix,
-                          title: 'Monthly Matrix (گوشوارہ حاضری)',
-                          subtitle: 'Official 28–31 day attendance grid with KPK symbols (//, /, A, L)',
-                          icon: Icons.calendar_view_month_rounded,
-                          accentColor: const Color(0xFF059669),
-                          badge: 'STATUTORY',
-                          badgeColor: const Color(0xFF047857),
-                        ),
-                        const SizedBox(height: 8),
-                        _reportCard(
-                          controller,
-                          type: ReportType.classRegister,
-                          title: 'Official Register (رجسٹر حاضری)',
-                          subtitle: 'Two-time sessions, monthly aggregates & form teacher remarks',
-                          icon: Icons.assignment_rounded,
-                          accentColor: const Color(0xFF4338CA),
-                          badge: 'OFFICIAL',
-                          badgeColor: const Color(0xFF4338CA),
-                        ),
-                        const SizedBox(height: 8),
-                        _reportCard(
-                          controller,
-                          type: ReportType.dailySheet,
-                          title: 'Daily Master Sheet (روزانہ شیٹ)',
-                          subtitle: 'Single-day class attendance snapshot with timings',
-                          icon: Icons.fact_check_rounded,
-                          accentColor: const Color(0xFFD97706),
-                          badge: 'DAILY',
-                          badgeColor: const Color(0xFFB45309),
-                        ),
-                        const SizedBox(height: 8),
-                        _reportCard(
-                          controller,
-                          type: ReportType.individualStudent,
-                          title: 'Student Dossier (انفرادی ریکارڈ)',
-                          subtitle: 'Term attendance %, leave tally and parent contact dossier',
-                          icon: Icons.badge_rounded,
-                          accentColor: const Color(0xFF0D9488),
-                          badge: 'DOSSIER',
-                          badgeColor: const Color(0xFF0F766E),
-                        ),
-                        const SizedBox(height: 8),
-                        _reportCard(
-                          controller,
-                          type: ReportType.monthlyGoshwara,
-                          title: 'School Goshwara (ماہانہ گوشوارہ)',
-                          subtitle: 'School facilities, staff posts & departmental performance',
-                          icon: Icons.table_view_rounded,
-                          accentColor: const Color(0xFF0F5132),
-                          badge: 'STATUTORY',
-                          badgeColor: const Color(0xFF0F5132),
-                        ),
-                        const SizedBox(height: 8),
-                        _reportCard(
-                          controller,
-                          type: ReportType.administrativeSummary,
-                          title: 'ASDEO Inspection Summary',
-                          subtitle: 'All-class primary summary for official administrative inspection',
-                          icon: Icons.domain_verification_rounded,
-                          accentColor: const Color(0xFF7C3AED),
-                          badge: 'INSPECTION',
-                          badgeColor: const Color(0xFF6D28D9),
-                        ),
-                      ],
-                    )),
-                const SizedBox(height: 14),
 
-                // Conditional Student Selector for Individual Student Dossier
+                // Clean 2-Column Grid of Report Formats
                 Obx(() {
-                  final rType = controller.selectedReportType.value;
-                  if (rType != ReportType.individualStudent) {
+                  final selected = controller.selectedReportType.value;
+                  return GridView.count(
+                    crossAxisCount: 2,
+                    shrinkWrap: true,
+                    physics: const NeverScrollableScrollPhysics(),
+                    mainAxisSpacing: 10,
+                    crossAxisSpacing: 10,
+                    childAspectRatio: 1.55,
+                    children: [
+                      _templateGridTile(
+                        controller: controller,
+                        type: ReportType.monthlyMatrix,
+                        title: 'Monthly Grid',
+                        tag: '28–31 Days',
+                        icon: Icons.calendar_view_month_rounded,
+                        accent: const Color(0xFF059669),
+                        isSelected: selected == ReportType.monthlyMatrix,
+                      ),
+                      _templateGridTile(
+                        controller: controller,
+                        type: ReportType.classRegister,
+                        title: 'Class Register',
+                        tag: '2 Sessions',
+                        icon: Icons.assignment_rounded,
+                        accent: const Color(0xFF4338CA),
+                        isSelected: selected == ReportType.classRegister,
+                      ),
+                      _templateGridTile(
+                        controller: controller,
+                        type: ReportType.dailySheet,
+                        title: 'Daily Sheet',
+                        tag: 'Single Day',
+                        icon: Icons.fact_check_rounded,
+                        accent: const Color(0xFFD97706),
+                        isSelected: selected == ReportType.dailySheet,
+                      ),
+                      _templateGridTile(
+                        controller: controller,
+                        type: ReportType.individualStudent,
+                        title: 'Student Report',
+                        tag: 'Individual',
+                        icon: Icons.badge_rounded,
+                        accent: const Color(0xFF0D9488),
+                        isSelected: selected == ReportType.individualStudent,
+                      ),
+                      _templateGridTile(
+                        controller: controller,
+                        type: ReportType.monthlyGoshwara,
+                        title: 'School Goshwara',
+                        tag: 'Monthly Return',
+                        icon: Icons.table_view_rounded,
+                        accent: const Color(0xFF0F5132),
+                        isSelected: selected == ReportType.monthlyGoshwara,
+                      ),
+                      _templateGridTile(
+                        controller: controller,
+                        type: ReportType.administrativeSummary,
+                        title: 'All-Class Summary',
+                        tag: 'School Overview',
+                        icon: Icons.domain_verification_rounded,
+                        accent: const Color(0xFF7C3AED),
+                        isSelected: selected == ReportType.administrativeSummary,
+                      ),
+                    ],
+                  );
+                }),
+
+                // Student Selector (only when Individual Student Report is selected)
+                Obx(() {
+                  if (controller.selectedReportType.value != ReportType.individualStudent) {
                     return const SizedBox.shrink();
                   }
                   final students = attendanceCtrl.studentsList;
-                  if (students.isEmpty) return const SizedBox.shrink();
-                  final currentSel = controller.selectedStudent.value ?? students.first;
+                  final currentSel = controller.selectedStudent.value ?? students.firstOrNull;
+                  final selectedClassName = attendanceCtrl.selectedClass.value?.name;
 
-                  return Container(
-                    margin: const EdgeInsets.only(top: 10),
-                    padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
-                    decoration: BoxDecoration(
-                      color: Colors.white,
-                      borderRadius: BorderRadius.circular(12),
-                      border: Border.all(color: AppColors.primary, width: 1.4),
-                    ),
-                    child: Row(
-                      children: [
-                        const Icon(Icons.person_outline_rounded, size: 18, color: AppColors.primaryDark),
-                        const SizedBox(width: 8),
-                        Expanded(
-                          child: DropdownButtonHideUnderline(
-                            child: DropdownButton<Student>(
-                              isExpanded: true,
-                              isDense: true,
-                              value: students.contains(currentSel) ? currentSel : students.first,
-                              items: students.map((s) {
-                                return DropdownMenuItem(
-                                  value: s,
-                                  child: Text(
-                                    'Roll ${s.rollNumber ?? "-"}: ${s.fullName} (${s.admissionNumber})',
-                                    style: const TextStyle(fontSize: 12.5, fontWeight: FontWeight.w700),
-                                  ),
-                                );
-                              }).toList(),
-                              onChanged: (st) {
-                                if (st != null) controller.selectedStudent.value = st;
-                              },
-                            ),
-                          ),
-                        ),
-                      ],
+                  return Padding(
+                    padding: const EdgeInsets.only(top: 12),
+                    child: StudentSelectorCard(
+                      students: students,
+                      selectedStudent: currentSel,
+                      className: selectedClassName,
+                      onClassTap: () => showClassPickerSheet(context, attendanceCtrl),
+                      onStudentSelected: (st) {
+                        controller.selectedStudent.value = st;
+                      },
                     ),
                   );
                 }),
@@ -485,17 +315,17 @@ class PdfReportsView extends StatelessWidget {
             ),
           ),
 
-          // 3. Compact Sticky Bottom Action Bar (with Excel/CSV Export, PDF Preview & Print)
+          // 3. Bottom Action Bar (CSV, Preview, Print/Export)
           SafeArea(
             top: false,
             child: Container(
               padding: const EdgeInsets.fromLTRB(14, 10, 14, 12),
               decoration: BoxDecoration(
                 color: Colors.white,
-                border: const Border(top: BorderSide(color: AppColors.border)),
+                border: const Border(top: BorderSide(color: Color(0xFFE2E8F0))),
                 boxShadow: [
                   BoxShadow(
-                    color: Colors.black.withValues(alpha: 0.05),
+                    color: Colors.black.withValues(alpha: 0.04),
                     blurRadius: 10,
                     offset: const Offset(0, -2),
                   ),
@@ -505,47 +335,34 @@ class PdfReportsView extends StatelessWidget {
                 final isGenerating = controller.isGenerating.value;
                 return Row(
                   children: [
-                    Tooltip(
-                      message: 'Export Excel / CSV for EMIS',
-                      child: SizedBox(
-                        height: 44,
-                        child: OutlinedButton.icon(
-                          style: OutlinedButton.styleFrom(
-                            foregroundColor: const Color(0xFF166534),
-                            backgroundColor: const Color(0xFFF0FDF4),
-                            side: const BorderSide(color: Color(0xFF86EFAC), width: 1.3),
-                            padding: const EdgeInsets.symmetric(horizontal: 10),
-                            shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
-                          ),
-                          icon: const Icon(Icons.table_view_rounded, size: 17),
-                          label: const Text(
-                            'CSV',
-                            style: TextStyle(fontWeight: FontWeight.w800, fontSize: 12),
-                          ),
-                          onPressed: isGenerating ? null : () => controller.exportCsv(context),
+                    SizedBox(
+                      height: 46,
+                      child: OutlinedButton.icon(
+                        style: OutlinedButton.styleFrom(
+                          foregroundColor: const Color(0xFF166534),
+                          backgroundColor: const Color(0xFFF0FDF4),
+                          side: const BorderSide(color: Color(0xFF86EFAC)),
+                          padding: const EdgeInsets.symmetric(horizontal: 12),
+                          shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(11)),
                         ),
+                        icon: const Icon(Icons.table_view_rounded, size: 17),
+                        label: const Text('CSV', style: TextStyle(fontWeight: FontWeight.w800, fontSize: 12.5)),
+                        onPressed: isGenerating ? null : () => controller.exportCsv(context),
                       ),
                     ),
                     const SizedBox(width: 8),
                     Expanded(
                       flex: 4,
                       child: SizedBox(
-                        height: 44,
+                        height: 46,
                         child: OutlinedButton.icon(
                           style: OutlinedButton.styleFrom(
                             foregroundColor: AppColors.primaryDark,
                             side: const BorderSide(color: AppColors.primaryDark, width: 1.4),
-                            padding: const EdgeInsets.symmetric(horizontal: 8),
-                            shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
+                            shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(11)),
                           ),
                           icon: const Icon(Icons.visibility_outlined, size: 17),
-                          label: const FittedBox(
-                            fit: BoxFit.scaleDown,
-                            child: Text(
-                              'Preview PDF',
-                              style: TextStyle(fontWeight: FontWeight.w800, fontSize: 12.5),
-                            ),
-                          ),
+                          label: const Text('Preview', style: TextStyle(fontWeight: FontWeight.w800, fontSize: 13)),
                           onPressed: isGenerating ? null : () => controller.previewPdf(),
                         ),
                       ),
@@ -554,14 +371,13 @@ class PdfReportsView extends StatelessWidget {
                     Expanded(
                       flex: 5,
                       child: SizedBox(
-                        height: 44,
+                        height: 46,
                         child: ElevatedButton.icon(
                           style: ElevatedButton.styleFrom(
                             backgroundColor: AppColors.primaryDark,
                             foregroundColor: Colors.white,
-                            elevation: 1,
-                            padding: const EdgeInsets.symmetric(horizontal: 8),
-                            shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
+                            elevation: 0,
+                            shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(11)),
                           ),
                           icon: isGenerating
                               ? const SizedBox(
@@ -570,12 +386,9 @@ class PdfReportsView extends StatelessWidget {
                                   child: CircularProgressIndicator(color: Colors.white, strokeWidth: 2),
                                 )
                               : const Icon(Icons.picture_as_pdf_rounded, size: 17),
-                          label: FittedBox(
-                            fit: BoxFit.scaleDown,
-                            child: Text(
-                              isGenerating ? 'Generating...' : 'Print / Export',
-                              style: const TextStyle(fontWeight: FontWeight.w800, fontSize: 12.5),
-                            ),
+                          label: Text(
+                            isGenerating ? 'Wait...' : 'Export PDF',
+                            style: const TextStyle(fontWeight: FontWeight.w800, fontSize: 13),
                           ),
                           onPressed: isGenerating ? null : () => controller.exportPdf(),
                         ),
@@ -587,6 +400,196 @@ class PdfReportsView extends StatelessWidget {
             ),
           ),
         ],
+      ),
+    );
+  }
+
+  Widget _quickFormTile({
+    required String title,
+    required String urdu,
+    required IconData icon,
+    required Color color,
+    required VoidCallback onTap,
+  }) {
+    return Material(
+      color: Colors.white,
+      borderRadius: BorderRadius.circular(13),
+      child: InkWell(
+        onTap: onTap,
+        borderRadius: BorderRadius.circular(13),
+        child: Container(
+          padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 12),
+          decoration: BoxDecoration(
+            borderRadius: BorderRadius.circular(13),
+            border: Border.all(color: const Color(0xFFE2E8F0)),
+          ),
+          child: Row(
+            children: [
+              Container(
+                width: 36,
+                height: 36,
+                decoration: BoxDecoration(
+                  color: color.withValues(alpha: 0.1),
+                  borderRadius: BorderRadius.circular(9),
+                ),
+                child: Icon(icon, color: color, size: 19),
+              ),
+              const SizedBox(width: 10),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(
+                      title,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: const TextStyle(
+                        fontSize: 12.5,
+                        fontWeight: FontWeight.w800,
+                        color: AppColors.textPrimary,
+                      ),
+                    ),
+                    const SizedBox(height: 1),
+                    Text(
+                      urdu,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: TextStyle(
+                        fontSize: 11,
+                        fontWeight: FontWeight.w600,
+                        color: color,
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+              Icon(Icons.arrow_forward_ios_rounded, size: 13, color: Colors.grey.shade400),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+
+  Widget _templateGridTile({
+    required PdfReportsController controller,
+    required ReportType type,
+    required String title,
+    required String tag,
+    required IconData icon,
+    required Color accent,
+    required bool isSelected,
+  }) {
+    return Material(
+      color: isSelected ? const Color(0xFFF0FDF4) : Colors.white,
+      borderRadius: BorderRadius.circular(14),
+      child: InkWell(
+        onTap: () => controller.selectedReportType.value = type,
+        borderRadius: BorderRadius.circular(14),
+        child: AnimatedContainer(
+          duration: const Duration(milliseconds: 160),
+          padding: const EdgeInsets.all(12),
+          decoration: BoxDecoration(
+            borderRadius: BorderRadius.circular(14),
+            border: Border.all(
+              color: isSelected ? AppColors.primaryDark : const Color(0xFFE2E8F0),
+              width: isSelected ? 1.8 : 1.0,
+            ),
+          ),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            mainAxisAlignment: MainAxisAlignment.spaceBetween,
+            children: [
+              Row(
+                mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                children: [
+                  Container(
+                    width: 36,
+                    height: 36,
+                    decoration: BoxDecoration(
+                      color: isSelected ? accent : accent.withValues(alpha: 0.1),
+                      borderRadius: BorderRadius.circular(10),
+                    ),
+                    child: Icon(
+                      icon,
+                      size: 19,
+                      color: isSelected ? Colors.white : accent,
+                    ),
+                  ),
+                  Container(
+                    width: 20,
+                    height: 20,
+                    decoration: BoxDecoration(
+                      shape: BoxShape.circle,
+                      color: isSelected ? AppColors.primaryDark : Colors.transparent,
+                      border: Border.all(
+                        color: isSelected ? AppColors.primaryDark : const Color(0xFFCBD5E1),
+                        width: 1.5,
+                      ),
+                    ),
+                    child: isSelected
+                        ? const Icon(Icons.check_rounded, size: 13, color: Colors.white)
+                        : null,
+                  ),
+                ],
+              ),
+              Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text(
+                    title,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: TextStyle(
+                      fontSize: 13,
+                      fontWeight: FontWeight.w800,
+                      color: isSelected ? AppColors.primaryDark : AppColors.textPrimary,
+                    ),
+                  ),
+                  const SizedBox(height: 2),
+                  Text(
+                    tag,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: TextStyle(
+                      fontSize: 11,
+                      fontWeight: FontWeight.w600,
+                      color: isSelected ? accent : AppColors.textSecondary,
+                    ),
+                  ),
+                ],
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+
+  Widget _presetChip(String label, bool isSelected, VoidCallback onTap) {
+    return InkWell(
+      onTap: onTap,
+      borderRadius: BorderRadius.circular(8),
+      child: AnimatedContainer(
+        duration: const Duration(milliseconds: 150),
+        height: 32,
+        padding: const EdgeInsets.symmetric(horizontal: 11),
+        alignment: Alignment.center,
+        decoration: BoxDecoration(
+          color: isSelected ? AppColors.primaryDark : const Color(0xFFF8FAFC),
+          borderRadius: BorderRadius.circular(8),
+          border: Border.all(
+            color: isSelected ? AppColors.primaryDark : const Color(0xFFE2E8F0),
+          ),
+        ),
+        child: Text(
+          label,
+          style: TextStyle(
+            fontSize: 11.5,
+            fontWeight: FontWeight.w700,
+            color: isSelected ? Colors.white : AppColors.textPrimary,
+          ),
+        ),
       ),
     );
   }
@@ -615,18 +618,8 @@ class PdfReportsView extends StatelessWidget {
     int selectedYear = controller.startDate.value.year;
     final activeMonth = controller.startDate.value.month;
     const monthNames = [
-      'January',
-      'February',
-      'March',
-      'April',
-      'May',
-      'June',
-      'July',
-      'August',
-      'September',
-      'October',
-      'November',
-      'December',
+      'Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun',
+      'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec',
     ];
 
     showModalBottomSheet(
@@ -634,7 +627,7 @@ class PdfReportsView extends StatelessWidget {
       backgroundColor: Colors.white,
       showDragHandle: true,
       shape: const RoundedRectangleBorder(
-        borderRadius: BorderRadius.vertical(top: Radius.circular(22)),
+        borderRadius: BorderRadius.vertical(top: Radius.circular(20)),
       ),
       builder: (ctx) => StatefulBuilder(
         builder: (context, setSheet) => Padding(
@@ -646,12 +639,8 @@ class PdfReportsView extends StatelessWidget {
                 mainAxisAlignment: MainAxisAlignment.spaceBetween,
                 children: [
                   const Text(
-                    'Select Register Month',
-                    style: TextStyle(
-                      fontSize: 16,
-                      fontWeight: FontWeight.w800,
-                      color: AppColors.textPrimary,
-                    ),
+                    'Select Month',
+                    style: TextStyle(fontSize: 16, fontWeight: FontWeight.w800, color: AppColors.textPrimary),
                   ),
                   Row(
                     children: [
@@ -661,11 +650,7 @@ class PdfReportsView extends StatelessWidget {
                       ),
                       Text(
                         '$selectedYear',
-                        style: const TextStyle(
-                          fontSize: 15,
-                          fontWeight: FontWeight.w900,
-                          color: AppColors.primaryDark,
-                        ),
+                        style: const TextStyle(fontSize: 15, fontWeight: FontWeight.w900, color: AppColors.primaryDark),
                       ),
                       IconButton(
                         icon: const Icon(Icons.chevron_right_rounded),
@@ -680,10 +665,10 @@ class PdfReportsView extends StatelessWidget {
                 shrinkWrap: true,
                 physics: const NeverScrollableScrollPhysics(),
                 gridDelegate: const SliverGridDelegateWithFixedCrossAxisCount(
-                  crossAxisCount: 3,
+                  crossAxisCount: 4,
                   mainAxisSpacing: 8,
                   crossAxisSpacing: 8,
-                  childAspectRatio: 2.2,
+                  childAspectRatio: 1.8,
                 ),
                 itemCount: 12,
                 itemBuilder: (context, i) {
@@ -698,10 +683,10 @@ class PdfReportsView extends StatelessWidget {
                     borderRadius: BorderRadius.circular(10),
                     child: Container(
                       decoration: BoxDecoration(
-                        color: isCurrentSel ? AppColors.primaryDark : AppColors.bgLight,
+                        color: isCurrentSel ? AppColors.primaryDark : const Color(0xFFF8FAFC),
                         borderRadius: BorderRadius.circular(10),
                         border: Border.all(
-                          color: isCurrentSel ? AppColors.primaryDark : AppColors.border,
+                          color: isCurrentSel ? AppColors.primaryDark : const Color(0xFFE2E8F0),
                         ),
                       ),
                       child: Column(
@@ -710,15 +695,15 @@ class PdfReportsView extends StatelessWidget {
                           Text(
                             monthNames[i],
                             style: TextStyle(
-                              fontSize: 12,
+                              fontSize: 12.5,
                               fontWeight: FontWeight.w800,
                               color: isCurrentSel ? Colors.white : AppColors.textPrimary,
                             ),
                           ),
                           Text(
-                            '$days Days',
+                            '${days}d',
                             style: TextStyle(
-                              fontSize: 9.5,
+                              fontSize: 10,
                               fontWeight: FontWeight.w600,
                               color: isCurrentSel ? const Color(0xFFA7F3D0) : AppColors.textSecondary,
                             ),
@@ -731,206 +716,6 @@ class PdfReportsView extends StatelessWidget {
               ),
             ],
           ),
-        ),
-      ),
-    );
-  }
-
-  Widget _reportCard(
-    PdfReportsController controller, {
-    required ReportType type,
-    required String title,
-    required String subtitle,
-    required IconData icon,
-    required Color accentColor,
-    String? badge,
-    Color? badgeColor,
-  }) {
-    final isSelected = controller.selectedReportType.value == type;
-
-    return InkWell(
-      onTap: () => controller.selectedReportType.value = type,
-      borderRadius: BorderRadius.circular(14),
-      child: AnimatedContainer(
-        duration: const Duration(milliseconds: 160),
-        decoration: BoxDecoration(
-          color: isSelected ? const Color(0xFFF0FDF4) : Colors.white,
-          borderRadius: BorderRadius.circular(14),
-          border: Border.all(
-            color: isSelected ? AppColors.primary : AppColors.border,
-            width: isSelected ? 1.6 : 1.0,
-          ),
-          boxShadow: [
-            BoxShadow(
-              color: isSelected ? AppColors.primary.withValues(alpha: 0.08) : Colors.black.withValues(alpha: 0.02),
-              blurRadius: isSelected ? 8 : 4,
-              offset: const Offset(0, 2),
-            ),
-          ],
-        ),
-        padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
-        child: Row(
-          crossAxisAlignment: CrossAxisAlignment.center,
-          children: [
-            Container(
-              width: 42,
-              height: 42,
-              decoration: BoxDecoration(
-                color: isSelected ? accentColor : accentColor.withValues(alpha: 0.12),
-                borderRadius: BorderRadius.circular(10),
-              ),
-              child: Icon(
-                icon,
-                size: 22,
-                color: isSelected ? Colors.white : accentColor,
-              ),
-            ),
-            const SizedBox(width: 12),
-            Expanded(
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Row(
-                    children: [
-                      Flexible(
-                        child: Text(
-                          title,
-                          maxLines: 1,
-                          overflow: TextOverflow.ellipsis,
-                          style: TextStyle(
-                            fontSize: 13,
-                            fontWeight: FontWeight.w800,
-                            color: isSelected ? AppColors.primaryDark : AppColors.textPrimary,
-                          ),
-                        ),
-                      ),
-                      if (badge != null) ...[
-                        const SizedBox(width: 6),
-                        Container(
-                          padding: const EdgeInsets.symmetric(horizontal: 5, vertical: 1.5),
-                          decoration: BoxDecoration(
-                            color: isSelected ? accentColor : (badgeColor ?? accentColor),
-                            borderRadius: BorderRadius.circular(4),
-                          ),
-                          child: Text(
-                            badge,
-                            style: const TextStyle(
-                              fontSize: 8.5,
-                              fontWeight: FontWeight.w900,
-                              color: Colors.white,
-                              letterSpacing: 0.3,
-                            ),
-                          ),
-                        ),
-                      ],
-                    ],
-                  ),
-                  const SizedBox(height: 3),
-                  Text(
-                    subtitle,
-                    maxLines: 2,
-                    overflow: TextOverflow.ellipsis,
-                    style: TextStyle(
-                      fontSize: 11,
-                      color: isSelected ? AppColors.textPrimary.withValues(alpha: 0.8) : AppColors.textSecondary,
-                      height: 1.25,
-                    ),
-                  ),
-                  if (isSelected) ...[
-                    const SizedBox(height: 5),
-                    Row(
-                      children: [
-                        Icon(Icons.event_available_rounded, size: 12, color: accentColor),
-                        const SizedBox(width: 4),
-                        Flexible(
-                          child: Text(
-                            'Target: ${controller.periodFormattedRange}',
-                            maxLines: 1,
-                            overflow: TextOverflow.ellipsis,
-                            style: TextStyle(
-                              fontSize: 10.5,
-                              fontWeight: FontWeight.w700,
-                              color: accentColor,
-                            ),
-                          ),
-                        ),
-                      ],
-                    ),
-                  ],
-                ],
-              ),
-            ),
-            const SizedBox(width: 10),
-            AnimatedContainer(
-              duration: const Duration(milliseconds: 160),
-              width: 22,
-              height: 22,
-              decoration: BoxDecoration(
-                shape: BoxShape.circle,
-                color: isSelected ? AppColors.primary : Colors.transparent,
-                border: Border.all(
-                  color: isSelected ? AppColors.primary : AppColors.textMuted.withValues(alpha: 0.5),
-                  width: 1.6,
-                ),
-              ),
-              child: isSelected
-                  ? const Icon(Icons.check_rounded, size: 14, color: Colors.white)
-                  : null,
-            ),
-          ],
-        ),
-      ),
-    );
-  }
-
-  Widget _presetPill({
-    required String title,
-    required IconData icon,
-    required bool isSelected,
-    required VoidCallback onTap,
-  }) {
-    return InkWell(
-      onTap: onTap,
-      borderRadius: BorderRadius.circular(9),
-      child: AnimatedContainer(
-        duration: const Duration(milliseconds: 180),
-        height: 32,
-        padding: const EdgeInsets.symmetric(horizontal: 11),
-        decoration: BoxDecoration(
-          color: isSelected ? const Color(0xFF047857) : AppColors.bgLight,
-          borderRadius: BorderRadius.circular(9),
-          border: Border.all(
-            color: isSelected ? const Color(0xFF047857) : AppColors.border,
-            width: isSelected ? 1.4 : 1.0,
-          ),
-          boxShadow: isSelected
-              ? [
-                  BoxShadow(
-                    color: const Color(0xFF047857).withValues(alpha: 0.25),
-                    blurRadius: 6,
-                    offset: const Offset(0, 2),
-                  ),
-                ]
-              : null,
-        ),
-        child: Row(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            Icon(
-              isSelected ? Icons.check_circle_rounded : icon,
-              size: 14,
-              color: isSelected ? Colors.white : AppColors.primaryDark,
-            ),
-            const SizedBox(width: 5),
-            Text(
-              title,
-              style: TextStyle(
-                fontSize: 11.5,
-                fontWeight: isSelected ? FontWeight.w800 : FontWeight.w700,
-                color: isSelected ? Colors.white : AppColors.textPrimary,
-              ),
-            ),
-          ],
         ),
       ),
     );

@@ -345,8 +345,12 @@ class AppDatabase extends _$AppDatabase {
           await customStatement('PRAGMA journal_mode = WAL');
           await customStatement('PRAGMA synchronous = NORMAL');
         } catch (_) {}
-        await _createExtendedKpkTables();
-        await _migrateUserColumns();
+        // Only run DDL migration on fresh install or schema upgrade.
+        // Skip on normal app open to avoid 45+ failing ALTER TABLE calls.
+        if (details.wasCreated || details.hadUpgrade) {
+          await _createExtendedKpkTables();
+          await _migrateUserColumns();
+        }
       },
     );
   }
@@ -379,6 +383,9 @@ class AppDatabase extends _$AppDatabase {
     await transaction(() async {
       try {
         await customStatement('DELETE FROM sync_conflicts');
+      } catch (_) {}
+      try {
+        await delete(syncQueue).go();
       } catch (_) {}
       try {
         await customStatement(

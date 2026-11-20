@@ -41,10 +41,9 @@ class SyncController extends GetxController with WidgetsBindingObserver {
   DateTime? _lastPullTime;
   int _consecutiveFailures = 0;
 
-  /// Minimum interval between automatic background D1 delta pulls (5 minutes)
-  /// to eliminate unnecessary Cloudflare D1 read consumption while keeping
-  /// multi-device schools synchronized.
-  static const Duration _minAutoPullInterval = Duration(minutes: 5);
+  /// Cooldown between automatic delta pulls on app resume / network reconnect (30 minutes)
+  /// so brief app switches or network blips never spam Cloudflare D1 reads.
+  static const Duration _minResumePullInterval = Duration(minutes: 30);
 
   @override
   void onInit() {
@@ -73,9 +72,12 @@ class SyncController extends GetxController with WidgetsBindingObserver {
       isOnlineNetwork.value = isConnected;
       if (isConnected && wasOffline) {
         _consecutiveFailures = 0;
-        // Flush any queued offline mutations and pull delta if interval elapsed
-        final shouldPull = _shouldAutoPull();
-        syncNow(silent: true, pushOnly: !shouldPull);
+        // Flush any queued offline mutations immediately on reconnect;
+        // only pull delta if the 30-minute cooldown has elapsed.
+        final shouldPull = _shouldResumePull();
+        if (pendingCount.value > 0 || shouldPull) {
+          syncNow(silent: true, pushOnly: !shouldPull);
+        }
       } else if (!isConnected) {
         if (pendingCount.value > 0) {
           status.value = SyncStatus.offline;
@@ -83,16 +85,13 @@ class SyncController extends GetxController with WidgetsBindingObserver {
       }
     });
 
-    // Rural-friendly background heartbeat:
-    // Checks every 3 minutes. Only performs network I/O if there are pending local
-    // mutations in SQLite outbox OR if the 5-minute delta pull window has elapsed.
+    // Event-Driven Outbox Retry Only (Zero Idle Polling!):
+    // If the app is left open and idle with pendingCount == 0, ZERO network calls are made.
+    // Only if there are unpushed local mutations waiting in SQLite outbox (e.g. after a brief
+    // rural network drop), retry pushing them every 3 minutes with pushOnly: true.
     _autoSyncTimer = Timer.periodic(const Duration(minutes: 3), (_) {
-      if (!isSyncing.value && isOnlineNetwork.value) {
-        if (pendingCount.value > 0) {
-          syncNow(silent: true, pushOnly: !_shouldAutoPull());
-        } else if (_shouldAutoPull()) {
-          syncNow(silent: true);
-        }
+      if (!isSyncing.value && isOnlineNetwork.value && pendingCount.value > 0) {
+        syncNow(silent: true, pushOnly: true);
       }
     });
 
@@ -102,18 +101,22 @@ class SyncController extends GetxController with WidgetsBindingObserver {
     });
   }
 
-  bool _shouldAutoPull() {
+  bool _shouldResumePull() {
     if (_lastPullTime == null) return true;
-    return DateTime.now().difference(_lastPullTime!) >= _minAutoPullInterval;
+    return DateTime.now().difference(_lastPullTime!) >= _minResumePullInterval;
   }
 
   @override
   void didChangeAppLifecycleState(AppLifecycleState state) {
     if (state == AppLifecycleState.resumed) {
-      // When returning to foreground, push pending mutations immediately,
-      // and only pull from D1 if at least 2 minutes have passed since last pull.
-      final shouldPull = _lastPullTime == null ||
-          DateTime.now().difference(_lastPullTime!) >= const Duration(minutes: 2);
+      // Guard: skip if not authenticated yet
+      if (!Get.isRegistered<AuthController>()) return;
+      final auth = Get.find<AuthController>();
+      if (auth.currentUser.value?.schoolId == null) return;
+
+      // When returning to foreground, push pending local mutations immediately,
+      // and only pull from D1 if at least 30 minutes have passed since last pull.
+      final shouldPull = _shouldResumePull();
       if (pendingCount.value > 0 || shouldPull) {
         syncNow(silent: true, pushOnly: !shouldPull);
       }
@@ -164,6 +167,8 @@ class SyncController extends GetxController with WidgetsBindingObserver {
     Get.snackbar('Conflict Resolved', 'Sync conflict marked as $resolution.');
   }
 
+  bool _pendingRequestExplicit = false;
+
   Future<void> syncNow({
     bool silent = false,
     bool forceFull = false,
@@ -172,6 +177,7 @@ class SyncController extends GetxController with WidgetsBindingObserver {
     if (isSyncing.value) {
       _hasPendingSyncRequest = true;
       if (!pushOnly) _pendingRequestNeedsPull = true;
+      if (!silent) _pendingRequestExplicit = true;
       return;
     }
 
@@ -192,10 +198,16 @@ class SyncController extends GetxController with WidgetsBindingObserver {
       final auth = Get.find<AuthController>();
       final schoolId = auth.currentUser.value?.schoolId;
       if (schoolId == null || schoolId.isEmpty) {
+        status.value = SyncStatus.idle;
         return;
       }
 
+      if (!silent) {
+        await syncRepository.resetFailedItems();
+      }
+
       final pushed = await syncRepository.pushPending();
+      await syncRepository.syncPendingLocalMedia(schoolId);
       int pulled = 0;
       if (!pushOnly || forceFull) {
         pulled = await syncRepository.pullLatest(schoolId, forceFull: forceFull);
@@ -225,15 +237,29 @@ class SyncController extends GetxController with WidgetsBindingObserver {
 
       _consecutiveFailures = 0;
       lastSyncedAt.value = DateTime.now();
-      status.value = SyncStatus.success;
+      status.value = pendingCount.value == 0 ? SyncStatus.success : SyncStatus.idle;
       final timeStr = '${DateTime.now().hour.toString().padLeft(2, '0')}:${DateTime.now().minute.toString().padLeft(2, '0')}';
-      lastSyncMessage.value = 'Cloud Synced at $timeStr';
+      lastSyncMessage.value = pendingCount.value == 0
+          ? 'Cloud Synced at $timeStr'
+          : '${pendingCount.value} operation(s) remaining in outbox (last synced at $timeStr)';
 
       if (!silent) {
-        Get.snackbar(
-          'Synchronization Complete',
-          'Pushed $pushed local change(s) and merged $pulled cloud update(s).',
-        );
+        if (pushed == 0 && pendingCount.value > 0) {
+          Get.snackbar(
+            'Sync Incomplete',
+            '${pendingCount.value} item(s) could not be synced to the server. They remain safely queued.',
+          );
+        } else if (pendingCount.value > 0) {
+          Get.snackbar(
+            'Partial Synchronization',
+            'Pushed $pushed change(s); ${pendingCount.value} item(s) remain queued.',
+          );
+        } else {
+          Get.snackbar(
+            'Synchronization Complete',
+            'Pushed $pushed local change(s) and merged $pulled cloud update(s).',
+          );
+        }
       }
     } catch (e) {
       _consecutiveFailures++;
@@ -250,9 +276,11 @@ class SyncController extends GetxController with WidgetsBindingObserver {
       isSyncing.value = false;
       if (_hasPendingSyncRequest) {
         final needsPull = _pendingRequestNeedsPull;
+        final isExplicit = _pendingRequestExplicit;
         _hasPendingSyncRequest = false;
         _pendingRequestNeedsPull = false;
-        Timer.run(() => syncNow(silent: true, pushOnly: !needsPull));
+        _pendingRequestExplicit = false;
+        Timer.run(() => syncNow(silent: !isExplicit, pushOnly: !needsPull));
       }
     }
   }

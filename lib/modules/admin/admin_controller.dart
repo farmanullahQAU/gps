@@ -279,10 +279,14 @@ class AdminController extends GetxController {
         className: className,
         numericLevel: level,
         sectionName: sectionName,
+        triggerLiveSync: false,
       );
       imported++;
     }
 
+    if (imported > 0) {
+      studentRepository.syncRepository?.triggerMutation();
+    }
     await loadAllAdminData();
     if (Get.isRegistered<AttendanceController>()) {
       await Get.find<AttendanceController>().loadClasses();
@@ -333,10 +337,14 @@ class AdminController extends GetxController {
         pinCode: pinCode,
         cnic: cnic,
         designation: designation,
+        triggerLiveSync: false,
       );
       imported++;
     }
 
+    if (imported > 0) {
+      studentRepository.syncRepository?.triggerMutation();
+    }
     await loadAllAdminData();
     if (Get.isRegistered<AttendanceController>()) {
       await Get.find<AttendanceController>().refreshSchoolWideKpis();

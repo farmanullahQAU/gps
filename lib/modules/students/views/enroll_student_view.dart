@@ -8,6 +8,7 @@ import '../../../core/widgets/class_picker_sheet.dart';
 import '../../../core/widgets/student_avatar.dart';
 import '../students_controller.dart';
 import '../../attendance/attendance_controller.dart';
+import '../../auth/auth_controller.dart';
 import 'student_id_card_view.dart';
 
 /// Highly Professional, Unified Student Enrollment & Edit Profile Screen
@@ -39,6 +40,7 @@ class _EnrollStudentViewState extends State<EnrollStudentView> {
   late TextEditingController _firstDoseCtrl;
   late TextEditingController _secondDoseCtrl;
   late TextEditingController _slcCtrl;
+  final TextEditingController _struckOffReasonCtrl = TextEditingController();
 
   String _gender = 'male';
   String _status = 'active'; // 'active', 'transferred', 'graduated', 'inactive'
@@ -47,6 +49,13 @@ class _EnrollStudentViewState extends State<EnrollStudentView> {
   String? _photoPath;
 
   bool get isEditing => widget.studentToEdit != null;
+
+  bool get _canEditIdentity {
+    if (!isEditing) return true;
+    if (!Get.isRegistered<AuthController>()) return true;
+    final role = Get.find<AuthController>().currentUser.value?.role.toLowerCase() ?? '';
+    return role != 'teacher' && role != 'staff';
+  }
 
   @override
   void initState() {
@@ -118,6 +127,7 @@ class _EnrollStudentViewState extends State<EnrollStudentView> {
     _firstDoseCtrl.dispose();
     _secondDoseCtrl.dispose();
     _slcCtrl.dispose();
+    _struckOffReasonCtrl.dispose();
     super.dispose();
   }
 
@@ -625,12 +635,21 @@ class _EnrollStudentViewState extends State<EnrollStudentView> {
                           spacing: 8,
                           runSpacing: 8,
                           children: [
-                            _statusPill('active', 'Active Enrolled', const Color(0xFF16A34A)),
+                            if (widget.studentToEdit?.status != 'inactive' || _canEditIdentity)
+                              _statusPill('active', 'Active Enrolled', const Color(0xFF16A34A)),
                             _statusPill('transferred', 'Transferred (SLC)', const Color(0xFFD97706)),
                             _statusPill('graduated', 'Graduated (Class 5)', const Color(0xFF2563EB)),
                             _statusPill('inactive', 'Struck Off', const Color(0xFFDC2626)),
                           ],
                         ),
+                        if (widget.studentToEdit?.status == 'inactive' && !_canEditIdentity)
+                          const Padding(
+                            padding: EdgeInsets.only(top: 6),
+                            child: Text(
+                              'Only Head Teacher can re-enroll a Struck Off student.',
+                              style: TextStyle(fontSize: 11, fontWeight: FontWeight.w600, color: Color(0xFFDC2626)),
+                            ),
+                          ),
                         if (_status == 'transferred') ...[
                           const SizedBox(height: 10),
                           _fieldWrapper(
@@ -639,6 +658,17 @@ class _EnrollStudentViewState extends State<EnrollStudentView> {
                               controller: _slcCtrl,
                               style: const TextStyle(fontSize: 13, fontWeight: FontWeight.w600),
                               decoration: _fieldDeco(hint: 'e.g. SLC-KPK-8842'),
+                            ),
+                          ),
+                        ],
+                        if (_status == 'inactive') ...[
+                          const SizedBox(height: 10),
+                          _fieldWrapper(
+                            label: 'Struck Off Reason / Remark',
+                            child: TextFormField(
+                              controller: _struckOffReasonCtrl,
+                              style: const TextStyle(fontSize: 13, fontWeight: FontWeight.w600),
+                              decoration: _fieldDeco(hint: 'e.g. Continuous absence / Left school'),
                             ),
                           ),
                         ],
@@ -667,11 +697,17 @@ class _EnrollStudentViewState extends State<EnrollStudentView> {
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
                   _fieldWrapper(
-                    label: 'Full Name *',
+                    label: _canEditIdentity ? 'Full Name *' : 'Full Name (Locked for Staff/Teacher)',
                     child: TextFormField(
                       controller: _nameCtrl,
+                      enabled: _canEditIdentity,
+                      readOnly: !_canEditIdentity,
                       textCapitalization: TextCapitalization.words,
-                      style: const TextStyle(fontSize: 13, fontWeight: FontWeight.w700),
+                      style: TextStyle(
+                        fontSize: 13,
+                        fontWeight: FontWeight.w700,
+                        color: _canEditIdentity ? AppColors.textPrimary : AppColors.textSecondary,
+                      ),
                       decoration: _fieldDeco(hint: 'e.g. Ahmad Khan'),
                       onChanged: (_) => setState(() {}),
                       validator: (v) => (v == null || v.trim().isEmpty) ? 'Please enter student name' : null,
@@ -679,11 +715,17 @@ class _EnrollStudentViewState extends State<EnrollStudentView> {
                   ),
                   const SizedBox(height: 12),
                   _fieldWrapper(
-                    label: 'Father / Guardian Name *',
+                    label: _canEditIdentity ? 'Father / Guardian Name *' : 'Father / Guardian Name (Locked for Staff/Teacher)',
                     child: TextFormField(
                       controller: _fatherCtrl,
+                      enabled: _canEditIdentity,
+                      readOnly: !_canEditIdentity,
                       textCapitalization: TextCapitalization.words,
-                      style: const TextStyle(fontSize: 13, fontWeight: FontWeight.w700),
+                      style: TextStyle(
+                        fontSize: 13,
+                        fontWeight: FontWeight.w700,
+                        color: _canEditIdentity ? AppColors.textPrimary : AppColors.textSecondary,
+                      ),
                       decoration: _fieldDeco(hint: 'e.g. Muhammad Tariq'),
                       validator: (v) => (v == null || v.trim().isEmpty) ? 'Please enter father name' : null,
                     ),

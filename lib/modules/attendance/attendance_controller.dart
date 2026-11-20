@@ -318,6 +318,12 @@ class AttendanceController extends GetxController {
 
     isLoading.value = true;
     try {
+      await studentRepository.rearrangeSectionRollNumbers(
+        schoolId: schoolId,
+        classId: selectedClass.value!.id,
+        sectionId: selectedSection.value!.id,
+        forMonth: selectedDate.value,
+      );
       final students = await studentRepository.getStudentsForSection(
         classId: selectedClass.value!.id,
         sectionId: selectedSection.value!.id,
