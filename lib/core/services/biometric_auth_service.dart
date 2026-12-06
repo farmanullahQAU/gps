@@ -57,7 +57,18 @@ class BiometricAuthService {
       if (email != null) await prefs.setString(_prefBiometricUserEmailKey, email);
       if (role != null) await prefs.setString(_prefBiometricUserRoleKey, role);
       if (schoolId != null) await prefs.setString(_prefBiometricSchoolIdKey, schoolId);
+    } else {
+      await prefs.remove(_prefBiometricUserKey);
+      await prefs.remove(_prefBiometricUserNameKey);
+      await prefs.remove(_prefBiometricUserEmailKey);
+      await prefs.remove(_prefBiometricUserRoleKey);
+      await prefs.remove(_prefBiometricSchoolIdKey);
     }
+  }
+
+  /// Completely clears biometric lock state and paired user metadata (e.g., on account switch).
+  static Future<void> clearBiometricBinding() async {
+    await setBiometricEnabled(false);
   }
 
   /// Retrieve last paired biometric user info

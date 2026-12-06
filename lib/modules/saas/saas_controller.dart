@@ -1,5 +1,6 @@
 // lib/modules/saas/saas_controller.dart
 import 'package:get/get.dart';
+import '../../core/services/subscription_service.dart';
 import '../../data/models/saas_subscription_model.dart';
 import '../../data/repositories/auth_repository.dart';
 import '../../data/repositories/saas_repository.dart';
@@ -38,6 +39,11 @@ class SaasController extends GetxController {
       final res = await saasRepository.getSubscription();
       tenantSubscription.value = res.tenant;
       availablePlans.assignAll(res.plans);
+      if (res.tenant.subscriptionStatus.toLowerCase() == 'active' &&
+          SubscriptionService.instance.daysRemaining < 30) {
+        final nextExpiry = DateTime.now().add(const Duration(days: 180)).millisecondsSinceEpoch;
+        await SubscriptionService.instance.updateFromServer(nextExpiry);
+      }
     } finally {
       isLoading.value = false;
     }

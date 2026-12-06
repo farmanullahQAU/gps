@@ -1,5 +1,6 @@
 import 'dart:convert';
 import 'package:crypto/crypto.dart';
+import 'package:flutter/foundation.dart';
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 
 enum SubscriptionStatus { active, expiringSoon, gracePeriod, expired }
@@ -24,38 +25,69 @@ class SubscriptionService {
   static const int _kGracePeriodDays = 7;
 
   int _expiresAtMs = 0;
-  int _effectiveNowMs = DateTime.now().millisecondsSinceEpoch;
+  int _maxClockMs = 0;
+
+  /// Authoritative monotonic timestamp: never moves backward even if the user
+  /// rewinds their phone clock offline.
+  int get effectiveNowMs {
+    final now = DateTime.now().millisecondsSinceEpoch;
+    if (now > _maxClockMs) {
+      _maxClockMs = now;
+      _storage.write(key: _kMaxClockKey, value: _maxClockMs.toString());
+    }
+    return _maxClockMs;
+  }
+
+  DateTime get effectiveNow => DateTime.fromMillisecondsSinceEpoch(effectiveNowMs);
+
+  /// True if the device's clock has been rewound more than 15 minutes behind
+  /// the highest verified real timestamp stored in secure storage.
+  bool get isClockTampered {
+    if (_maxClockMs <= 0) return false;
+    final deviceNow = DateTime.now().millisecondsSinceEpoch;
+    const toleranceMs = 15 * 60 * 1000; // 15 minutes
+    return deviceNow < (_maxClockMs - toleranceMs);
+  }
 
   Future<void> init() async {
     final now = DateTime.now().millisecondsSinceEpoch;
     final storedMaxClock = int.tryParse(await _storage.read(key: _kMaxClockKey) ?? '') ?? 0;
-    _effectiveNowMs = now > storedMaxClock ? now : storedMaxClock;
-    await _storage.write(key: _kMaxClockKey, value: _effectiveNowMs.toString());
+    _maxClockMs = now > storedMaxClock ? now : storedMaxClock;
+    await _storage.write(key: _kMaxClockKey, value: _maxClockMs.toString());
 
     final storedExpires = int.tryParse(await _storage.read(key: _kExpiresAtKey) ?? '');
     if (storedExpires != null && storedExpires > 0) {
       _expiresAtMs = storedExpires;
     } else {
       // Initialize default 6-month term on first run
-      _expiresAtMs = _effectiveNowMs + const Duration(days: _kSixMonthsDays).inMilliseconds;
+      _expiresAtMs = _maxClockMs + const Duration(days: _kSixMonthsDays).inMilliseconds;
       await _storage.write(key: _kExpiresAtKey, value: _expiresAtMs.toString());
     }
   }
 
+  /// Anchors the device watermark to authoritative Cloudflare server UTC time.
+  Future<void> syncServerTime(int serverTimeMs) async {
+    if (serverTimeMs <= 0) return;
+    _maxClockMs = serverTimeMs;
+    await _storage.write(key: _kMaxClockKey, value: _maxClockMs.toString());
+  }
+
   /// Call this whenever login or cloud sync returns the authoritative
   /// `subscription_expires_at` timestamp from the server.
-  Future<void> updateFromServer(int expiresAtMs) async {
-    final now = DateTime.now().millisecondsSinceEpoch;
+  Future<void> updateFromServer(int expiresAtMs, {int? serverTimeMs}) async {
+    final now = serverTimeMs ?? DateTime.now().millisecondsSinceEpoch;
     _expiresAtMs = expiresAtMs;
-    _effectiveNowMs = now > _effectiveNowMs ? now : _effectiveNowMs;
+    if (now > _maxClockMs || serverTimeMs != null) {
+      _maxClockMs = now;
+    }
     await _storage.write(key: _kExpiresAtKey, value: _expiresAtMs.toString());
-    await _storage.write(key: _kLastVerifiedKey, value: _effectiveNowMs.toString());
-    await _storage.write(key: _kMaxClockKey, value: _effectiveNowMs.toString());
+    await _storage.write(key: _kLastVerifiedKey, value: _maxClockMs.toString());
+    await _storage.write(key: _kMaxClockKey, value: _maxClockMs.toString());
   }
 
   int get daysRemaining {
     if (_expiresAtMs <= 0) return _kSixMonthsDays;
-    final diffMs = _expiresAtMs - _effectiveNowMs;
+    final diffMs = _expiresAtMs - effectiveNowMs;
     return (diffMs / Duration.millisecondsPerDay).ceil();
   }
 
@@ -69,8 +101,12 @@ class SubscriptionService {
 
   DateTime get expiresAtDate => DateTime.fromMillisecondsSinceEpoch(_expiresAtMs);
 
-  // Replace with your production secret key (kept identical to your code-generator script).
-  static const String _kOfflineSecret = 'GPS_KPK_SUB_SECRET_2026';
+  // Production secret key injected at build time via:
+  // flutter build apk --release --dart-define=SUB_OFFLINE_SECRET=YOUR_SECRET
+  static const String _kOfflineSecret = String.fromEnvironment(
+    'SUB_OFFLINE_SECRET',
+    defaultValue: 'GPS_KPK_SUB_SECRET_2026',
+  );
 
   /// Verifies an offline activation code formatted as `YYYYMMDD-XXXXXXXX`
   /// where `XXXXXXXX` is the first 8 uppercase hex chars of HMAC-SHA256(secret, "$emisCode:$YYYYMMDD").
@@ -98,5 +134,52 @@ class SubscriptionService {
     final expiryDt = DateTime(year, month, day, 23, 59, 59);
     await updateFromServer(expiryDt.millisecondsSinceEpoch);
     return true;
+  }
+
+  /// True when subscription is fully expired (past grace period) — app should allow
+  /// viewing historical records & PDFs, while blocking new writes until renewed.
+  bool get isReadOnly => status == SubscriptionStatus.expired;
+  bool get canWriteData => !isReadOnly;
+
+  /// Debug-only helper to simulate any subscription lifecycle state for testing UI & banners.
+  /// No-op in release builds.
+  Future<void> debugSimulateState(SubscriptionStatus target) async {
+    if (!kDebugMode) return;
+    final now = DateTime.now().millisecondsSinceEpoch;
+    final int offsetDays;
+    switch (target) {
+      case SubscriptionStatus.active:
+        offsetDays = _kSixMonthsDays;
+        break;
+      case SubscriptionStatus.expiringSoon:
+        offsetDays = 5;
+        break;
+      case SubscriptionStatus.gracePeriod:
+        offsetDays = -3;
+        break;
+      case SubscriptionStatus.expired:
+        offsetDays = -10;
+        break;
+    }
+    _maxClockMs = now;
+    _expiresAtMs = now + Duration(days: offsetDays).inMilliseconds;
+    await _storage.write(key: _kMaxClockKey, value: _maxClockMs.toString());
+    await _storage.write(key: _kExpiresAtKey, value: _expiresAtMs.toString());
+  }
+
+  /// Debug-only helper to generate a valid offline HMAC activation code (`YYYYMMDD-XXXXXXXX`)
+  /// for testing the manual renewal flow without Play Store billing.
+  String debugGenerateOfflineCode({
+    required String emisCode,
+    int extendDays = _kSixMonthsDays,
+  }) {
+    if (!kDebugMode) return '';
+    final target = DateTime.now().add(Duration(days: extendDays));
+    final datePart =
+        '${target.year.toString().padLeft(4, '0')}${target.month.toString().padLeft(2, '0')}${target.day.toString().padLeft(2, '0')}';
+    final hmac = Hmac(sha256, utf8.encode(_kOfflineSecret));
+    final digest = hmac.convert(utf8.encode('${emisCode.trim().toUpperCase()}:$datePart'));
+    final sigPart = digest.toString().substring(0, 8).toUpperCase();
+    return '$datePart-$sigPart';
   }
 }

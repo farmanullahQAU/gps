@@ -4,11 +4,15 @@ import 'package:flutter/material.dart';
 import 'package:get/get.dart';
 import '../../../core/database/app_database.dart';
 import '../../../core/theme/app_theme.dart';
+import '../../../core/utils/responsive_layout.dart';
 import '../../../core/widgets/class_picker_sheet.dart';
+import '../../../core/widgets/empty_state_widget.dart';
 import '../../../core/widgets/student_avatar.dart';
 import '../students_controller.dart';
 import '../../attendance/attendance_controller.dart';
+import '../../auth/auth_controller.dart';
 import 'student_id_card_view.dart';
+import 'student_status_governance_view.dart';
 import 'enroll_student_view.dart';
 import 'whatsapp_parent_alert_view.dart';
 
@@ -21,30 +25,54 @@ class StudentsListView extends StatelessWidget {
     final controller = Get.find<StudentsController>();
     final attendanceCtrl = Get.find<AttendanceController>();
 
+    final canvas = AppTheme.canvas(context);
+    final surface = AppTheme.surface(context);
+    final border = AppTheme.bentoBorder(context);
+    final headline = AppTheme.headline(context);
+    final muted = AppTheme.muted(context);
+
     return Scaffold(
-      backgroundColor: AppColors.bgLight,
+      backgroundColor: canvas,
       appBar: showAppBar
           ? AppBar(
-              title: const Text(
+              title: Text(
                 'Students & QR ID Cards',
-                style: TextStyle(fontSize: 16.5, fontWeight: FontWeight.w800),
+                style: TextStyle(fontSize: 16.5, fontWeight: FontWeight.w800, color: headline),
               ),
-              backgroundColor: AppColors.primaryDark,
-              foregroundColor: Colors.white,
+              backgroundColor: surface,
+              foregroundColor: headline,
               elevation: 0,
+              actions: [
+                Obx(() {
+                  if (!controller.isCurrentUserAdmin) {
+                    return const SizedBox.shrink();
+                  }
+                  final selecting = controller.isSelectionMode.value;
+                  return IconButton(
+                    tooltip: selecting ? 'Cancel Selection' : 'Select Students to Delete',
+                    icon: Icon(
+                      selecting ? Icons.close_rounded : Icons.delete_sweep_outlined,
+                      size: 22,
+                    ),
+                    onPressed: () => controller.toggleSelectionMode(),
+                  );
+                }),
+              ],
             )
           : null,
-      body: Column(
-        children: [
+      body: AdaptiveContentContainer(
+        maxWidth: 960,
+        child: Column(
+          children: [
           // 1. Class Switcher Header, Search & Status Filter Bar
           Container(
-            color: Colors.white,
+            color: surface,
             padding: const EdgeInsets.fromLTRB(16, 12, 16, 10),
             child: Column(
               children: [
                 Row(
                   children: [
-                    // Precise, professional Class Selection Dropdown (No heavy background, just class name & chevron)
+                    // Precise, professional Class Selection Dropdown
                     Obx(() {
                       final cls = attendanceCtrl.selectedClass.value?.name ?? 'Class';
                       final sec = attendanceCtrl.selectedSection.value?.name;
@@ -60,21 +88,21 @@ class StudentsListView extends StatelessWidget {
                           padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
                           decoration: BoxDecoration(
                             borderRadius: BorderRadius.circular(10),
-                            border: Border.all(color: AppColors.border, width: 1.2),
+                            border: Border.all(color: border, width: 1.2),
                           ),
                           child: Row(
                             mainAxisSize: MainAxisSize.min,
                             children: [
                               Text(
                                 label,
-                                style: const TextStyle(
+                                style: TextStyle(
                                   fontSize: 13,
                                   fontWeight: FontWeight.w800,
-                                  color: AppColors.textPrimary,
+                                  color: headline,
                                 ),
                               ),
                               const SizedBox(width: 4),
-                              const Icon(Icons.arrow_drop_down_rounded, size: 20, color: AppColors.textSecondary),
+                              Icon(Icons.arrow_drop_down_rounded, size: 20, color: muted),
                             ],
                           ),
                         ),
@@ -89,21 +117,21 @@ class StudentsListView extends StatelessWidget {
                             controller.searchQuery.value = val;
                             controller.loadStudents();
                           },
-                          style: const TextStyle(fontSize: 13),
+                          style: TextStyle(fontSize: 13, color: headline),
                           decoration: InputDecoration(
                             hintText: 'Search roll, name, admission...',
-                            hintStyle: const TextStyle(fontSize: 12, color: AppColors.textMuted),
-                            prefixIcon: const Icon(Icons.search_rounded, size: 18),
+                            hintStyle: TextStyle(fontSize: 12, color: muted),
+                            prefixIcon: Icon(Icons.search_rounded, size: 18, color: muted),
                             contentPadding: const EdgeInsets.symmetric(vertical: 0, horizontal: 10),
                             filled: true,
-                            fillColor: AppColors.bgLight,
+                            fillColor: canvas,
                             border: OutlineInputBorder(
                               borderRadius: BorderRadius.circular(10),
-                              borderSide: const BorderSide(color: AppColors.border),
+                              borderSide: BorderSide(color: border),
                             ),
                             enabledBorder: OutlineInputBorder(
                               borderRadius: BorderRadius.circular(10),
-                              borderSide: const BorderSide(color: AppColors.border),
+                              borderSide: BorderSide(color: border),
                             ),
                           ),
                         ),
@@ -119,14 +147,15 @@ class StudentsListView extends StatelessWidget {
                           Container(
                             padding: const EdgeInsets.all(3),
                             decoration: BoxDecoration(
-                              color: AppColors.bgLight,
+                              color: canvas,
                               borderRadius: BorderRadius.circular(10),
-                              border: Border.all(color: AppColors.border),
+                              border: Border.all(color: border),
                             ),
                             child: Row(
                               mainAxisSize: MainAxisSize.min,
                               children: [
                                 _statusChip(controller, 'active', 'Active'),
+                                _statusChip(controller, 'slc_issued', 'SLC Issued'),
                                 _statusChip(controller, 'inactive', 'Struck Off'),
                                 _statusChip(controller, 'all', 'All'),
                               ],
@@ -136,9 +165,9 @@ class StudentsListView extends StatelessWidget {
                           Container(
                             padding: const EdgeInsets.all(3),
                             decoration: BoxDecoration(
-                              color: AppColors.bgLight,
+                              color: canvas,
                               borderRadius: BorderRadius.circular(10),
-                              border: Border.all(color: AppColors.border),
+                              border: Border.all(color: border),
                             ),
                             child: Row(
                               mainAxisSize: MainAxisSize.min,
@@ -155,7 +184,66 @@ class StudentsListView extends StatelessWidget {
               ],
             ),
           ),
-          const Divider(height: 1, color: AppColors.border),
+          Divider(height: 1, color: border),
+
+          // Admin-only Multi-Select Delete Action Bar
+          Obx(() {
+            if (!controller.isCurrentUserAdmin || !controller.isSelectionMode.value) {
+              return const SizedBox.shrink();
+            }
+            final count = controller.selectedStudentIds.length;
+            final allSelected = controller.students.isNotEmpty && count == controller.students.length;
+            return Container(
+              color: const Color(0xFFFEF2F2),
+              padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 8),
+              child: Row(
+                children: [
+                  const Icon(Icons.checklist_rounded, size: 18, color: Color(0xFFDC2626)),
+                  const SizedBox(width: 8),
+                  Expanded(
+                    child: Text(
+                      '$count selected',
+                      style: const TextStyle(
+                        fontSize: 13,
+                        fontWeight: FontWeight.w800,
+                        color: Color(0xFF991B1B),
+                      ),
+                    ),
+                  ),
+                  TextButton(
+                    style: TextButton.styleFrom(
+                      visualDensity: VisualDensity.compact,
+                      foregroundColor: const Color(0xFF991B1B),
+                    ),
+                    onPressed: () => allSelected
+                        ? controller.clearSelection()
+                        : controller.selectAllVisible(),
+                    child: Text(
+                      allSelected ? 'Clear' : 'Select All',
+                      style: const TextStyle(fontSize: 12, fontWeight: FontWeight.w700),
+                    ),
+                  ),
+                  const SizedBox(width: 4),
+                  FilledButton.icon(
+                    style: FilledButton.styleFrom(
+                      backgroundColor: const Color(0xFFDC2626),
+                      foregroundColor: Colors.white,
+                      visualDensity: VisualDensity.compact,
+                      padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
+                    ),
+                    onPressed: count == 0
+                        ? null
+                        : () => _showDeleteConfirmationDialog(context, controller),
+                    icon: const Icon(Icons.delete_forever_rounded, size: 16),
+                    label: Text(
+                      'Delete ($count)',
+                      style: const TextStyle(fontSize: 12, fontWeight: FontWeight.w800),
+                    ),
+                  ),
+                ],
+              ),
+            );
+          }),
 
           // 2. Student List
           Expanded(
@@ -165,24 +253,46 @@ class StudentsListView extends StatelessWidget {
               }
 
               if (controller.students.isEmpty) {
-                return Center(
-                  child: Padding(
-                    padding: const EdgeInsets.all(24),
-                    child: Column(
-                      mainAxisAlignment: MainAxisAlignment.center,
-                      children: [
-                        Icon(Icons.people_outline_rounded, size: 52, color: Colors.grey.shade400),
-                        const SizedBox(height: 10),
-                        const Text(
-                          'No students found in this filter.\nUse the bottom bar to enroll or import students.',
-                          textAlign: TextAlign.center,
-                          style: TextStyle(color: AppColors.textSecondary, fontSize: 13),
-                        ),
-                      ],
-                    ),
-                  ),
+                final hasFilter = controller.searchQuery.value.trim().isNotEmpty ||
+                    controller.statusFilter.value != 'active' ||
+                    controller.genderFilter.value != 'all';
+                final clsLabel = attendanceCtrl.selectedClass.value?.name ?? 'Current Class';
+                final statusLabel = switch (controller.statusFilter.value) {
+                  'slc_issued' => 'SLC Issued',
+                  'inactive' => 'Struck Off',
+                  'all' => 'All Records',
+                  _ => clsLabel,
+                };
+                return AppEmptyState(
+                  icon: hasFilter ? Icons.filter_alt_off_outlined : Icons.people_outline_rounded,
+                  badgeText: statusLabel,
+                  title: hasFilter ? 'No Matching Students' : 'No Students in $clsLabel',
+                  message: hasFilter
+                      ? 'No students match your current search or status filter in $clsLabel.'
+                      : 'Enroll your first student or import a class roster to start managing attendance and ID cards.',
+                  primaryActionLabel: hasFilter ? 'Reset Filters' : 'Enroll Student',
+                  primaryActionIcon: hasFilter ? Icons.restart_alt_rounded : Icons.person_add_alt_1_rounded,
+                  onPrimaryAction: hasFilter
+                      ? () {
+                          controller.searchQuery.value = '';
+                          controller.statusFilter.value = 'active';
+                          controller.genderFilter.value = 'all';
+                          controller.loadStudents();
+                        }
+                      : () => Get.to(() => const EnrollStudentView()),
+                  secondaryActionLabel: 'Switch Class',
+                  secondaryActionIcon: Icons.swap_horiz_rounded,
+                  onSecondaryAction: () async {
+                    await showClassPickerSheet(context, attendanceCtrl);
+                    await controller.loadStudents();
+                  },
                 );
               }
+
+              final isSelecting = controller.isSelectionMode.value;
+              final isAdmin = controller.isCurrentUserAdmin;
+              // Subscribe outer Obx to selectedStudentIds mutations (Select All / Clear / Toggle)
+              final _ = controller.selectedStudentIds.length;
 
               return ListView.separated(
                 padding: const EdgeInsets.fromLTRB(14, 14, 14, 24),
@@ -191,21 +301,43 @@ class StudentsListView extends StatelessWidget {
                 itemBuilder: (ctx, index) {
                   final s = controller.students[index];
                   final isActive = s.status == 'active';
+                  final isSelected = controller.selectedStudentIds.contains(s.id);
 
                   return Material(
-                    color: Colors.white,
+                    color: isSelected ? context.colorScheme.errorContainer : surface,
                     borderRadius: BorderRadius.circular(16),
                     child: InkWell(
                       borderRadius: BorderRadius.circular(16),
-                      onTap: () => _showStudentQuickViewSheet(context, controller, attendanceCtrl, s),
+                      onTap: () {
+                        if (isSelecting) {
+                          controller.toggleStudentSelection(s.id);
+                        } else {
+                          _showStudentQuickViewSheet(context, controller, attendanceCtrl, s);
+                        }
+                      },
+                      onLongPress: isAdmin
+                          ? () => controller.toggleSelectionMode(initialStudentId: s.id)
+                          : null,
                       child: Container(
-                        padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
+                        padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 11),
                         decoration: BoxDecoration(
-                          borderRadius: BorderRadius.circular(16),
-                          border: Border.all(color: AppColors.border),
+                          color: AppTheme.surface(context),
+                          borderRadius: BorderRadius.circular(18),
+                          border: isSelected
+                              ? Border.all(color: context.colorScheme.error, width: 1.5)
+                              : null,
                         ),
                         child: Row(
                           children: [
+                            if (isSelecting) ...[
+                              Checkbox(
+                                value: isSelected,
+                                activeColor: context.colorScheme.error,
+                                visualDensity: VisualDensity.compact,
+                                onChanged: (_) => controller.toggleStudentSelection(s.id),
+                              ),
+                              const SizedBox(width: 4),
+                            ],
                             // Avatar
                             StudentAvatar(
                               name: s.fullName,
@@ -213,7 +345,7 @@ class StudentsListView extends StatelessWidget {
                               gender: s.gender,
                               radius: 22,
                               badgeText: s.rollNumber ?? '${index + 1}',
-                              badgeColor: isActive ? AppColors.primaryDark : Colors.grey.shade600,
+                              badgeColor: isActive ? context.colorScheme.primary : Colors.grey.shade600,
                             ),
                             const SizedBox(width: 12),
 
@@ -229,7 +361,7 @@ class StudentsListView extends StatelessWidget {
                                           s.fullName,
                                           maxLines: 1,
                                           overflow: TextOverflow.ellipsis,
-                                          style: const TextStyle(fontWeight: FontWeight.w800, fontSize: 14),
+                                          style: TextStyle(fontWeight: FontWeight.w800, fontSize: 14, color: headline),
                                         ),
                                       ),
                                       if (!isActive)
@@ -237,15 +369,29 @@ class StudentsListView extends StatelessWidget {
                                           margin: const EdgeInsets.only(left: 6),
                                           padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
                                           decoration: BoxDecoration(
-                                            color: const Color(0xFFFEF3C7),
+                                            color: s.status == 'inactive'
+                                                ? const Color(0xFFFEE2E2)
+                                                : (s.status == 'graduated'
+                                                    ? const Color(0xFFE0E7FF)
+                                                    : context.semanticColors.warningContainer),
                                             borderRadius: BorderRadius.circular(5),
                                           ),
                                           child: Text(
-                                            s.status.toUpperCase(),
-                                            style: const TextStyle(
+                                            s.status == 'inactive'
+                                                ? 'STRUCK OFF'
+                                                : (s.status == 'transferred'
+                                                    ? 'SLC ISSUED'
+                                                    : (s.status == 'graduated'
+                                                        ? 'SLC • GRADUATED'
+                                                        : s.status.toUpperCase())),
+                                            style: TextStyle(
                                               fontSize: 9,
                                               fontWeight: FontWeight.w800,
-                                              color: Color(0xFF92400E),
+                                              color: s.status == 'inactive'
+                                                  ? const Color(0xFF991B1B)
+                                                  : (s.status == 'graduated'
+                                                      ? const Color(0xFF3730A3)
+                                                      : const Color(0xFF92400E)),
                                             ),
                                           ),
                                         ),
@@ -256,7 +402,7 @@ class StudentsListView extends StatelessWidget {
                                     'S/O: ${s.fatherOrGuardianName}',
                                     maxLines: 1,
                                     overflow: TextOverflow.ellipsis,
-                                    style: const TextStyle(fontSize: 11.5, color: AppColors.textSecondary),
+                                    style: TextStyle(fontSize: 11.5, color: muted),
                                   ),
                                 ],
                               ),
@@ -267,14 +413,16 @@ class StudentsListView extends StatelessWidget {
                             Row(
                               mainAxisSize: MainAxisSize.min,
                               children: [
-                                IconButton(
-                                  icon: const Icon(Icons.edit_outlined, size: 19, color: AppColors.textSecondary),
-                                  tooltip: 'Edit Student Profile',
-                                  padding: const EdgeInsets.all(6),
-                                  constraints: const BoxConstraints(),
-                                  onPressed: () => Get.to(() => EnrollStudentView(studentToEdit: s)),
-                                ),
-                                const SizedBox(width: 6),
+                                if (isAdmin) ...[
+                                  IconButton(
+                                    icon: Icon(Icons.edit_outlined, size: 19, color: muted),
+                                    tooltip: 'Edit Student Profile',
+                                    padding: const EdgeInsets.all(6),
+                                    constraints: const BoxConstraints(),
+                                    onPressed: () => Get.to(() => EnrollStudentView(studentToEdit: s)),
+                                  ),
+                                  const SizedBox(width: 6),
+                                ],
                                 InkWell(
                                   onTap: () {
                                     final className = attendanceCtrl.selectedClass.value?.name ?? 'Class 1';
@@ -291,20 +439,20 @@ class StudentsListView extends StatelessWidget {
                                   child: Container(
                                     padding: const EdgeInsets.symmetric(horizontal: 9, vertical: 6),
                                     decoration: BoxDecoration(
-                                      color: AppColors.primaryLight,
+                                      color: AppTheme.brandSoftBg(context),
                                       borderRadius: BorderRadius.circular(10),
                                     ),
-                                    child: const Row(
+                                    child: Row(
                                       mainAxisSize: MainAxisSize.min,
                                       children: [
-                                        Icon(Icons.qr_code_2_rounded, size: 15, color: AppColors.primaryDark),
-                                        SizedBox(width: 4),
+                                        Icon(Icons.qr_code_2_rounded, size: 15, color: AppTheme.onBrandSoftBg(context)),
+                                        const SizedBox(width: 4),
                                         Text(
                                           'ID',
                                           style: TextStyle(
                                             fontSize: 11.5,
                                             fontWeight: FontWeight.w800,
-                                            color: AppColors.primaryDark,
+                                            color: AppTheme.onBrandSoftBg(context),
                                           ),
                                         ),
                                       ],
@@ -323,7 +471,7 @@ class StudentsListView extends StatelessWidget {
             }),
           ),
 
-          // 3. Sticky Bottom Action Bar (CSV Import + Enroll Student)
+          // 3. One UI Bottom Action Bar (CSV Import + Enroll Student)
           Container(
             padding: EdgeInsets.fromLTRB(
               16,
@@ -331,26 +479,23 @@ class StudentsListView extends StatelessWidget {
               16,
               MediaQuery.of(context).padding.bottom + 12,
             ),
-            decoration: const BoxDecoration(
-              color: Colors.white,
-              border: Border(top: BorderSide(color: AppColors.border)),
-            ),
+            color: canvas,
             child: Row(
               children: [
                 Expanded(
                   flex: 3,
                   child: SizedBox(
-                    height: 46,
-                    child: OutlinedButton.icon(
-                      style: OutlinedButton.styleFrom(
-                        foregroundColor: AppColors.primaryDark,
-                        side: const BorderSide(color: AppColors.border, width: 1.4),
-                        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
+                    height: 48,
+                    child: FilledButton.tonalIcon(
+                      style: FilledButton.styleFrom(
+                        backgroundColor: surface,
+                        foregroundColor: headline,
+                        shape: const StadiumBorder(),
                       ),
                       icon: const Icon(Icons.upload_file_rounded, size: 18),
                       label: const Text(
                         'CSV Import',
-                        style: TextStyle(fontWeight: FontWeight.w800, fontSize: 12.5),
+                        style: TextStyle(fontWeight: FontWeight.w700, fontSize: 12.5),
                       ),
                       onPressed: () => _showBulkCsvImportSheet(context, controller),
                     ),
@@ -360,18 +505,18 @@ class StudentsListView extends StatelessWidget {
                 Expanded(
                   flex: 5,
                   child: SizedBox(
-                    height: 46,
+                    height: 48,
                     child: ElevatedButton.icon(
                       style: ElevatedButton.styleFrom(
-                        backgroundColor: AppColors.primaryDark,
-                        foregroundColor: Colors.white,
+                        backgroundColor: AppTheme.primaryCtaBg(context),
+                        foregroundColor: AppTheme.primaryCtaFg(context),
                         elevation: 0,
-                        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
+                        shape: const StadiumBorder(),
                       ),
                       icon: const Icon(Icons.person_add_alt_1_rounded, size: 19),
                       label: const Text(
                         'Enroll New Student',
-                        style: TextStyle(fontWeight: FontWeight.w800, fontSize: 13.5),
+                        style: TextStyle(fontWeight: FontWeight.w700, fontSize: 13.5),
                       ),
                       onPressed: () => Get.to(() => const EnrollStudentView()),
                     ),
@@ -382,6 +527,7 @@ class StudentsListView extends StatelessWidget {
           ),
         ],
       ),
+    ),
     );
   }
 
@@ -592,26 +738,29 @@ class StudentsListView extends StatelessWidget {
                   // Action Row: Quick Navigation (Edit Profile & QR ID Card)
                   Row(
                     children: [
-                      Expanded(
-                        child: OutlinedButton.icon(
-                          style: OutlinedButton.styleFrom(
-                            foregroundColor: AppColors.primaryDark,
-                            side: const BorderSide(color: AppColors.primaryDark),
-                            padding: const EdgeInsets.symmetric(vertical: 11),
-                            shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
+                      if (Get.isRegistered<AuthController>() &&
+                          (Get.find<AuthController>().currentUser.value?.isAdmin ?? false)) ...[
+                        Expanded(
+                          child: OutlinedButton.icon(
+                            style: OutlinedButton.styleFrom(
+                              foregroundColor: AppColors.primaryDark,
+                              side: const BorderSide(color: AppColors.primaryDark),
+                              padding: const EdgeInsets.symmetric(vertical: 11),
+                              shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
+                            ),
+                            icon: const Icon(Icons.edit_outlined, size: 17),
+                            label: const Text(
+                              'Edit Profile',
+                              style: TextStyle(fontWeight: FontWeight.w700, fontSize: 12.5),
+                            ),
+                            onPressed: () {
+                              Navigator.pop(ctx);
+                              Get.to(() => EnrollStudentView(studentToEdit: student));
+                            },
                           ),
-                          icon: const Icon(Icons.edit_outlined, size: 17),
-                          label: const Text(
-                            'Edit Profile',
-                            style: TextStyle(fontWeight: FontWeight.w700, fontSize: 12.5),
-                          ),
-                          onPressed: () {
-                            Navigator.pop(ctx);
-                            Get.to(() => EnrollStudentView(studentToEdit: student));
-                          },
                         ),
-                      ),
-                      const SizedBox(width: 10),
+                        const SizedBox(width: 10),
+                      ],
                       Expanded(
                         child: OutlinedButton.icon(
                           style: OutlinedButton.styleFrom(
@@ -639,6 +788,40 @@ class StudentsListView extends StatelessWidget {
                     ],
                   ),
                   const SizedBox(height: 10),
+
+                  // Action: Dedicated Student Status, Strike-Off & Re-Admission Governance (Admin / Head Teacher Only)
+                  if (Get.isRegistered<AuthController>() &&
+                      (Get.find<AuthController>().currentUser.value?.isAdmin ?? false)) ...[
+                    SizedBox(
+                      width: double.infinity,
+                      height: 44,
+                      child: OutlinedButton.icon(
+                        style: OutlinedButton.styleFrom(
+                          foregroundColor: isActive ? const Color(0xFFDC2626) : const Color(0xFF16A34A),
+                          side: BorderSide(
+                            color: isActive ? const Color(0xFFF87171) : const Color(0xFF4ADE80),
+                            width: 1.2,
+                          ),
+                          shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
+                        ),
+                        icon: Icon(
+                          isActive ? Icons.person_remove_outlined : Icons.how_to_reg_rounded,
+                          size: 18,
+                        ),
+                        label: Text(
+                          isActive
+                              ? 'Strike Off / Manage Status'
+                              : (student.status == 'inactive' ? 'Re-Admit / Status Record' : 'View SLC / Status Record'),
+                          style: const TextStyle(fontWeight: FontWeight.w800, fontSize: 13),
+                        ),
+                        onPressed: () {
+                          Navigator.pop(ctx);
+                          Get.to(() => StudentStatusGovernanceView(student: student));
+                        },
+                      ),
+                    ),
+                    const SizedBox(height: 10),
+                  ],
 
                   // Action: WhatsApp Parent (Clean, focused single action)
                   SizedBox(
@@ -705,223 +888,438 @@ class StudentsListView extends StatelessWidget {
     final csvCtrl = TextEditingController();
     String? pickedFileName;
     int pickedRowCount = 0;
+    int importMode = 0; // 0: Upload File, 1: Paste CSV
+    bool showFormatGuide = false;
 
     showModalBottomSheet(
       context: context,
       isScrollControlled: true,
       backgroundColor: Colors.white,
+      showDragHandle: true,
       shape: const RoundedRectangleBorder(
-        borderRadius: BorderRadius.vertical(top: Radius.circular(24)),
+        borderRadius: BorderRadius.vertical(top: Radius.circular(22)),
       ),
       builder: (ctx) => StatefulBuilder(
-        builder: (context, setModalState) => Padding(
-          padding: EdgeInsets.fromLTRB(
-            20,
-            20,
-            20,
-            MediaQuery.of(ctx).viewInsets.bottom + 24,
-          ),
-          child: SingleChildScrollView(
-            child: Column(
-              mainAxisSize: MainAxisSize.min,
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Row(
-                  mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                  children: [
-                    const Text(
-                      'Import Student Roster',
-                      style: TextStyle(fontSize: 16.5, fontWeight: FontWeight.w800),
-                    ),
-                    IconButton(
-                      icon: const Icon(Icons.close_rounded, size: 20),
-                      onPressed: () => Navigator.pop(ctx),
-                    ),
-                  ],
-                ),
-                const SizedBox(height: 4),
-                const Text(
-                  'Upload an Excel/CSV file from your phone storage or paste rows below.',
-                  style: TextStyle(fontSize: 12, color: AppColors.textSecondary),
-                ),
-                const SizedBox(height: 14),
-
-                // 1. Phone Storage File Picker Button
-                InkWell(
-                  onTap: () async {
-                    try {
-                      final file = await FilePicker.pickFile(
-                        type: FileType.custom,
-                        allowedExtensions: ['csv', 'txt'],
-                      );
-
-                      if (file != null && file.path != null) {
-                        final ioFile = File(file.path!);
-                        final content = await ioFile.readAsString();
-                        final lineCount = content
-                            .split(RegExp(r'\r?\n'))
-                            .where((l) => l.trim().isNotEmpty)
-                            .length;
-
-                        setModalState(() {
-                          pickedFileName = file.name;
-                          pickedRowCount = lineCount;
-                          csvCtrl.text = content;
-                        });
-
-                        Get.snackbar(
-                          'File Loaded',
-                          'Loaded ${file.name} ($lineCount lines ready to import).',
-                          snackPosition: SnackPosition.BOTTOM,
-                          backgroundColor: const Color(0xFFDCFCE7),
-                          colorText: const Color(0xFF166534),
-                        );
-                      }
-                    } catch (e) {
-                      Get.snackbar(
-                        'File Error',
-                        'Could not read file: $e',
-                        snackPosition: SnackPosition.BOTTOM,
-                      );
-                    }
-                  },
-                  borderRadius: BorderRadius.circular(12),
-                  child: Container(
-                    width: double.infinity,
-                    padding: const EdgeInsets.symmetric(vertical: 14, horizontal: 16),
-                    decoration: BoxDecoration(
-                      color: pickedFileName != null ? const Color(0xFFF0FDF4) : const Color(0xFFF8FAFC),
-                      borderRadius: BorderRadius.circular(12),
-                      border: Border.all(
-                        color: pickedFileName != null ? const Color(0xFF86EFAC) : const Color(0xFFCBD5E1),
-                        width: 1.4,
+        builder: (context, setModalState) => SafeArea(
+          top: false,
+          child: Padding(
+            padding: EdgeInsets.fromLTRB(
+              18,
+              0,
+              18,
+              MediaQuery.of(ctx).viewInsets.bottom + 18,
+            ),
+            child: SingleChildScrollView(
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Row(
+                    children: [
+                      const Expanded(
+                        child: Text(
+                          'Import Students (CSV)',
+                          style: TextStyle(fontSize: 16.5, fontWeight: FontWeight.w800, color: AppColors.textPrimary),
+                        ),
                       ),
+                      IconButton(
+                        icon: const Icon(Icons.close_rounded, size: 20),
+                        visualDensity: VisualDensity.compact,
+                        onPressed: () => Navigator.pop(ctx),
+                      ),
+                    ],
+                  ),
+                  const SizedBox(height: 10),
+
+                  // Clean 2-Tab Mode Switcher
+                  Container(
+                    padding: const EdgeInsets.all(3),
+                    decoration: BoxDecoration(
+                      color: const Color(0xFFF1F5F9),
+                      borderRadius: BorderRadius.circular(10),
                     ),
                     child: Row(
                       children: [
-                        Container(
-                          padding: const EdgeInsets.all(8),
-                          decoration: BoxDecoration(
-                            color: pickedFileName != null ? const Color(0xFFDCFCE7) : AppColors.primaryLight,
-                            borderRadius: BorderRadius.circular(8),
-                          ),
-                          child: Icon(
-                            pickedFileName != null ? Icons.check_circle_rounded : Icons.file_open_rounded,
-                            color: pickedFileName != null ? const Color(0xFF16A34A) : AppColors.primaryDark,
-                            size: 22,
-                          ),
-                        ),
-                        const SizedBox(width: 12),
                         Expanded(
-                          child: Column(
-                            crossAxisAlignment: CrossAxisAlignment.start,
-                            children: [
-                              Text(
-                                pickedFileName ?? 'Select File from Phone Storage',
-                                style: TextStyle(
-                                  fontSize: 13,
-                                  fontWeight: FontWeight.w800,
-                                  color: pickedFileName != null ? const Color(0xFF166534) : AppColors.textPrimary,
-                                ),
-                                maxLines: 1,
-                                overflow: TextOverflow.ellipsis,
+                          child: GestureDetector(
+                            onTap: () => setModalState(() => importMode = 0),
+                            child: AnimatedContainer(
+                              duration: const Duration(milliseconds: 150),
+                              padding: const EdgeInsets.symmetric(vertical: 8),
+                              decoration: BoxDecoration(
+                                color: importMode == 0 ? Colors.white : Colors.transparent,
+                                borderRadius: BorderRadius.circular(8),
+                                boxShadow: importMode == 0
+                                    ? [
+                                        BoxShadow(
+                                          color: Colors.black.withValues(alpha: 0.05),
+                                          blurRadius: 4,
+                                          offset: const Offset(0, 1),
+                                        ),
+                                      ]
+                                    : null,
                               ),
-                              const SizedBox(height: 2),
-                              Text(
-                                pickedFileName != null
-                                    ? '$pickedRowCount lines detected • Tap to choose another file'
-                                    : 'Supported: .csv and exported spreadsheet text files',
-                                style: TextStyle(
-                                  fontSize: 11,
-                                  color: pickedFileName != null ? const Color(0xFF15803D) : AppColors.textSecondary,
-                                ),
+                              child: Row(
+                                mainAxisAlignment: MainAxisAlignment.center,
+                                children: [
+                                  Icon(
+                                    Icons.upload_file_rounded,
+                                    size: 15,
+                                    color: importMode == 0 ? AppColors.primaryDark : AppColors.textSecondary,
+                                  ),
+                                  const SizedBox(width: 6),
+                                  Text(
+                                    'Upload File',
+                                    style: TextStyle(
+                                      fontSize: 12.5,
+                                      fontWeight: importMode == 0 ? FontWeight.w800 : FontWeight.w600,
+                                      color: importMode == 0 ? AppColors.primaryDark : AppColors.textSecondary,
+                                    ),
+                                  ),
+                                ],
                               ),
-                            ],
+                            ),
                           ),
                         ),
-                        const Icon(Icons.chevron_right_rounded, color: AppColors.textSecondary, size: 20),
+                        Expanded(
+                          child: GestureDetector(
+                            onTap: () => setModalState(() => importMode = 1),
+                            child: AnimatedContainer(
+                              duration: const Duration(milliseconds: 150),
+                              padding: const EdgeInsets.symmetric(vertical: 8),
+                              decoration: BoxDecoration(
+                                color: importMode == 1 ? Colors.white : Colors.transparent,
+                                borderRadius: BorderRadius.circular(8),
+                                boxShadow: importMode == 1
+                                    ? [
+                                        BoxShadow(
+                                          color: Colors.black.withValues(alpha: 0.05),
+                                          blurRadius: 4,
+                                          offset: const Offset(0, 1),
+                                        ),
+                                      ]
+                                    : null,
+                              ),
+                              child: Row(
+                                mainAxisAlignment: MainAxisAlignment.center,
+                                children: [
+                                  Icon(
+                                    Icons.content_paste_rounded,
+                                    size: 15,
+                                    color: importMode == 1 ? AppColors.primaryDark : AppColors.textSecondary,
+                                  ),
+                                  const SizedBox(width: 6),
+                                  Text(
+                                    'Paste CSV',
+                                    style: TextStyle(
+                                      fontSize: 12.5,
+                                      fontWeight: importMode == 1 ? FontWeight.w800 : FontWeight.w600,
+                                      color: importMode == 1 ? AppColors.primaryDark : AppColors.textSecondary,
+                                    ),
+                                  ),
+                                ],
+                              ),
+                            ),
+                          ),
+                        ),
                       ],
                     ),
                   ),
-                ),
 
-                const SizedBox(height: 14),
+                  const SizedBox(height: 14),
 
-                const Row(
-                  children: [
-                    Expanded(child: Divider(color: Color(0xFFE2E8F0))),
-                    Padding(
-                      padding: EdgeInsets.symmetric(horizontal: 10),
-                      child: Text(
-                        'OR PASTE DATA',
-                        style: TextStyle(fontSize: 10, fontWeight: FontWeight.w800, color: Color(0xFF94A3B8)),
+                  if (importMode == 0) ...[
+                    // Upload File Tab
+                    InkWell(
+                      onTap: () async {
+                        try {
+                          final file = await FilePicker.pickFile(
+                            type: FileType.custom,
+                            allowedExtensions: ['csv', 'txt'],
+                          );
+
+                          if (file != null && file.path != null) {
+                            final ioFile = File(file.path!);
+                            final content = await ioFile.readAsString();
+                            final lineCount = content
+                                .split(RegExp(r'\r?\n'))
+                                .where((l) => l.trim().isNotEmpty)
+                                .length;
+
+                            setModalState(() {
+                              pickedFileName = file.name;
+                              pickedRowCount = lineCount;
+                              csvCtrl.text = content;
+                            });
+                          }
+                        } catch (e) {
+                          Get.snackbar(
+                            'File Error',
+                            'Could not read file: $e',
+                            snackPosition: SnackPosition.BOTTOM,
+                          );
+                        }
+                      },
+                      borderRadius: BorderRadius.circular(14),
+                      child: Container(
+                        width: double.infinity,
+                        padding: const EdgeInsets.symmetric(vertical: 22, horizontal: 16),
+                        decoration: BoxDecoration(
+                          color: pickedFileName != null ? const Color(0xFFF0FDF4) : const Color(0xFFF8FAFC),
+                          borderRadius: BorderRadius.circular(14),
+                          border: Border.all(
+                            color: pickedFileName != null ? const Color(0xFF86EFAC) : const Color(0xFFCBD5E1),
+                            width: 1.3,
+                          ),
+                        ),
+                        child: Column(
+                          children: [
+                            Container(
+                              width: 44,
+                              height: 44,
+                              decoration: BoxDecoration(
+                                color: pickedFileName != null ? const Color(0xFFDCFCE7) : AppColors.primaryLight,
+                                shape: BoxShape.circle,
+                              ),
+                              child: Icon(
+                                pickedFileName != null ? Icons.check_circle_rounded : Icons.file_open_rounded,
+                                color: pickedFileName != null ? const Color(0xFF16A34A) : AppColors.primaryDark,
+                                size: 22,
+                              ),
+                            ),
+                            const SizedBox(height: 10),
+                            Text(
+                              pickedFileName ?? 'Choose .CSV or .TXT File',
+                              textAlign: TextAlign.center,
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                              style: TextStyle(
+                                fontSize: 13.5,
+                                fontWeight: FontWeight.w800,
+                                color: pickedFileName != null ? const Color(0xFF166534) : AppColors.textPrimary,
+                              ),
+                            ),
+                            const SizedBox(height: 3),
+                            Text(
+                              pickedFileName != null
+                                  ? '$pickedRowCount rows ready • Tap to change file'
+                                  : 'Select an exported Excel or EMIS roster file',
+                              textAlign: TextAlign.center,
+                              style: TextStyle(
+                                fontSize: 11.5,
+                                color: pickedFileName != null ? const Color(0xFF15803D) : AppColors.textSecondary,
+                              ),
+                            ),
+                          ],
+                        ),
                       ),
                     ),
-                    Expanded(child: Divider(color: Color(0xFFE2E8F0))),
+                  ] else ...[
+                    // Paste CSV Tab
+                    TextField(
+                      controller: csvCtrl,
+                      maxLines: 5,
+                      onChanged: (_) => setModalState(() {}),
+                      style: const TextStyle(fontSize: 11.5, fontFamily: 'monospace'),
+                      decoration: InputDecoration(
+                        hintText: 'AdmissionNo, RollNo, Name, FatherName, Gender, Phone...',
+                        hintStyle: const TextStyle(fontSize: 11.5, color: AppColors.textMuted),
+                        border: OutlineInputBorder(
+                          borderRadius: BorderRadius.circular(12),
+                          borderSide: const BorderSide(color: Color(0xFFE2E8F0)),
+                        ),
+                        enabledBorder: OutlineInputBorder(
+                          borderRadius: BorderRadius.circular(12),
+                          borderSide: const BorderSide(color: Color(0xFFE2E8F0)),
+                        ),
+                        filled: true,
+                        fillColor: const Color(0xFFF8FAFC),
+                        contentPadding: const EdgeInsets.all(12),
+                      ),
+                    ),
                   ],
-                ),
 
-                const SizedBox(height: 10),
+                  const SizedBox(height: 10),
 
-                const Text(
-                  'Supported CSV Formats (Auto-Detected):',
-                  style: TextStyle(fontSize: 11.5, fontWeight: FontWeight.w700, color: AppColors.textPrimary),
-                ),
-                const SizedBox(height: 4),
-                const Text(
-                  '1. Current Class: AdmissionNo, RollNo, FullName, FatherName, Gender, Phone, BForm\n'
-                  '2. Multi-Class: ClassName, SectionName, AdmissionNo, RollNo, FullName, FatherName, Gender, Phone\n'
-                  '3. EMIS / Headered CSV: ADM_NO, STD_NAME, STD_FNAME, CLASS, SECTION, GENDER, CNIC',
-                  style: TextStyle(fontSize: 10.5, fontFamily: 'monospace', color: Color(0xFF0F766E), fontWeight: FontWeight.w600, height: 1.4),
-                ),
-                const SizedBox(height: 8),
-
-                TextField(
-                  controller: csvCtrl,
-                  maxLines: 4,
-                  style: const TextStyle(fontSize: 11.5, fontFamily: 'monospace'),
-                  decoration: InputDecoration(
-                    hintText: 'Paste CSV rows here...\n'
-                        'KPK-2026-101, 1, Muhammad Ali, Tariq Mehmood, male, +923001234567, 17301-1010101-1\n'
-                        'KPK-2026-102, 2, Fatima Bibi, Abdul Rasheed, female, +923001234568, 17301-2020202-3',
-                    hintStyle: const TextStyle(fontSize: 11, color: AppColors.textMuted),
-                    border: OutlineInputBorder(borderRadius: BorderRadius.circular(10)),
-                    filled: true,
-                    fillColor: const Color(0xFFFAFAFA),
+                  // Collapsible Format Guide (Clean & Optional)
+                  InkWell(
+                    onTap: () => setModalState(() => showFormatGuide = !showFormatGuide),
+                    borderRadius: BorderRadius.circular(8),
+                    child: Padding(
+                      padding: const EdgeInsets.symmetric(vertical: 6, horizontal: 2),
+                      child: Row(
+                        children: [
+                          const Icon(Icons.info_outline_rounded, size: 15, color: AppColors.textSecondary),
+                          const SizedBox(width: 6),
+                          const Expanded(
+                            child: Text(
+                              'Supported column formats (auto-detected)',
+                              style: TextStyle(fontSize: 11.5, fontWeight: FontWeight.w600, color: AppColors.textSecondary),
+                            ),
+                          ),
+                          Icon(
+                            showFormatGuide ? Icons.keyboard_arrow_up_rounded : Icons.keyboard_arrow_down_rounded,
+                            size: 18,
+                            color: AppColors.textSecondary,
+                          ),
+                        ],
+                      ),
+                    ),
                   ),
-                ),
-                const SizedBox(height: 16),
+                  if (showFormatGuide)
+                    Container(
+                      width: double.infinity,
+                      margin: const EdgeInsets.only(top: 4),
+                      padding: const EdgeInsets.all(10),
+                      decoration: BoxDecoration(
+                        color: const Color(0xFFF8FAFC),
+                        borderRadius: BorderRadius.circular(10),
+                        border: Border.all(color: const Color(0xFFE2E8F0)),
+                      ),
+                      child: const Text(
+                        '• Current Class: AdmissionNo, RollNo, FullName, FatherName, Gender, Phone, BForm\n'
+                        '• Multi-Class: ClassName, SectionName, AdmissionNo, RollNo, FullName, FatherName, Gender, Phone\n'
+                        '• EMIS CSV: ADM_NO, STD_NAME, STD_FNAME, CLASS, SECTION, GENDER, CNIC',
+                        style: TextStyle(
+                          fontSize: 10.5,
+                          fontFamily: 'monospace',
+                          color: Color(0xFF334155),
+                          height: 1.45,
+                        ),
+                      ),
+                    ),
 
-                SizedBox(
-                  width: double.infinity,
-                  height: 48,
-                  child: ElevatedButton.icon(
-                    style: ElevatedButton.styleFrom(
-                      backgroundColor: AppColors.primaryDark,
-                      foregroundColor: Colors.white,
-                      elevation: 0,
-                      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
+                  const SizedBox(height: 14),
+
+                  SizedBox(
+                    width: double.infinity,
+                    height: 46,
+                    child: ElevatedButton.icon(
+                      style: ElevatedButton.styleFrom(
+                        backgroundColor: AppColors.primaryDark,
+                        foregroundColor: Colors.white,
+                        elevation: 0,
+                        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(11)),
+                      ),
+                      icon: const Icon(Icons.check_circle_outline_rounded, size: 19),
+                      label: Text(
+                        pickedRowCount > 0 && importMode == 0
+                            ? 'Import $pickedRowCount Rows'
+                            : 'Import Students',
+                        style: const TextStyle(fontWeight: FontWeight.w800, fontSize: 13.5),
+                      ),
+                      onPressed: () async {
+                        final raw = csvCtrl.text.trim();
+                        if (raw.isEmpty) {
+                          Get.snackbar('Input Required', 'Please choose a CSV file or paste rows first.');
+                          return;
+                        }
+                        Navigator.pop(ctx);
+                        await controller.importStudentsFromCsv(raw);
+                      },
                     ),
-                    icon: const Icon(Icons.upload_file_rounded, size: 20),
-                    label: const Text(
-                      'Import & Register Students',
-                      style: TextStyle(fontWeight: FontWeight.w800, fontSize: 13.5),
-                    ),
-                    onPressed: () async {
-                      final raw = csvCtrl.text.trim();
-                      if (raw.isEmpty) {
-                        Get.snackbar('Input Required', 'Please choose a file or paste CSV rows to import.');
-                        return;
-                      }
-                      Navigator.pop(ctx);
-                      await controller.importStudentsFromCsv(raw);
-                    },
+                  ),
+                ],
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+
+  void _showDeleteConfirmationDialog(
+    BuildContext context,
+    StudentsController controller, {
+    List<Student>? explicitStudents,
+  }) {
+    if (!controller.isCurrentUserAdmin) return;
+    final targetCount = explicitStudents?.length ?? controller.selectedStudentIds.length;
+    if (targetCount == 0) return;
+
+    final textCtrl = TextEditingController();
+    showDialog<void>(
+      context: context,
+      barrierDismissible: false,
+      builder: (ctx) => StatefulBuilder(
+        builder: (context, setState) {
+          final isConfirmed = textCtrl.text.trim() == 'DELETE';
+          return AlertDialog(
+            shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(18)),
+            title: Row(
+              children: [
+                Container(
+                  padding: const EdgeInsets.all(8),
+                  decoration: BoxDecoration(
+                    color: const Color(0xFFFEE2E2),
+                    borderRadius: BorderRadius.circular(10),
+                  ),
+                  child: const Icon(Icons.warning_amber_rounded, color: Color(0xFFDC2626), size: 22),
+                ),
+                const SizedBox(width: 10),
+                Expanded(
+                  child: Text(
+                    'Delete $targetCount Student${targetCount == 1 ? '' : 's'}?',
+                    style: const TextStyle(fontSize: 16, fontWeight: FontWeight.w800),
                   ),
                 ),
               ],
             ),
-          ),
-        ),
+            content: Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(
+                  'This action will permanently remove $targetCount selected student${targetCount == 1 ? '' : 's'} from this school and sync the deletion to the server.',
+                  style: const TextStyle(fontSize: 13, color: AppColors.textSecondary, height: 1.4),
+                ),
+                const SizedBox(height: 14),
+                const Text(
+                  'Type DELETE below to confirm:',
+                  style: TextStyle(fontSize: 12.5, fontWeight: FontWeight.w700, color: AppColors.textPrimary),
+                ),
+                const SizedBox(height: 8),
+                TextField(
+                  controller: textCtrl,
+                  autofocus: true,
+                  textCapitalization: TextCapitalization.characters,
+                  onChanged: (_) => setState(() {}),
+                  decoration: InputDecoration(
+                    hintText: 'DELETE',
+                    isDense: true,
+                    border: OutlineInputBorder(borderRadius: BorderRadius.circular(10)),
+                    focusedBorder: OutlineInputBorder(
+                      borderRadius: BorderRadius.circular(10),
+                      borderSide: const BorderSide(color: Color(0xFFDC2626), width: 1.5),
+                    ),
+                  ),
+                ),
+              ],
+            ),
+            actions: [
+              TextButton(
+                onPressed: () => Navigator.pop(ctx),
+                child: const Text('Cancel'),
+              ),
+              FilledButton(
+                style: FilledButton.styleFrom(
+                  backgroundColor: const Color(0xFFDC2626),
+                  foregroundColor: Colors.white,
+                ),
+                onPressed: isConfirmed
+                    ? () async {
+                        Navigator.pop(ctx);
+                        await controller.deleteSelectedStudents(
+                          confirmationText: textCtrl.text,
+                          explicitStudents: explicitStudents,
+                        );
+                      }
+                    : null,
+                child: const Text('Delete Permanently', style: TextStyle(fontWeight: FontWeight.w800)),
+              ),
+            ],
+          );
+        },
       ),
     );
   }

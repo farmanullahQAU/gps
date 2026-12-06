@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:get/get.dart';
 import '../../../core/theme/app_theme.dart';
 import '../../admin/admin_controller.dart';
@@ -86,61 +87,110 @@ class _VerificationGateViewState extends State<VerificationGateView> {
   @override
   Widget build(BuildContext context) {
     final authCtrl = Get.find<AuthController>();
+    final themeCtrl = Get.find<ThemeController>();
+    final isDark = AppTheme.isDark(context);
+    final canvas = AppTheme.canvas(context);
+    final bentoBg = AppTheme.bentoBg(context);
+    final bentoBorder = AppTheme.bentoBorder(context);
+    final headline = AppTheme.headline(context);
+    final muted = AppTheme.muted(context);
+    final brand = AppTheme.brand(context);
+    final brandSoft = AppTheme.brandSoftBg(context);
+    final successColor = isDark ? const Color(0xFF34D399) : const Color(0xFF059669);
+    final amberColor = isDark ? const Color(0xFFFBBF24) : const Color(0xFFD97706);
 
-    return Scaffold(
-      body: Container(
-        width: double.infinity,
-        height: double.infinity,
-        decoration: const BoxDecoration(
-          gradient: LinearGradient(
-            colors: [Color(0xFF0F5132), Color(0xFF064E3B), Color(0xFF022C22)],
-            begin: Alignment.topCenter,
-            end: Alignment.bottomCenter,
-          ),
-        ),
-        child: SafeArea(
+    return AnnotatedRegion<SystemUiOverlayStyle>(
+      value: AppTheme.overlayStyle(context),
+      child: Scaffold(
+        backgroundColor: canvas,
+        body: SafeArea(
           child: Column(
             children: [
-              // Clean Header Bar
+              // 1. Minimalist Top Navigation Bar
               Padding(
-                padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
+                padding: const EdgeInsets.fromLTRB(20, 10, 20, 6),
                 child: Row(
-                  mainAxisAlignment: MainAxisAlignment.spaceBetween,
                   children: [
-                    const Row(
-                      children: [
-                        Icon(Icons.verified_user_rounded, color: Colors.white, size: 20),
-                        SizedBox(width: 8),
-                        Text(
-                          'Account Verification',
-                          style: TextStyle(
-                            fontSize: 16,
-                            fontWeight: FontWeight.w800,
-                            color: Colors.white,
-                            letterSpacing: -0.2,
-                          ),
-                        ),
-                      ],
-                    ),
-                    TextButton.icon(
-                      style: TextButton.styleFrom(
-                        foregroundColor: Colors.white,
-                        backgroundColor: Colors.white.withValues(alpha: 0.12),
-                        padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
-                        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(20)),
+                    Container(
+                      padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 7),
+                      decoration: BoxDecoration(
+                        color: bentoBg,
+                        borderRadius: BorderRadius.circular(20),
+                        border: Border.all(color: bentoBorder),
                       ),
-                      icon: const Icon(Icons.logout_rounded, size: 15),
-                      label: const Text('Sign Out', style: TextStyle(fontSize: 12, fontWeight: FontWeight.w700)),
-                      onPressed: () async {
+                      child: Row(
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          Icon(Icons.verified_user_rounded, color: brand, size: 15),
+                          const SizedBox(width: 6),
+                          Text(
+                            'Account Verification',
+                            style: TextStyle(
+                              fontSize: 12,
+                              fontWeight: FontWeight.w800,
+                              color: headline,
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
+                    const Spacer(),
+                    Obx(() => GestureDetector(
+                          onTap: () {
+                            HapticFeedback.selectionClick();
+                            themeCtrl.toggleTheme();
+                          },
+                          child: Container(
+                            width: 34,
+                            height: 34,
+                            alignment: Alignment.center,
+                            decoration: BoxDecoration(
+                              color: bentoBg,
+                              shape: BoxShape.circle,
+                              border: Border.all(color: bentoBorder),
+                            ),
+                            child: Icon(
+                              themeCtrl.isDark.value ? Icons.light_mode_rounded : Icons.dark_mode_outlined,
+                              size: 16,
+                              color: headline,
+                            ),
+                          ),
+                        )),
+                    const SizedBox(width: 8),
+                    GestureDetector(
+                      onTap: () async {
                         await authCtrl.logout();
                         Get.offAll(() => const LoginView());
                       },
+                      child: Container(
+                        padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 7),
+                        decoration: BoxDecoration(
+                          color: bentoBg,
+                          borderRadius: BorderRadius.circular(20),
+                          border: Border.all(color: bentoBorder),
+                        ),
+                        child: Row(
+                          mainAxisSize: MainAxisSize.min,
+                          children: [
+                            Icon(Icons.logout_rounded, size: 14, color: muted),
+                            const SizedBox(width: 5),
+                            Text(
+                              'Sign Out',
+                              style: TextStyle(
+                                fontSize: 12,
+                                fontWeight: FontWeight.w700,
+                                color: headline,
+                              ),
+                            ),
+                          ],
+                        ),
+                      ),
                     ),
                   ],
                 ),
               ),
 
-              // Main Content
+              // 2. Main Scrollable Content
               Expanded(
                 child: Obx(() {
                   final user = authCtrl.currentUser.value;
@@ -158,62 +208,65 @@ class _VerificationGateViewState extends State<VerificationGateView> {
                       ? adminSchool!.code
                       : (_cachedSchoolCode ?? '');
 
+                  final heroAccent = !isEmailVerified ? brand : amberColor;
+
                   return Center(
                     child: SingleChildScrollView(
-                      padding: const EdgeInsets.fromLTRB(20, 8, 20, 28),
+                      padding: const EdgeInsets.fromLTRB(20, 14, 20, 28),
                       child: ConstrainedBox(
-                        constraints: const BoxConstraints(maxWidth: 440),
+                        constraints: const BoxConstraints(maxWidth: 460),
                         child: Column(
                           crossAxisAlignment: CrossAxisAlignment.stretch,
                           children: [
-                            // Hero Emblem
+                            // Hero Emblem & Title
                             Column(
                               children: [
                                 Container(
                                   width: 68,
                                   height: 68,
                                   decoration: BoxDecoration(
-                                    color: Colors.white.withValues(alpha: 0.12),
+                                    color: !isEmailVerified
+                                        ? brandSoft
+                                        : amberColor.withValues(alpha: 0.14),
                                     shape: BoxShape.circle,
                                     border: Border.all(
-                                      color: Colors.white.withValues(alpha: 0.28),
-                                      width: 1.8,
+                                      color: heroAccent.withValues(alpha: 0.28),
+                                      width: 1.5,
                                     ),
                                   ),
                                   child: Icon(
                                     !isEmailVerified
                                         ? Icons.mark_email_unread_rounded
                                         : Icons.hourglass_top_rounded,
-                                    size: 32,
-                                    color: !isEmailVerified
-                                        ? const Color(0xFFFBBF24)
-                                        : const Color(0xFF4ADE80),
+                                    size: 30,
+                                    color: heroAccent,
                                   ),
                                 ),
-                                const SizedBox(height: 14),
+                                const SizedBox(height: 16),
                                 Text(
                                   !isEmailVerified
                                       ? 'Verify Your Email'
-                                      : (isAdmin ? 'Pending School Approval' : 'School Not Verified'),
+                                      : (isAdmin ? 'School Under Review' : 'School Pending Verification'),
                                   textAlign: TextAlign.center,
-                                  style: const TextStyle(
-                                    fontSize: 21,
+                                  style: TextStyle(
+                                    fontSize: 22,
                                     fontWeight: FontWeight.w800,
-                                    color: Colors.white,
-                                    letterSpacing: -0.3,
+                                    color: headline,
+                                    letterSpacing: -0.4,
                                   ),
                                 ),
-                                const SizedBox(height: 4),
+                                const SizedBox(height: 6),
                                 Text(
                                   !isEmailVerified
-                                      ? 'Confirm your email to continue'
+                                      ? 'Confirm your official email address to secure your workspace and unlock full access.'
                                       : (isAdmin
-                                          ? 'Awaiting administrator verification'
-                                          : 'Features unlock once your school is verified'),
+                                          ? 'Your email is verified. Your school registration is awaiting administrator approval.'
+                                          : 'Your workspace will unlock automatically once your school is verified.'),
                                   textAlign: TextAlign.center,
                                   style: TextStyle(
                                     fontSize: 13,
-                                    color: Colors.white.withValues(alpha: 0.78),
+                                    color: muted,
+                                    height: 1.4,
                                   ),
                                 ),
                               ],
@@ -223,43 +276,42 @@ class _VerificationGateViewState extends State<VerificationGateView> {
 
                             // Step 1: Email Verification Card
                             _buildCard(
+                              context: context,
                               child: Column(
                                 crossAxisAlignment: CrossAxisAlignment.start,
                                 children: [
                                   Row(
                                     children: [
-                                      _stepBadge('1', done: isEmailVerified),
+                                      _stepBadge(context, '01', done: isEmailVerified),
                                       const SizedBox(width: 10),
-                                      const Expanded(
+                                      Expanded(
                                         child: Text(
                                           'Email Verification',
                                           style: TextStyle(
                                             fontSize: 14.5,
                                             fontWeight: FontWeight.w800,
-                                            color: AppColors.textPrimary,
+                                            color: headline,
                                           ),
                                         ),
                                       ),
                                       _statusPill(
                                         isEmailVerified ? 'VERIFIED' : 'REQUIRED',
-                                        isEmailVerified
-                                            ? const Color(0xFF16A34A)
-                                            : const Color(0xFFD97706),
+                                        isEmailVerified ? successColor : amberColor,
                                       ),
                                     ],
                                   ),
                                   const SizedBox(height: 12),
                                   Container(
                                     width: double.infinity,
-                                    padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
+                                    padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 11),
                                     decoration: BoxDecoration(
-                                      color: const Color(0xFFF8FAFC),
-                                      borderRadius: BorderRadius.circular(10),
-                                      border: Border.all(color: const Color(0xFFE2E8F0)),
+                                      color: canvas,
+                                      borderRadius: BorderRadius.circular(12),
+                                      border: Border.all(color: bentoBorder),
                                     ),
                                     child: Row(
                                       children: [
-                                        const Icon(Icons.email_outlined, size: 16, color: AppColors.primaryDark),
+                                        Icon(Icons.email_outlined, size: 16, color: brand),
                                         const SizedBox(width: 8),
                                         Expanded(
                                           child: Text(
@@ -268,8 +320,8 @@ class _VerificationGateViewState extends State<VerificationGateView> {
                                               fontSize: 13,
                                               fontWeight: FontWeight.w700,
                                               color: email.isNotEmpty
-                                                  ? AppColors.textPrimary
-                                                  : const Color(0xFFEF4444),
+                                                  ? headline
+                                                  : Theme.of(context).colorScheme.error,
                                             ),
                                             overflow: TextOverflow.ellipsis,
                                           ),
@@ -285,20 +337,31 @@ class _VerificationGateViewState extends State<VerificationGateView> {
                                         keyboardType: TextInputType.number,
                                         maxLength: 6,
                                         textAlign: TextAlign.center,
-                                        style: const TextStyle(
+                                        style: TextStyle(
                                           fontSize: 22,
                                           fontWeight: FontWeight.w800,
                                           letterSpacing: 10,
-                                          color: AppColors.textPrimary,
+                                          color: headline,
                                         ),
                                         decoration: InputDecoration(
-                                          labelText: '6-Digit Code',
+                                          labelText: '6-Digit Verification Code',
+                                          labelStyle: TextStyle(color: muted, fontSize: 12.5),
                                           hintText: '••••••',
+                                          hintStyle: TextStyle(color: muted.withValues(alpha: 0.5)),
                                           counterText: '',
                                           filled: true,
-                                          fillColor: const Color(0xFFF8FAFC),
+                                          fillColor: canvas,
                                           border: OutlineInputBorder(
-                                            borderRadius: BorderRadius.circular(10),
+                                            borderRadius: BorderRadius.circular(14),
+                                            borderSide: BorderSide(color: bentoBorder),
+                                          ),
+                                          enabledBorder: OutlineInputBorder(
+                                            borderRadius: BorderRadius.circular(14),
+                                            borderSide: BorderSide(color: bentoBorder),
+                                          ),
+                                          focusedBorder: OutlineInputBorder(
+                                            borderRadius: BorderRadius.circular(14),
+                                            borderSide: BorderSide(color: brand, width: 1.5),
                                           ),
                                           isDense: true,
                                         ),
@@ -309,12 +372,10 @@ class _VerificationGateViewState extends State<VerificationGateView> {
                                           Expanded(
                                             child: OutlinedButton(
                                               style: OutlinedButton.styleFrom(
-                                                foregroundColor: AppColors.textSecondary,
-                                                side: const BorderSide(color: Color(0xFFCBD5E1)),
-                                                shape: RoundedRectangleBorder(
-                                                  borderRadius: BorderRadius.circular(10),
-                                                ),
-                                                padding: const EdgeInsets.symmetric(vertical: 12),
+                                                foregroundColor: headline,
+                                                side: BorderSide(color: bentoBorder),
+                                                shape: const StadiumBorder(),
+                                                padding: const EdgeInsets.symmetric(vertical: 13),
                                               ),
                                               onPressed: _sendingOtp ? null : () => _sendOtp(authCtrl),
                                               child: Text(
@@ -328,21 +389,19 @@ class _VerificationGateViewState extends State<VerificationGateView> {
                                             flex: 2,
                                             child: ElevatedButton.icon(
                                               style: ElevatedButton.styleFrom(
-                                                backgroundColor: AppColors.primaryDark,
-                                                foregroundColor: Colors.white,
+                                                backgroundColor: AppTheme.primaryCtaBg(context),
+                                                foregroundColor: AppTheme.primaryCtaFg(context),
                                                 elevation: 0,
-                                                shape: RoundedRectangleBorder(
-                                                  borderRadius: BorderRadius.circular(10),
-                                                ),
-                                                padding: const EdgeInsets.symmetric(vertical: 12),
+                                                shape: const StadiumBorder(),
+                                                padding: const EdgeInsets.symmetric(vertical: 13),
                                               ),
                                               icon: _verifyingOtp
-                                                  ? const SizedBox(
+                                                  ? SizedBox(
                                                       width: 15,
                                                       height: 15,
                                                       child: CircularProgressIndicator(
                                                         strokeWidth: 2,
-                                                        color: Colors.white,
+                                                        color: AppTheme.primaryCtaFg(context),
                                                       ),
                                                     )
                                                   : const Icon(Icons.check_rounded, size: 18),
@@ -358,29 +417,27 @@ class _VerificationGateViewState extends State<VerificationGateView> {
                                     ] else
                                       SizedBox(
                                         width: double.infinity,
-                                        height: 46,
+                                        height: 48,
                                         child: ElevatedButton.icon(
                                           style: ElevatedButton.styleFrom(
-                                            backgroundColor: AppColors.primaryDark,
-                                            foregroundColor: Colors.white,
+                                            backgroundColor: AppTheme.primaryCtaBg(context),
+                                            foregroundColor: AppTheme.primaryCtaFg(context),
                                             elevation: 0,
-                                            shape: RoundedRectangleBorder(
-                                              borderRadius: BorderRadius.circular(10),
-                                            ),
+                                            shape: const StadiumBorder(),
                                           ),
                                           icon: _sendingOtp
-                                              ? const SizedBox(
+                                              ? SizedBox(
                                                   width: 16,
                                                   height: 16,
                                                   child: CircularProgressIndicator(
                                                     strokeWidth: 2,
-                                                    color: Colors.white,
+                                                    color: AppTheme.primaryCtaFg(context),
                                                   ),
                                                 )
                                               : const Icon(Icons.send_rounded, size: 16),
                                           label: Text(
                                             _sendingOtp ? 'Sending Code...' : 'Send Verification Code',
-                                            style: const TextStyle(fontWeight: FontWeight.w800, fontSize: 13),
+                                            style: const TextStyle(fontWeight: FontWeight.w800, fontSize: 13.5),
                                           ),
                                           onPressed: (_sendingOtp || email.isEmpty)
                                               ? null
@@ -396,48 +453,49 @@ class _VerificationGateViewState extends State<VerificationGateView> {
                             if (isSchoolPending) ...[
                               const SizedBox(height: 14),
                               _buildCard(
+                                context: context,
                                 child: Column(
                                   crossAxisAlignment: CrossAxisAlignment.start,
                                   children: [
                                     Row(
                                       children: [
-                                        _stepBadge('2', done: false, amber: true),
+                                        _stepBadge(context, '02', done: false, amber: true),
                                         const SizedBox(width: 10),
-                                        const Expanded(
+                                        Expanded(
                                           child: Text(
                                             'School Approval',
                                             style: TextStyle(
                                               fontSize: 14.5,
                                               fontWeight: FontWeight.w800,
-                                              color: AppColors.textPrimary,
+                                              color: headline,
                                             ),
                                           ),
                                         ),
-                                        _statusPill('PENDING', const Color(0xFFB45309)),
+                                        _statusPill('PENDING', amberColor),
                                       ],
                                     ),
                                     const SizedBox(height: 12),
                                     Container(
                                       width: double.infinity,
-                                      padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
+                                      padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 11),
                                       decoration: BoxDecoration(
-                                        color: const Color(0xFFFFFBEB),
-                                        borderRadius: BorderRadius.circular(10),
-                                        border: Border.all(color: const Color(0xFFFDE68A)),
+                                        color: amberColor.withValues(alpha: isDark ? 0.12 : 0.08),
+                                        borderRadius: BorderRadius.circular(12),
+                                        border: Border.all(color: amberColor.withValues(alpha: 0.3)),
                                       ),
                                       child: Row(
                                         children: [
-                                          const Icon(Icons.school_rounded, size: 17, color: Color(0xFFB45309)),
+                                          Icon(Icons.school_rounded, size: 17, color: amberColor),
                                           const SizedBox(width: 8),
                                           Expanded(
                                             child: Text(
                                               schoolCode.isNotEmpty
                                                   ? '$schoolName • $schoolCode'
                                                   : schoolName,
-                                              style: const TextStyle(
+                                              style: TextStyle(
                                                 fontSize: 12.5,
                                                 fontWeight: FontWeight.w700,
-                                                color: Color(0xFF92400E),
+                                                color: headline,
                                               ),
                                               overflow: TextOverflow.ellipsis,
                                             ),
@@ -448,38 +506,37 @@ class _VerificationGateViewState extends State<VerificationGateView> {
                                     const SizedBox(height: 10),
                                     Text(
                                       isAdmin
-                                          ? 'Under review. Access unlocks automatically once approved.'
+                                          ? 'Your registration is under review. Full access unlocks automatically once approved.'
                                           : 'Contact your Head Teacher for school verification.',
-                                      style: const TextStyle(
-                                        fontSize: 12,
-                                        color: AppColors.textSecondary,
+                                      style: TextStyle(
+                                        fontSize: 12.5,
+                                        color: muted,
+                                        height: 1.35,
                                       ),
                                     ),
-                                    const SizedBox(height: 12),
+                                    const SizedBox(height: 14),
                                     SizedBox(
                                       width: double.infinity,
-                                      height: 42,
+                                      height: 46,
                                       child: OutlinedButton.icon(
                                         style: OutlinedButton.styleFrom(
-                                          foregroundColor: const Color(0xFFB45309),
-                                          side: const BorderSide(color: Color(0xFFF59E0B)),
-                                          shape: RoundedRectangleBorder(
-                                            borderRadius: BorderRadius.circular(10),
-                                          ),
+                                          foregroundColor: brand,
+                                          side: BorderSide(color: brand.withValues(alpha: 0.45)),
+                                          shape: const StadiumBorder(),
                                         ),
                                         icon: _checkingStatus
-                                            ? const SizedBox(
+                                            ? SizedBox(
                                                 width: 15,
                                                 height: 15,
                                                 child: CircularProgressIndicator(
                                                   strokeWidth: 2,
-                                                  color: Color(0xFFB45309),
+                                                  color: brand,
                                                 ),
                                               )
                                             : const Icon(Icons.refresh_rounded, size: 17),
                                         label: Text(
-                                          _checkingStatus ? 'Checking...' : 'Check Status',
-                                          style: const TextStyle(fontWeight: FontWeight.w800, fontSize: 12.5),
+                                          _checkingStatus ? 'Checking Status...' : 'Check Approval Status',
+                                          style: const TextStyle(fontWeight: FontWeight.w800, fontSize: 13),
                                         ),
                                         onPressed: _checkingStatus
                                             ? null
@@ -504,44 +561,41 @@ class _VerificationGateViewState extends State<VerificationGateView> {
     );
   }
 
-  Widget _buildCard({required Widget child}) {
+  Widget _buildCard({required BuildContext context, required Widget child}) {
     return Container(
       padding: const EdgeInsets.all(18),
       decoration: BoxDecoration(
-        color: Colors.white,
-        borderRadius: BorderRadius.circular(16),
-        boxShadow: [
-          BoxShadow(
-            color: Colors.black.withValues(alpha: 0.14),
-            blurRadius: 18,
-            offset: const Offset(0, 6),
-          ),
-        ],
+        color: AppTheme.bentoBg(context),
+        borderRadius: BorderRadius.circular(20),
+        border: Border.all(color: AppTheme.bentoBorder(context)),
       ),
       child: child,
     );
   }
 
-  Widget _stepBadge(String num, {required bool done, bool amber = false}) {
-    final bg = done
-        ? const Color(0xFF16A34A)
-        : (amber ? const Color(0xFFD97706) : AppColors.primaryDark);
+  Widget _stepBadge(BuildContext context, String num, {required bool done, bool amber = false}) {
+    final isDark = AppTheme.isDark(context);
+    final successColor = isDark ? const Color(0xFF34D399) : const Color(0xFF059669);
+    final amberColor = isDark ? const Color(0xFFFBBF24) : const Color(0xFFD97706);
+    final bg = done ? successColor : (amber ? amberColor : AppTheme.brand(context));
+    final fg = isDark && (done || amber) ? Colors.black : Colors.white;
+
     return Container(
-      width: 24,
-      height: 24,
+      width: 26,
+      height: 26,
       decoration: BoxDecoration(
         color: bg,
-        borderRadius: BorderRadius.circular(7),
+        borderRadius: BorderRadius.circular(8),
       ),
       child: Center(
         child: done
-            ? const Icon(Icons.check_rounded, size: 15, color: Colors.white)
+            ? Icon(Icons.check_rounded, size: 15, color: fg)
             : Text(
                 num,
-                style: const TextStyle(
-                  fontSize: 12,
+                style: TextStyle(
+                  fontSize: 11,
                   fontWeight: FontWeight.w800,
-                  color: Colors.white,
+                  color: fg,
                 ),
               ),
       ),
@@ -550,9 +604,9 @@ class _VerificationGateViewState extends State<VerificationGateView> {
 
   Widget _statusPill(String label, Color color) {
     return Container(
-      padding: const EdgeInsets.symmetric(horizontal: 9, vertical: 3.5),
+      padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
       decoration: BoxDecoration(
-        color: color.withValues(alpha: 0.12),
+        color: color.withValues(alpha: 0.14),
         borderRadius: BorderRadius.circular(20),
       ),
       child: Text(

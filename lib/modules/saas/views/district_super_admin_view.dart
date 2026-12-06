@@ -60,7 +60,7 @@ class _DistrictSuperAdminViewState extends State<DistrictSuperAdminView> {
               style: TextStyle(fontWeight: FontWeight.w800, fontSize: 16.5, color: Colors.white),
             ),
             Text(
-              'KP E&SED Circle & District Monitoring • $todayFormatted',
+              'Circle & District Monitoring • $todayFormatted',
               style: TextStyle(fontSize: 10.5, fontWeight: FontWeight.w500, color: Colors.white.withValues(alpha: 0.78)),
             ),
           ],
@@ -342,7 +342,7 @@ class _DistrictSuperAdminViewState extends State<DistrictSuperAdminView> {
     final officerName = (user?.name.trim().isNotEmpty == true) ? user!.name : 'Circle SDEO / District EDO';
     final officerRole = (user?.designation?.trim().isNotEmpty == true)
         ? user!.designation!
-        : 'Sub-Divisional / District Education Officer (KP E&SED)';
+        : 'Sub-Divisional / District Education Officer';
 
     return Container(
       width: double.infinity,

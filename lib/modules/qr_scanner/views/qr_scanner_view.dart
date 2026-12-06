@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:get/get.dart';
 import 'package:mobile_scanner/mobile_scanner.dart';
 import '../../../core/theme/app_theme.dart';
@@ -27,6 +28,8 @@ class _QrScannerViewState extends State<QrScannerView> with TickerProviderStateM
   @override
   void initState() {
     super.initState();
+    // Immersive full-screen kiosk mode for mobile stand scanning
+    SystemChrome.setEnabledSystemUIMode(SystemUiMode.immersiveSticky);
     final controller = Get.find<QrScannerController>();
     controller.resetSession();
 
@@ -64,6 +67,7 @@ class _QrScannerViewState extends State<QrScannerView> with TickerProviderStateM
 
   @override
   void dispose() {
+    SystemChrome.setEnabledSystemUIMode(SystemUiMode.edgeToEdge);
     _laserAnimController.dispose();
     _flashAnimController.dispose();
     _badgePopController.dispose();
@@ -80,29 +84,20 @@ class _QrScannerViewState extends State<QrScannerView> with TickerProviderStateM
     final controller = Get.find<QrScannerController>();
     final attendanceCtrl = Get.find<AttendanceController>();
     final size = MediaQuery.of(context).size;
-    final boxSize = size.width * 0.68;
+    final boxSize = size.width * 0.78;
 
     return Scaffold(
       backgroundColor: Colors.black,
       body: Stack(
         fit: StackFit.expand,
         children: [
-          // 1. Fullscreen Mobile Scanner Viewfinder
+          // 1. True Fullscreen Mobile Scanner Viewfinder (Stand / Kiosk Ready)
           MobileScanner(
             controller: controller.cameraController,
             onDetect: controller.onBarcodeDetected,
           ),
 
-          // 2. Translucent Cutout Shroud with Aperture
-          CustomPaint(
-            size: Size.infinite,
-            painter: _ScannerCutoutPainter(
-              boxSize: boxSize,
-              borderRadius: 20,
-            ),
-          ),
-
-          // 3. Dynamic Animated Viewfinder Reticle & Laser
+          // 2. Dynamic Animated Viewfinder Reticle & Laser (Full-view HUD without dark shroud)
           Obx(() {
             final trigger = controller.scanFeedbackTrigger.value;
             if (trigger != _lastHandledTrigger) {
@@ -196,6 +191,45 @@ class _QrScannerViewState extends State<QrScannerView> with TickerProviderStateM
                               fontSize: 11,
                               fontWeight: FontWeight.w800,
                               color: slot == 1 ? Colors.amberAccent : Colors.lightBlueAccent,
+                            ),
+                          ),
+                        );
+                      }),
+
+                      const SizedBox(width: 6),
+
+                      // Hands-Free Auto Stand toggle
+                      Obx(() {
+                        final auto = controller.autoScanNext.value;
+                        return GestureDetector(
+                          onTap: () => controller.toggleAutoScanNext(!auto),
+                          child: Container(
+                            padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
+                            decoration: BoxDecoration(
+                              color: auto
+                                  ? const Color(0xFF10B981).withValues(alpha: 0.85)
+                                  : Colors.black.withValues(alpha: 0.70),
+                              borderRadius: BorderRadius.circular(20),
+                              border: Border.all(color: Colors.white24, width: 0.8),
+                            ),
+                            child: Row(
+                              mainAxisSize: MainAxisSize.min,
+                              children: [
+                                Icon(
+                                  auto ? Icons.autorenew_rounded : Icons.touch_app_rounded,
+                                  size: 13,
+                                  color: Colors.white,
+                                ),
+                                const SizedBox(width: 4),
+                                Text(
+                                  auto ? 'Auto Stand' : 'Manual',
+                                  style: const TextStyle(
+                                    fontSize: 11,
+                                    fontWeight: FontWeight.w800,
+                                    color: Colors.white,
+                                  ),
+                                ),
+                              ],
                             ),
                           ),
                         );
@@ -742,36 +776,4 @@ class _QrScannerViewState extends State<QrScannerView> with TickerProviderStateM
 
 
 
-}
-
-/// Custom painter for semi-translucent cutout aperture over the camera preview
-class _ScannerCutoutPainter extends CustomPainter {
-  final double boxSize;
-  final double borderRadius;
-
-  const _ScannerCutoutPainter({
-    required this.boxSize,
-    required this.borderRadius,
-  });
-
-  @override
-  void paint(Canvas canvas, Size size) {
-    final paint = Paint()..color = Colors.black.withValues(alpha: 0.58);
-
-    final center = Offset(size.width / 2, size.height / 2);
-    final rect = Rect.fromCenter(center: center, width: boxSize, height: boxSize);
-    final rrect = RRect.fromRectAndRadius(rect, Radius.circular(borderRadius));
-
-    final path = Path()
-      ..addRect(Rect.fromLTWH(0, 0, size.width, size.height))
-      ..addRRect(rrect)
-      ..fillType = PathFillType.evenOdd;
-
-    canvas.drawPath(path, paint);
-  }
-
-  @override
-  bool shouldRepaint(covariant _ScannerCutoutPainter oldDelegate) {
-    return oldDelegate.boxSize != boxSize || oldDelegate.borderRadius != borderRadius;
-  }
 }

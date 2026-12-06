@@ -269,6 +269,7 @@ class KpkMonthlySummary {
     required DateTime startDate,
     required DateTime endDate,
     DateTime? academicYearStart,
+    Map<String, DateTime>? exitDatesByStudentId,
   }) {
     final periodStart = DateTime(startDate.year, startDate.month, startDate.day);
     final periodEnd = DateTime(endDate.year, endDate.month, endDate.day);
@@ -334,16 +335,6 @@ class KpkMonthlySummary {
     // Student movement calculations (1, 2, 3, 4)
     final roster = allSectionStudents ?? students;
     final yearStartStr = DateFormat('yyyy-MM-dd').format(cumulativeStart);
-    final startEpochMs = periodStart.millisecondsSinceEpoch;
-    final endEpochMs = DateTime(
-      periodEnd.year,
-      periodEnd.month,
-      periodEnd.day,
-      23,
-      59,
-      59,
-      999,
-    ).millisecondsSinceEpoch;
 
     int admittedCount = 0;
     int withdrawnCount = 0;
@@ -354,7 +345,18 @@ class KpkMonthlySummary {
 
       final isActiveNow = s.status == 'active';
       final enrolledByPeriodEnd = s.admissionDate.compareTo(endStr) <= 0;
-      if (isActiveNow && enrolledByPeriodEnd) {
+      DateTime? exitDt;
+      if (!isActiveNow) {
+        final rawExit = exitDatesByStudentId?[s.id] ??
+            (s.updatedAt > 0 ? DateTime.fromMillisecondsSinceEpoch(s.updatedAt) : null);
+        if (rawExit != null) {
+          exitDt = DateTime(rawExit.year, rawExit.month, rawExit.day);
+        }
+      }
+
+      // Active at end of period: either still active, or exited AFTER periodEnd (viewing a prior month)
+      final activeAtPeriodEnd = isActiveNow || (exitDt != null && exitDt.isAfter(periodEnd));
+      if (activeAtPeriodEnd && enrolledByPeriodEnd) {
         endActiveCount++;
       }
 
@@ -369,11 +371,15 @@ class KpkMonthlySummary {
         admittedCount++;
       }
 
-      // Withdrawn (transferred / graduated / inactive) during current month
+      // Withdrawn (SLC transferred / graduated / struck-off inactive) during current month
       if (!isActiveNow) {
-        final updatedInPeriod = s.updatedAt >= startEpochMs && s.updatedAt <= endEpochMs;
-        if (updatedInPeriod || s.updatedAt == 0) {
+        if (exitDt == null) {
           withdrawnCount++;
+        } else {
+          final exitedInPeriod = !exitDt.isBefore(periodStart) && !exitDt.isAfter(periodEnd);
+          if (exitedInPeriod) {
+            withdrawnCount++;
+          }
         }
       }
     }

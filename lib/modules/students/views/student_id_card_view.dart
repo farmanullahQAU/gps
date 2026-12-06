@@ -8,15 +8,14 @@ import 'package:printing/printing.dart';
 import 'package:qr_flutter/qr_flutter.dart';
 import '../../../core/database/app_database.dart';
 import '../../../core/services/cloud_storage_service.dart';
-import '../../../core/theme/app_theme.dart';
 import '../../pdf_reports/pdf_generator_service.dart';
 import '../students_controller.dart';
 
 /// Professional Student Identity Card — ISO/IEC 7810 ID-1 (CR80) portrait.
 ///
-/// Physical size: 54.0 mm x 85.6 mm (153.07 pt x 242.65 pt, ratio 1 : 1.585).
-/// Every measurement is in PDF points; the on-screen preview is the same
-/// layout uniformly scaled, so what you see is exactly what prints.
+/// Refined with official KP E&SED institutional identity:
+/// Deep Navy Blue base (`#0F2942`) with elegant Emerald Green & Gold wave accents,
+/// clean geometric typography, high-contrast crisp readability.
 class StudentIdCardView extends StatefulWidget {
   final Student student;
   final String schoolName;
@@ -39,21 +38,21 @@ class StudentIdCardView extends StatefulWidget {
 const double _kW = 54.0 * PdfPageFormat.mm; // 153.07
 const double _kH = 85.6 * PdfPageFormat.mm; // 242.65
 const double _kRadius = 3.18 * PdfPageFormat.mm; // CR80 corner radius
-const double _kPhoto = 56;
+const double _kPhoto = 68;
 const double _kRowH = 10;
 const double _kRowGap = 1.6;
 const double _kQrBox = 44;
 
-// ─── Palette ──────────────────────────────────────────────────────────────
-const int _cBg = 0xFF0B3D2E; // deep forest green
-const int _cBgSoft = 0xFF0F4D3A; // decorative blobs
-const int _cWave = 0xFF1F8A5B; // accent wave
-const int _cGold = 0xFFD4A62A; // gold accent
-const int _cPanel = 0xFFF2FBF6; // light panel
-const int _cRow = 0xFFDDEFE5; // info row
-const int _cMint = 0xFFA7E9C9; // light text on dark
-const int _cInk = 0xFF0F172A;
-const int _cGreenText = 0xFF0B3D2E;
+// ─── Darker Blue & Yellow Institutional Palette ────────────────────────────
+const int _cBg = 0xFF0B3B66; // Deep Royal Blue Base
+const int _cBgSoft = 0xFF12548E; // Slightly Lighter Blue Soft Wave
+const int _cWave = 0xFF198754; // Official KP E&SED Green Accent Wave
+const int _cGold = 0xFFFACC15; // Crisp Yellow Border / Accent
+const int _cPanel = 0xFFF8FAFC; // Crisp White-Slate ID Panel
+const int _cRow = 0xFFDBEAFE; // Soft Blue Info Row
+const int _cMint = 0xFFBFDBFE; // Light Blue Text on Header/Footer
+const int _cInk = 0xFF0F172A; // Deep Ink Slate (Crisp Text)
+const int _cBrandText = 0xFF0F5132; // KP E&SED Green for Candidate Name & Keys
 
 /// Vector shapes shared by screen + PDF.  Ops: ['M',x,y] ['L',x,y] ['C',x1,y1,x2,y2,x,y]
 class _Shape {
@@ -64,14 +63,14 @@ class _Shape {
 
 const double _w = _kW;
 final List<_Shape> _shapes = [
-  // Soft decorative blobs on the dark background
+  // Soft decorative navy blobs on the dark background
   const _Shape(_cBgSoft, [
     ['M', 0.0, 0.0], ['L', 52.0, 0.0], ['C', 40.0, 18.0, 18.0, 30.0, 0.0, 34.0], ['L', 0.0, 0.0],
   ]),
   const _Shape(_cBgSoft, [
     ['M', _w, 200.0], ['C', 130.0, 215.0, 120.0, 232.0, 118.0, 242.65], ['L', _w, 242.65], ['L', _w, 200.0],
   ]),
-  // Upper accent wave (sits just above the panel)
+  // Upper emerald wave (sits just above the panel)
   const _Shape(_cWave, [
     ['M', 0.0, 60.0], ['C', 42.0, 40.0, 100.0, 82.0, _w, 50.0],
     ['L', _w, 60.0], ['C', 100.0, 92.0, 42.0, 50.0, 0.0, 70.0], ['L', 0.0, 60.0],
@@ -211,7 +210,7 @@ class _StudentIdCardViewState extends State<StudentIdCardView> {
           _currentStudent.gender.toLowerCase() == 'female' ? 'D/O' : 'S/O',
           _currentStudent.fatherOrGuardianName.toUpperCase(),
         ),
-        MapEntry('CLASS', '${widget.className} - ${widget.sectionName}'.toUpperCase()),
+        MapEntry('CLASS', widget.className.toUpperCase()),
         MapEntry('ROLL NO', _currentStudent.rollNumber ?? '-'),
         MapEntry('ADMISSION NO', _currentStudent.admissionNumber),
       ];
@@ -236,7 +235,6 @@ class _StudentIdCardViewState extends State<StudentIdCardView> {
     final doc = pw.Document(title: 'Student ID Card - ${_currentStudent.fullName}');
     doc.addPage(
       pw.Page(
-        // Page == card. 1:1 on PVC card printers; on A4 print at "Actual size".
         pageFormat: const PdfPageFormat(_kW, _kH, marginAll: 0),
         build: (_) => pw.Container(
           width: _kW,
@@ -265,11 +263,11 @@ class _StudentIdCardViewState extends State<StudentIdCardView> {
                           child: pw.Column(
                             crossAxisAlignment: pw.CrossAxisAlignment.start,
                             children: [
-                              pw.Text(_schoolName, style: t(5.6, b: true, color: 0xFFFFFFFF), maxLines: 2),
+                              pw.Text(_schoolName, style: t(5.4, b: true, color: 0xFFFFFFFF, ls: 0.2), maxLines: 2),
                               pw.SizedBox(height: 1),
                               pw.Text(
                                 _emis.isNotEmpty ? 'EMIS CODE: $_emis' : 'STUDENT IDENTITY CARD',
-                                style: t(3.8, color: _cMint, ls: 0.3),
+                                style: t(3.6, color: _cMint, ls: 0.3),
                               ),
                             ],
                           ),
@@ -277,9 +275,7 @@ class _StudentIdCardViewState extends State<StudentIdCardView> {
                       ],
                     ),
                   ),
-                  pw.SizedBox(height: 5),
-                  pw.Text('STUDENT ID', style: t(10, color: _cMint, ls: 1.5)),
-                  pw.SizedBox(height: 3),
+                  pw.SizedBox(height: 6),
                   // Photo with gold ring
                   pw.Container(
                     width: _kPhoto,
@@ -295,7 +291,7 @@ class _StudentIdCardViewState extends State<StudentIdCardView> {
                             : pw.Container(
                                 color: const PdfColor.fromInt(_cRow),
                                 alignment: pw.Alignment.center,
-                                child: pw.Text(_initial, style: t(20, b: true, color: _cGreenText)),
+                                child: pw.Text(_initial, style: t(19, b: true, color: _cBrandText)),
                               ),
                       ),
                     ),
@@ -308,7 +304,10 @@ class _StudentIdCardViewState extends State<StudentIdCardView> {
                     alignment: pw.Alignment.center,
                     child: pw.FittedBox(
                       fit: pw.BoxFit.scaleDown,
-                      child: pw.Text(_currentStudent.fullName.toUpperCase(), style: t(9, b: true, color: _cGreenText)),
+                      child: pw.Text(
+                        _currentStudent.fullName.toUpperCase(),
+                        style: t(8.8, b: true, color: _cBrandText, ls: 0.3),
+                      ),
                     ),
                   ),
                   pw.SizedBox(height: 3),
@@ -327,11 +326,15 @@ class _StudentIdCardViewState extends State<StudentIdCardView> {
                                 ),
                                 child: pw.Row(
                                   children: [
-                                    pw.Text(r.key, style: t(4.4, b: true, color: _cGreenText, ls: 0.2)),
+                                    pw.Text(r.key, style: t(4.2, b: true, color: _cBrandText, ls: 0.2)),
                                     pw.SizedBox(width: 4),
                                     pw.Expanded(
-                                      child: pw.Text(r.value,
-                                          style: t(5, b: true), textAlign: pw.TextAlign.right, maxLines: 1),
+                                      child: pw.Text(
+                                        r.value,
+                                        style: t(4.8, b: true, color: _cInk),
+                                        textAlign: pw.TextAlign.right,
+                                        maxLines: 1,
+                                      ),
                                     ),
                                   ],
                                 ),
@@ -352,7 +355,7 @@ class _StudentIdCardViewState extends State<StudentIdCardView> {
                             children: [
                               pw.Text('SESSION', style: t(3.6, color: _cMint, ls: 0.4)),
                               pw.SizedBox(height: 1),
-                              pw.Text(_session, style: t(5.6, b: true, color: 0xFFFFFFFF)),
+                              pw.Text(_session, style: t(5.4, b: true, color: 0xFFFFFFFF)),
                             ],
                           ),
                         ),
@@ -402,7 +405,7 @@ class _StudentIdCardViewState extends State<StudentIdCardView> {
   Widget _buildCard(double s) {
     TextStyle t(double size, {bool b = false, int color = _cInk, double ls = 0}) => TextStyle(
           fontSize: size * s,
-          fontWeight: b ? FontWeight.w700 : FontWeight.w400,
+          fontWeight: b ? FontWeight.w800 : FontWeight.w500,
           color: Color(color),
           letterSpacing: ls * s,
           height: 1.15,
@@ -415,7 +418,7 @@ class _StudentIdCardViewState extends State<StudentIdCardView> {
         color: const Color(_cBg),
         borderRadius: BorderRadius.circular(_kRadius * s),
         boxShadow: [
-          BoxShadow(color: Colors.black.withValues(alpha: 0.25), blurRadius: 28, offset: const Offset(0, 12)),
+          BoxShadow(color: Colors.black.withValues(alpha: 0.22), blurRadius: 28, offset: const Offset(0, 12)),
         ],
       ),
       child: ClipRRect(
@@ -442,12 +445,16 @@ class _StudentIdCardViewState extends State<StudentIdCardView> {
                         child: Column(
                           crossAxisAlignment: CrossAxisAlignment.start,
                           children: [
-                            Text(_schoolName,
-                                style: t(5.6, b: true, color: 0xFFFFFFFF), maxLines: 2, overflow: TextOverflow.ellipsis),
+                            Text(
+                              _schoolName,
+                              style: t(5.4, b: true, color: 0xFFFFFFFF, ls: 0.2),
+                              maxLines: 2,
+                              overflow: TextOverflow.ellipsis,
+                            ),
                             SizedBox(height: 1 * s),
                             Text(
                               _emis.isNotEmpty ? 'EMIS CODE: $_emis' : 'STUDENT IDENTITY CARD',
-                              style: t(3.8, color: _cMint, ls: 0.3),
+                              style: t(3.6, color: _cMint, ls: 0.3),
                               maxLines: 1,
                               overflow: TextOverflow.ellipsis,
                             ),
@@ -457,9 +464,7 @@ class _StudentIdCardViewState extends State<StudentIdCardView> {
                     ],
                   ),
                 ),
-                SizedBox(height: 5 * s),
-                Text('STUDENT ID', style: t(10, color: _cMint, ls: 1.5)),
-                SizedBox(height: 3 * s),
+                SizedBox(height: 6 * s),
                 // Photo with gold ring
                 Container(
                   width: _kPhoto * s,
@@ -475,7 +480,7 @@ class _StudentIdCardViewState extends State<StudentIdCardView> {
                           : Container(
                               color: const Color(_cRow),
                               alignment: Alignment.center,
-                              child: Text(_initial, style: t(20, b: true, color: _cGreenText)),
+                              child: Text(_initial, style: t(19, b: true, color: _cBrandText)),
                             ),
                     ),
                   ),
@@ -488,7 +493,10 @@ class _StudentIdCardViewState extends State<StudentIdCardView> {
                   alignment: Alignment.center,
                   child: FittedBox(
                     fit: BoxFit.scaleDown,
-                    child: Text(_currentStudent.fullName.toUpperCase(), style: t(9, b: true, color: _cGreenText)),
+                    child: Text(
+                      _currentStudent.fullName.toUpperCase(),
+                      style: t(8.8, b: true, color: _cBrandText, ls: 0.3),
+                    ),
                   ),
                 ),
                 SizedBox(height: 3 * s),
@@ -507,14 +515,16 @@ class _StudentIdCardViewState extends State<StudentIdCardView> {
                               ),
                               child: Row(
                                 children: [
-                                  Text(r.key, style: t(4.4, b: true, color: _cGreenText, ls: 0.2)),
+                                  Text(r.key, style: t(4.2, b: true, color: _cBrandText, ls: 0.2)),
                                   SizedBox(width: 4 * s),
                                   Expanded(
-                                    child: Text(r.value,
-                                        style: t(5, b: true),
-                                        textAlign: TextAlign.right,
-                                        maxLines: 1,
-                                        overflow: TextOverflow.ellipsis),
+                                    child: Text(
+                                      r.value,
+                                      style: t(4.8, b: true, color: _cInk),
+                                      textAlign: TextAlign.right,
+                                      maxLines: 1,
+                                      overflow: TextOverflow.ellipsis,
+                                    ),
                                   ),
                                 ],
                               ),
@@ -535,7 +545,7 @@ class _StudentIdCardViewState extends State<StudentIdCardView> {
                           children: [
                             Text('SESSION', style: t(3.6, color: _cMint, ls: 0.4)),
                             SizedBox(height: 1 * s),
-                            Text(_session, style: t(5.6, b: true, color: 0xFFFFFFFF)),
+                            Text(_session, style: t(5.4, b: true, color: 0xFFFFFFFF)),
                           ],
                         ),
                       ),
@@ -623,17 +633,29 @@ class _StudentIdCardViewState extends State<StudentIdCardView> {
     final s = previewW / _kW;
 
     return Scaffold(
-      backgroundColor: const Color(0xFFE2E8F0),
+      backgroundColor: const Color(0xFFF1F5F9),
       appBar: AppBar(
-        title: const Text('Student ID Card'),
-        backgroundColor: AppColors.primaryDark,
-        foregroundColor: Colors.white,
+        title: const Text(
+          'Student QR ID Card',
+          style: TextStyle(fontSize: 16, fontWeight: FontWeight.w800, color: Color(0xFF0F172A)),
+        ),
+        backgroundColor: Colors.white,
+        foregroundColor: const Color(0xFF0F172A),
+        elevation: 0,
         actions: [
           IconButton(
-            icon: const Icon(Icons.refresh_rounded),
+            icon: Container(
+              padding: const EdgeInsets.all(6),
+              decoration: BoxDecoration(
+                color: const Color(0xFFF1F5F9),
+                borderRadius: BorderRadius.circular(8),
+              ),
+              child: const Icon(Icons.refresh_rounded, size: 18, color: Color(0xFF0F172A)),
+            ),
             tooltip: 'Rotate / Replace Lost QR Code',
             onPressed: () => _confirmRotateQr(context),
           ),
+          const SizedBox(width: 8),
         ],
       ),
       body: Center(
@@ -645,7 +667,7 @@ class _StudentIdCardViewState extends State<StudentIdCardView> {
               _buildCard(s),
               const SizedBox(height: 12),
               const Text(
-                'CR80 standard  •  54 × 85.6 mm  •  Portrait',
+                'CR80 Standard  •  54 × 85.6 mm  •  KPESED Official Card',
                 style: TextStyle(fontSize: 11, color: Color(0xFF64748B), fontWeight: FontWeight.w600),
               ),
               const SizedBox(height: 18),

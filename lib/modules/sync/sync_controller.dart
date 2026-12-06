@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:math';
 import 'package:connectivity_plus/connectivity_plus.dart';
 import 'package:flutter/widgets.dart';
 import 'package:get/get.dart';
@@ -36,10 +37,14 @@ class SyncController extends GetxController with WidgetsBindingObserver {
   StreamSubscription? _connectivitySub;
   Timer? _autoSyncTimer;
   Timer? _debounceTimer;
+  Timer? _jitterTimer;
+  final Random _rng = Random();
   bool _hasPendingSyncRequest = false;
   bool _pendingRequestNeedsPull = false;
   DateTime? _lastPullTime;
+  DateTime? _lastFailureAt;
   int _consecutiveFailures = 0;
+  bool _shownAuthExpiredWarning = false;
 
   /// Cooldown between automatic delta pulls on app resume / network reconnect (30 minutes)
   /// so brief app switches or network blips never spam Cloudflare D1 reads.
@@ -64,6 +69,15 @@ class SyncController extends GetxController with WidgetsBindingObserver {
     });
 
     refreshQueueAndConflicts();
+
+    // Check initial connectivity state immediately on startup
+    Connectivity().checkConnectivity().then((List<ConnectivityResult> results) {
+      final isConnected = results.any((r) => r != ConnectivityResult.none);
+      isOnlineNetwork.value = isConnected;
+      if (!isConnected && pendingCount.value > 0) {
+        status.value = SyncStatus.offline;
+      }
+    });
 
     // Listen to real-time network connectivity changes (important for rural areas)
     _connectivitySub = Connectivity().onConnectivityChanged.listen((List<ConnectivityResult> results) {
@@ -129,6 +143,7 @@ class SyncController extends GetxController with WidgetsBindingObserver {
     syncRepository.onMutationEnqueued = null;
     _connectivitySub?.cancel();
     _debounceTimer?.cancel();
+    _jitterTimer?.cancel();
     _sub?.cancel();
     _autoSyncTimer?.cancel();
     super.onClose();
@@ -149,8 +164,23 @@ class SyncController extends GetxController with WidgetsBindingObserver {
     });
   }
 
+  /// Jittered Pull for FCM Broadcasts:
+  /// Spreads incoming push-triggered pulls randomly over 1–5 seconds so a school-wide
+  /// notification never causes a thundering herd against Cloudflare D1.
+  void scheduleJitteredPull() {
+    if (_jitterTimer?.isActive ?? false) return;
+    final delayMs = 1000 + _rng.nextInt(4000);
+    _jitterTimer = Timer(Duration(milliseconds: delayMs), () {
+      syncNow(silent: true);
+    });
+  }
+
   Future<void> refreshQueueAndConflicts() async {
-    queueItems.assignAll(await syncRepository.getAllQueueItems(limit: 50));
+    final items = await syncRepository.getAllQueueItems(limit: 100);
+    queueItems.assignAll(items);
+    pendingCount.value = items
+        .where((e) => (e.status == 'pending' || e.status == 'failed') && e.retryCount < 10)
+        .length;
     conflicts.assignAll(await syncRepository.getUnresolvedConflicts());
   }
 
@@ -181,11 +211,11 @@ class SyncController extends GetxController with WidgetsBindingObserver {
       return;
     }
 
-    // Exponential backoff guard for flaky rural 2G/3G networks when silent
-    if (silent && _consecutiveFailures >= 3) {
-      final backoffSeconds = (1 << _consecutiveFailures.clamp(1, 6)) * 5;
-      if (lastSyncedAt.value != null &&
-          DateTime.now().difference(lastSyncedAt.value!).inSeconds < backoffSeconds) {
+    // Exponential backoff with random jitter for flaky rural 2G/3G networks or backend outages
+    if (silent && _consecutiveFailures >= 3 && _lastFailureAt != null) {
+      final baseSeconds = (1 << _consecutiveFailures.clamp(1, 6)) * 5;
+      final jitterSeconds = _rng.nextInt((baseSeconds * 0.25).ceil().clamp(1, 30));
+      if (DateTime.now().difference(_lastFailureAt!).inSeconds < (baseSeconds + jitterSeconds)) {
         return;
       }
     }
@@ -207,7 +237,7 @@ class SyncController extends GetxController with WidgetsBindingObserver {
       }
 
       final pushed = await syncRepository.pushPending();
-      await syncRepository.syncPendingLocalMedia(schoolId);
+      final uploadedMedia = await syncRepository.syncPendingLocalMedia(schoolId);
       int pulled = 0;
       if (!pushOnly || forceFull) {
         pulled = await syncRepository.pullLatest(schoolId, forceFull: forceFull);
@@ -218,7 +248,10 @@ class SyncController extends GetxController with WidgetsBindingObserver {
       }
       await refreshQueueAndConflicts();
 
-      if (pulled > 0 || forceFull) {
+      // Only reload UI controllers when remote data changed or media URLs were upgraded
+      // (avoid unnecessary SQLite reloads on plain optimistic pushOnly writes).
+      if (uploadedMedia > 0 || pulled > 0 || forceFull) {
+        await auth.loadCachedSession();
         if (Get.isRegistered<AttendanceController>()) {
           final attCtrl = Get.find<AttendanceController>();
           if (attCtrl.classesList.isEmpty) {
@@ -236,6 +269,7 @@ class SyncController extends GetxController with WidgetsBindingObserver {
       }
 
       _consecutiveFailures = 0;
+      _lastFailureAt = null;
       lastSyncedAt.value = DateTime.now();
       status.value = pendingCount.value == 0 ? SyncStatus.success : SyncStatus.idle;
       final timeStr = '${DateTime.now().hour.toString().padLeft(2, '0')}:${DateTime.now().minute.toString().padLeft(2, '0')}';
@@ -263,10 +297,23 @@ class SyncController extends GetxController with WidgetsBindingObserver {
       }
     } catch (e) {
       _consecutiveFailures++;
-      status.value = SyncStatus.offline;
-      lastSyncMessage.value = 'Offline: changes safely queued in local SQLite outbox';
+      _lastFailureAt = DateTime.now();
+      final isAuthExpired = e.toString().toLowerCase().contains('http 401');
+      status.value = isAuthExpired ? SyncStatus.error : SyncStatus.offline;
+      lastSyncMessage.value = isAuthExpired
+          ? 'Session expired. Please sign in again to resume cloud sync.'
+          : 'Offline: changes safely queued in local SQLite outbox';
       await refreshQueueAndConflicts();
-      if (!silent) {
+      if (isAuthExpired) {
+        if (!_shownAuthExpiredWarning && Get.overlayContext != null) {
+          _shownAuthExpiredWarning = true;
+          Get.snackbar(
+            'Session Expired',
+            'Please sign in again to resume cloud sync. Your local changes are safe.',
+            snackPosition: SnackPosition.BOTTOM,
+          );
+        }
+      } else if (!silent && Get.overlayContext != null) {
         Get.snackbar(
           'Working Offline',
           'Changes are safely persisted in SQLite outbox and will sync automatically when connectivity returns.',

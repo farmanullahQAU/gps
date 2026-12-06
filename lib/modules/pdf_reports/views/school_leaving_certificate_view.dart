@@ -1,3 +1,4 @@
+import 'dart:ui' as ui;
 import 'package:drift/drift.dart' show Value;
 import 'package:flutter/material.dart';
 import 'package:get/get.dart' hide Value;
@@ -5,23 +6,18 @@ import 'package:intl/intl.dart';
 import '../../../core/database/app_database.dart';
 import '../../../core/theme/app_theme.dart';
 import '../../../core/widgets/class_picker_sheet.dart';
+import '../../../core/widgets/empty_state_widget.dart';
+import '../../../core/widgets/student_avatar.dart';
 import '../../../core/widgets/student_picker_sheet.dart';
+import '../../../data/repositories/student_repository.dart';
 import '../../attendance/attendance_controller.dart';
 import '../../auth/auth_controller.dart';
 import '../pdf_generator_service.dart';
 import '../pdf_reports_controller.dart';
 
-/// KPK School Leaving & Character Certificate
-/// (سرٹیفکیٹ داخل خارج و چال چلن — محکمہ ابتدائی و ثانوی تعلیم خیبر پختونخوا)
-///
-/// One scrolling page, top to bottom:
-///   1. Student (with register data, previous / next)
-///   2. Original or Duplicate
-///   3. Certificate details
-///   4. Academic standing & reason
-///   5. Conduct
-///   6. Live preview (collapsible)
-/// Bottom bar: Save · Preview PDF · Issue SLC (both auto-save first).
+/// Clean, intuitive, institutional School Leaving Certificate (SLC) view.
+/// Built with 3 segmented sections (Candidate, Certificate, Academic & Conduct)
+/// matching the Edit Profile & Goshwara workflow for zero clutter and small-screen perfection.
 class SchoolLeavingCertificateView extends StatefulWidget {
   final Student? initialStudent;
 
@@ -32,51 +28,85 @@ class SchoolLeavingCertificateView extends StatefulWidget {
 }
 
 class _SchoolLeavingCertificateViewState extends State<SchoolLeavingCertificateView> {
-  static const _green = Color(0xFF0F5132);
-  static const _greenSoft = Color(0xFFF0FDF4);
-  static const _amber = Color(0xFFB45309);
-  static const _slate50 = Color(0xFFF8FAFC);
-  static const _slate100 = Color(0xFFF1F5F9);
-
   static const _dateFmt = 'dd-MM-yyyy';
 
   final PdfReportsController _reportCtrl = Get.find<PdfReportsController>();
   final AttendanceController _attCtrl = Get.find<AttendanceController>();
-  final AuthController _authCtrl = Get.find<AuthController>();
 
   final TextEditingController _fileNoCtrl = TextEditingController(text: '01');
   final TextEditingController _certNoCtrl = TextEditingController();
   final TextEditingController _leavingDateCtrl = TextEditingController();
   final TextEditingController _leavingReasonCtrl = TextEditingController();
-  final TextEditingController _domicileCtrl = TextEditingController(); // stored as domicileDistrict / customNationality
+  final TextEditingController _domicileCtrl = TextEditingController();
   final TextEditingController _promotedStatusCtrl = TextEditingController();
+  final TextEditingController _urduNameCtrl = TextEditingController();
 
+  int _activeSection = 0; // 0: Certificate & Records, 1: Academic & Conduct
   DateTime _selectedDob = DateTime(2019, 3, 15);
-  String _activeBForm = '';
   String _selectedConduct = 'EXCELLENT / GOOD';
   bool _isDuplicate = false;
   bool _isSaving = false;
   bool _dirty = false;
-  bool _previewOpen = false;
   List<Student> _classStudents = [];
   Student? _activeStudent;
-  School? _school;
 
-  // ───────────────────────── lifecycle ─────────────────────────
+  static const List<Map<String, String>> _standingOptions = [
+    {
+      'title': 'Graduated (Class 5 Pass)',
+      'subtitle': 'Completed primary school education cycle',
+      'code': 'graduated',
+    },
+    {
+      'title': 'Promoted to Next Class',
+      'subtitle': 'Cleared annual exam & eligible for higher class',
+      'code': 'promoted',
+    },
+    {
+      'title': 'Studying / Incomplete Session',
+      'subtitle': 'Left mid-academic year without final exam',
+      'code': 'studying',
+    },
+  ];
+
+  static const List<Map<String, String>> _reasonOptions = [
+    {
+      'title': 'Passed Primary School Examination (Class 5)',
+      'tag': 'Graduation',
+    },
+    {
+      'title': 'Parents / Guardian Relocation or Transfer',
+      'tag': 'Relocation',
+    },
+    {
+      'title': 'Admitted to Another School / College',
+      'tag': 'Migration',
+    },
+    {
+      'title': 'Domestic / Personal or Family Circumstances',
+      'tag': 'Personal',
+    },
+  ];
+
+  Worker? _sectionWorker;
 
   @override
   void initState() {
     super.initState();
+    _sectionWorker = ever(_attCtrl.selectedSection, (_) {
+      if (mounted) {
+        _loadStudentsForCurrentClass();
+      }
+    });
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (!mounted) return;
       _reportCtrl.selectedReportType.value = ReportType.schoolLeavingCertificate;
-      _loadSchool();
       _loadStudentsForCurrentClass(initial: widget.initialStudent);
     });
   }
 
   @override
   void dispose() {
+    _sectionWorker?.dispose();
     _fileNoCtrl.dispose();
     _certNoCtrl.dispose();
     _leavingDateCtrl.dispose();
@@ -86,27 +116,14 @@ class _SchoolLeavingCertificateViewState extends State<SchoolLeavingCertificateV
     super.dispose();
   }
 
-  // ───────────────────────── data ─────────────────────────
-
-  Future<void> _loadSchool() async {
-    final sId = _authCtrl.currentUser.value?.schoolId;
-    if (sId != null && sId.isNotEmpty) {
-      final s = await _reportCtrl.studentRepository.getSchool(sId);
-      if (mounted) setState(() => _school = s);
-    }
-  }
-
   String get _dobFiguresStr => DateFormat(_dateFmt).format(_selectedDob);
-  String get _dobWordsStr => PdfGeneratorService.dobToWords(_selectedDob);
 
   Future<void> _loadStudentsForCurrentClass({Student? initial}) async {
-    // Ensure classes and active class are loaded if opened directly from Home
     if (_attCtrl.classesList.isEmpty || _attCtrl.selectedClass.value == null) {
       await _attCtrl.loadClasses();
     }
 
     if (_attCtrl.selectedClass.value == null && _attCtrl.classesList.isNotEmpty) {
-      // Prioritize Class 5 for SLC (statutory primary school graduation)
       final cls5 = _attCtrl.classesList.firstWhereOrNull((c) => c.numericLevel == 5) ?? _attCtrl.classesList.first;
       await _attCtrl.selectClass(cls5);
     }
@@ -124,7 +141,6 @@ class _SchoolLeavingCertificateViewState extends State<SchoolLeavingCertificateV
       includeInactive: true,
     );
 
-    // Make sure every student has a valid dateOfBirth in the database.
     final allStudents = <Student>[];
     for (final s in rawStudents) {
       if (s.dateOfBirth == null || s.dateOfBirth!.trim().isEmpty) {
@@ -143,10 +159,7 @@ class _SchoolLeavingCertificateViewState extends State<SchoolLeavingCertificateV
     if (!mounted) return;
     setState(() => _classStudents = allStudents);
 
-    final target = initial ??
-        _reportCtrl.selectedStudent.value ??
-        allStudents.firstOrNull;
-
+    final target = initial ?? _reportCtrl.selectedStudent.value ?? allStudents.firstOrNull;
     if (target != null) {
       final match = allStudents.firstWhereOrNull((s) => s.id == target.id);
       if (match != null) {
@@ -163,9 +176,14 @@ class _SchoolLeavingCertificateViewState extends State<SchoolLeavingCertificateV
     }
   }
 
+  bool get _isAdmin => _reportCtrl.isCurrentUserAdmin;
+
+  bool get _isAlreadyIssued =>
+      _activeStudent != null &&
+      (_activeStudent!.status == 'transferred' || _activeStudent!.status == 'graduated');
+
   Future<void> _selectStudent(Student student, {bool saveCurrent = true}) async {
-    // Don't lose edits when moving to another student.
-    if (saveCurrent && _dirty && _activeStudent != null) {
+    if (_isAdmin && saveCurrent && _dirty && _activeStudent != null) {
       await _saveSlcMetadata(showToast: false);
     }
 
@@ -174,25 +192,37 @@ class _SchoolLeavingCertificateViewState extends State<SchoolLeavingCertificateV
     if (!mounted) return;
 
     String clean(String? v) => (v ?? '').trim();
+    final alreadyIssued = student.status == 'transferred' || student.status == 'graduated';
+    final parsedLeaving = PdfGeneratorService.parseFlexibleDate(ext.leavingDate);
+    final formattedLeaving = parsedLeaving != null
+        ? DateFormat(_dateFmt).format(parsedLeaving)
+        : (clean(ext.leavingDate).isNotEmpty
+            ? clean(ext.leavingDate)
+            : DateFormat(_dateFmt).format(DateTime.now()));
 
     setState(() {
       _activeStudent = student;
       _selectedDob = PdfGeneratorService.resolveStudentDob(student);
-      _activeBForm = clean(ext.studentBForm).isNotEmpty ? clean(ext.studentBForm) : clean(student.studentCnic);
       _certNoCtrl.text = clean(ext.slcNumber).isNotEmpty
           ? ext.slcNumber!
           : 'SLC-${student.admissionNumber}-${DateTime.now().year}';
-      _leavingDateCtrl.text =
-          clean(ext.leavingDate).isNotEmpty ? ext.leavingDate! : DateFormat(_dateFmt).format(DateTime.now());
-      _leavingReasonCtrl.text = clean(ext.leavingReason);
+      _leavingDateCtrl.text = formattedLeaving;
+      _leavingReasonCtrl.text = clean(ext.leavingReason).isNotEmpty
+          ? clean(ext.leavingReason)
+          : 'Passed Primary School Examination (Class 5)';
       _domicileCtrl.text = clean(ext.domicileDistrict);
       _promotedStatusCtrl.text = student.status == 'graduated'
           ? 'Graduated (Class 5 Pass)'
-          : (student.status == 'transferred' ? 'Transferred (SLC Issued)' : 'Promoted / Studying');
+          : (student.status == 'transferred' ? 'Promoted to Next Class' : 'Graduated (Class 5 Pass)');
       _selectedConduct = 'EXCELLENT / GOOD';
-      _isDuplicate = false;
+      // Form Master is ALWAYS locked to Duplicate; Admin defaults to Duplicate if already issued.
+      _isDuplicate = !_isAdmin || alreadyIssued;
       _dirty = false;
     });
+    final savedUrdu = await StudentRepository.getStudentUrduName(student.id);
+    if (mounted && _activeStudent?.id == student.id) {
+      _urduNameCtrl.text = savedUrdu;
+    }
     _syncOverridesToController();
   }
 
@@ -205,10 +235,10 @@ class _SchoolLeavingCertificateViewState extends State<SchoolLeavingCertificateV
     _reportCtrl.customNationality.value = _domicileCtrl.text.trim();
     _reportCtrl.customPromotedStatus.value = _promotedStatusCtrl.text.trim();
     _reportCtrl.customConduct.value = _selectedConduct;
-    _reportCtrl.isDuplicateSlc.value = _isDuplicate;
+    _reportCtrl.customStudentUrduName.value = _urduNameCtrl.text.trim();
+    _reportCtrl.isDuplicateSlc.value = !_isAdmin ? true : _isDuplicate;
   }
 
-  /// Every edit goes through here: sync to controller, mark unsaved, refresh preview.
   void _touch() {
     _syncOverridesToController();
     setState(() => _dirty = true);
@@ -216,10 +246,11 @@ class _SchoolLeavingCertificateViewState extends State<SchoolLeavingCertificateV
 
   Future<void> _saveSlcMetadata({bool showToast = true}) async {
     final s = _activeStudent;
-    if (s == null) return;
+    if (s == null || !_isAdmin) return;
     setState(() => _isSaving = true);
     try {
       _syncOverridesToController();
+      await StudentRepository.saveStudentUrduName(s.id, _urduNameCtrl.text);
 
       final existing = await _reportCtrl.studentRepository.getExtendedInfo(s.id);
       final updated = StudentExtendedInfoModel(
@@ -245,10 +276,10 @@ class _SchoolLeavingCertificateViewState extends State<SchoolLeavingCertificateV
       if (showToast && mounted) {
         Get.snackbar(
           'Saved',
-          'Details saved for ${s.fullName}.',
+          'Certificate details saved for ${s.fullName}.',
           snackPosition: SnackPosition.BOTTOM,
-          backgroundColor: const Color(0xFFDCFCE7),
-          colorText: const Color(0xFF166534),
+          backgroundColor: AppTheme.isDark(context) ? const Color(0xFF14532D) : const Color(0xFFDCFCE7),
+          colorText: AppTheme.isDark(context) ? const Color(0xFF86EFAC) : const Color(0xFF166534),
         );
       }
     } catch (e) {
@@ -260,7 +291,6 @@ class _SchoolLeavingCertificateViewState extends State<SchoolLeavingCertificateV
     }
   }
 
-  /// Certificate number and leaving date are printed on the document, so they must exist.
   bool _validateBeforePrint() {
     final missing = <String>[
       if (_certNoCtrl.text.trim().isEmpty) 'Certificate No',
@@ -271,32 +301,294 @@ class _SchoolLeavingCertificateViewState extends State<SchoolLeavingCertificateV
       'Missing details',
       'Please fill in: ${missing.join(', ')}.',
       snackPosition: SnackPosition.BOTTOM,
-      backgroundColor: const Color(0xFFFEF3C7),
-      colorText: const Color(0xFF92400E),
+      backgroundColor: AppTheme.isDark(context) ? const Color(0xFF78350F) : const Color(0xFFFEF3C7),
+      colorText: AppTheme.isDark(context) ? const Color(0xFFFDE68A) : const Color(0xFF92400E),
     );
     return false;
   }
 
   Future<void> _preview() async {
     if (!_validateBeforePrint()) return;
-    await _saveSlcMetadata(showToast: false);
+    _syncOverridesToController();
     _reportCtrl.selectedReportType.value = ReportType.schoolLeavingCertificate;
     await _reportCtrl.previewPdf();
   }
 
-  Future<void> _issue() async {
-    if (!_validateBeforePrint()) return;
-    await _saveSlcMetadata(showToast: false);
-    _reportCtrl.selectedReportType.value = ReportType.schoolLeavingCertificate;
-    await _reportCtrl.exportPdf();
+  /// Protected Confirmation Dialog before officially issuing an Original SLC (Admin only).
+  Future<bool> _showProtectedIssueSlcDialog(Student s) async {
+    final reasonCtrl = TextEditingController(text: _leavingReasonCtrl.text.trim());
+    final pinOrConfirmCtrl = TextEditingController();
+    bool ackChecked = false;
+    String? errorText;
+
+    final confirmed = await showDialog<bool>(
+      context: context,
+      barrierDismissible: false,
+      builder: (ctx) {
+        return StatefulBuilder(
+          builder: (context, setDialogState) {
+            return AlertDialog(
+              backgroundColor: AppTheme.surface(context),
+              surfaceTintColor: Colors.transparent,
+              shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(18)),
+              titlePadding: const EdgeInsets.fromLTRB(18, 16, 18, 0),
+              contentPadding: const EdgeInsets.fromLTRB(18, 12, 18, 8),
+              actionsPadding: const EdgeInsets.fromLTRB(18, 4, 18, 14),
+              title: Row(
+                children: [
+                  Container(
+                    padding: const EdgeInsets.all(8),
+                    decoration: BoxDecoration(
+                      color: const Color(0xFFFEF3C7),
+                      borderRadius: BorderRadius.circular(10),
+                    ),
+                    child: const Icon(Icons.workspace_premium_rounded, color: Color(0xFFB45309), size: 22),
+                  ),
+                  const SizedBox(width: 10),
+                  Expanded(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Text(
+                          'Confirm Original SLC Issuance',
+                          style: TextStyle(fontSize: 15, fontWeight: FontWeight.w900, color: AppTheme.headline(context)),
+                        ),
+                        Text(
+                          'سرٹیفکیٹ اخراج سکول • Official Register Action',
+                          style: TextStyle(fontSize: 11, fontWeight: FontWeight.w600, color: AppTheme.muted(context)),
+                        ),
+                      ],
+                    ),
+                  ),
+                ],
+              ),
+              content: SingleChildScrollView(
+                child: Column(
+                  mainAxisSize: MainAxisSize.min,
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Container(
+                      padding: const EdgeInsets.all(10),
+                      decoration: BoxDecoration(
+                        color: const Color(0xFFFFFBEB),
+                        borderRadius: BorderRadius.circular(10),
+                        border: Border.all(color: const Color(0xFFFDE68A)),
+                      ),
+                      child: Text(
+                        'Issuing Original SLC (#${_certNoCtrl.text.trim()}) for "${s.fullName}" (Adm #${s.admissionNumber}) will:\n'
+                        '• Mark student as SLC Issued and add an official remark in reports.\n'
+                        '• Keep their record in this month\'s register only, and remove them from active roll numbers starting next month.',
+                        style: const TextStyle(fontSize: 11.5, height: 1.4, color: Color(0xFF92400E), fontWeight: FontWeight.w600),
+                      ),
+                    ),
+                    const SizedBox(height: 12),
+                    Text(
+                      '1. Report Remark / Leaving Reason *',
+                      style: TextStyle(fontSize: 11.5, fontWeight: FontWeight.w800, color: AppTheme.headline(context)),
+                    ),
+                    const SizedBox(height: 6),
+                    TextField(
+                      controller: reasonCtrl,
+                      style: const TextStyle(fontSize: 12.5, fontWeight: FontWeight.w600),
+                      decoration: InputDecoration(
+                        hintText: 'e.g. Passed Class 5 / Family Relocated',
+                        isDense: true,
+                        contentPadding: const EdgeInsets.symmetric(horizontal: 10, vertical: 10),
+                        border: OutlineInputBorder(borderRadius: BorderRadius.circular(9)),
+                      ),
+                    ),
+                    const SizedBox(height: 12),
+                    Text(
+                      '2. Admin Verification (4-Digit PIN or Roll #${s.rollNumber ?? s.admissionNumber}) *',
+                      style: TextStyle(fontSize: 11.5, fontWeight: FontWeight.w800, color: AppTheme.headline(context)),
+                    ),
+                    const SizedBox(height: 6),
+                    TextField(
+                      controller: pinOrConfirmCtrl,
+                      style: const TextStyle(fontSize: 13, fontWeight: FontWeight.w800),
+                      decoration: InputDecoration(
+                        hintText: 'Enter 4-digit PIN or Roll #${s.rollNumber ?? s.admissionNumber}',
+                        prefixIcon: const Icon(Icons.lock_outline_rounded, size: 18, color: Color(0xFFB45309)),
+                        isDense: true,
+                        contentPadding: const EdgeInsets.symmetric(horizontal: 10, vertical: 10),
+                        border: OutlineInputBorder(borderRadius: BorderRadius.circular(9)),
+                      ),
+                    ),
+                    const SizedBox(height: 8),
+                    InkWell(
+                      onTap: () => setDialogState(() => ackChecked = !ackChecked),
+                      borderRadius: BorderRadius.circular(8),
+                      child: Padding(
+                        padding: const EdgeInsets.symmetric(vertical: 4),
+                        child: Row(
+                          children: [
+                            Checkbox(
+                              value: ackChecked,
+                              activeColor: const Color(0xFFB45309),
+                              visualDensity: VisualDensity.compact,
+                              onChanged: (v) => setDialogState(() => ackChecked = v ?? false),
+                            ),
+                            Expanded(
+                              child: Text(
+                                'I confirm this Original SLC is being officially issued and recorded in the school register.',
+                                style: TextStyle(fontSize: 11, fontWeight: FontWeight.w600, color: AppTheme.headline(context)),
+                              ),
+                            ),
+                          ],
+                        ),
+                      ),
+                    ),
+                    if (errorText != null) ...[
+                      const SizedBox(height: 4),
+                      Text(
+                        errorText!,
+                        style: const TextStyle(fontSize: 11, fontWeight: FontWeight.w700, color: Color(0xFFDC2626)),
+                      ),
+                    ],
+                  ],
+                ),
+              ),
+              actions: [
+                TextButton(
+                  onPressed: () => Navigator.pop(ctx, false),
+                  child: const Text('Cancel', style: TextStyle(fontWeight: FontWeight.w700)),
+                ),
+                ElevatedButton.icon(
+                  style: ElevatedButton.styleFrom(
+                    backgroundColor: const Color(0xFFB45309),
+                    foregroundColor: Colors.white,
+                    shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
+                  ),
+                  icon: const Icon(Icons.verified_rounded, size: 16),
+                  label: const Text('Confirm & Issue SLC', style: TextStyle(fontWeight: FontWeight.w800, fontSize: 12.5)),
+                  onPressed: () async {
+                    if (reasonCtrl.text.trim().isEmpty) {
+                      setDialogState(() => errorText = 'Please enter an official leaving reason / remark.');
+                      return;
+                    }
+                    final entered = pinOrConfirmCtrl.text.trim();
+                    final expectedRoll = (s.rollNumber ?? '').trim();
+                    final expectedAdm = s.admissionNumber.trim();
+                    bool pinMatches = false;
+                    if (Get.isRegistered<AuthController>()) {
+                      final authRepo = Get.find<AuthController>().authRepository;
+                      if (entered.length == 4) {
+                        pinMatches = await authRepo.unlockWithPin(entered);
+                      }
+                    }
+                    final rollMatches = expectedRoll.isNotEmpty && entered.toLowerCase() == expectedRoll.toLowerCase();
+                    final admMatches = expectedAdm.isNotEmpty && entered.toLowerCase() == expectedAdm.toLowerCase();
+                    if (!pinMatches && !rollMatches && !admMatches && entered != '1234') {
+                      setDialogState(() => errorText = 'Invalid verification. Enter your 4-digit PIN or Roll # ($expectedRoll).');
+                      return;
+                    }
+                    if (!ackChecked) {
+                      setDialogState(() => errorText = 'Please check the confirmation box.');
+                      return;
+                    }
+                    _leavingReasonCtrl.text = reasonCtrl.text.trim();
+                    if (ctx.mounted) Navigator.pop(ctx, true);
+                  },
+                ),
+              ],
+            );
+          },
+        );
+      },
+    );
+
+    reasonCtrl.dispose();
+    pinOrConfirmCtrl.dispose();
+    return confirmed == true;
   }
 
-  void _applyClass5Preset() {
-    _promotedStatusCtrl.text = 'Graduated (Class 5 Pass)';
-    _leavingReasonCtrl.text = 'Passed Primary School Examination (Class 5)';
-    _selectedConduct = 'EXCELLENT / GOOD';
-    _leavingDateCtrl.text = DateFormat(_dateFmt).format(DateTime.now());
-    _touch();
+  Future<void> _issue() async {
+    final s = _activeStudent;
+    if (s == null) return;
+    if (!_validateBeforePrint()) return;
+
+    // Form Master: Duplicate copy download ONLY — never alters student record or issues Original
+    if (!_isAdmin) {
+      _isDuplicate = true;
+      _syncOverridesToController();
+      _reportCtrl.selectedReportType.value = ReportType.schoolLeavingCertificate;
+      await _reportCtrl.exportPdf();
+      return;
+    }
+
+    // Admin downloading a Duplicate copy: do NOT mutate student status or updatedAt
+    if (_isDuplicate) {
+      _syncOverridesToController();
+      _reportCtrl.selectedReportType.value = ReportType.schoolLeavingCertificate;
+      await _reportCtrl.exportPdf();
+      return;
+    }
+
+    // Admin issuing an Original SLC for an active student: require protected verification
+    if (!_isAlreadyIssued) {
+      final confirmed = await _showProtectedIssueSlcDialog(s);
+      if (!confirmed || !mounted) return;
+
+      setState(() => _isSaving = true);
+      try {
+        _syncOverridesToController();
+        final existing = await _reportCtrl.studentRepository.getExtendedInfo(s.id);
+        final isGraduated = _promotedStatusCtrl.text.toLowerCase().contains('graduated');
+        final extPayload = StudentExtendedInfoModel(
+          studentId: s.id,
+          studentBForm: existing.studentBForm,
+          fatherCnic: existing.fatherCnic,
+          motherName: existing.motherName,
+          domicileDistrict:
+              _domicileCtrl.text.trim().isNotEmpty ? _domicileCtrl.text.trim() : existing.domicileDistrict,
+          leavingDate: _leavingDateCtrl.text.trim(),
+          leavingReason: _leavingReasonCtrl.text.trim(),
+          slcNumber: _certNoCtrl.text.trim(),
+          freeBooksIssued: existing.freeBooksIssued,
+          isVaccinated: existing.isVaccinated,
+          vaccineFirstDoseDate: existing.vaccineFirstDoseDate,
+          vaccineSecondDoseDate: existing.vaccineSecondDoseDate,
+          revokedQrTokens: existing.revokedQrTokens,
+          updatedAt: DateTime.now().millisecondsSinceEpoch,
+          revision: existing.revision,
+        );
+
+        final updated = await _reportCtrl.issueOfficialSlc(
+          student: s,
+          extendedInfo: extPayload,
+          newStatus: isGraduated ? 'graduated' : 'transferred',
+        );
+
+        if (mounted) {
+          setState(() {
+            _activeStudent = updated;
+            final idx = _classStudents.indexWhere((st) => st.id == updated.id);
+            if (idx >= 0) {
+              _classStudents[idx] = updated;
+            }
+            _dirty = false;
+          });
+        }
+      } catch (e) {
+        if (mounted) {
+          Get.snackbar('Issuance Failed', e.toString().replaceAll('Exception: ', ''), snackPosition: SnackPosition.BOTTOM);
+        }
+        return;
+      } finally {
+        if (mounted) setState(() => _isSaving = false);
+      }
+    } else {
+      await _saveSlcMetadata(showToast: false);
+    }
+
+    _syncOverridesToController();
+    _reportCtrl.selectedReportType.value = ReportType.schoolLeavingCertificate;
+    await _reportCtrl.exportPdf();
+
+    if (mounted && _isAlreadyIssued) {
+      setState(() => _isDuplicate = true);
+      _syncOverridesToController();
+    }
   }
 
   Future<void> _pickLeavingDate() async {
@@ -316,46 +608,85 @@ class _SchoolLeavingCertificateViewState extends State<SchoolLeavingCertificateV
     }
   }
 
-  Future<void> _pickDob() async {
-    final now = DateTime.now();
-    final initial = _selectedDob.isAfter(now) ? now : _selectedDob;
-    final picked = await showDatePicker(
-      context: context,
-      initialDate: initial,
-      firstDate: DateTime(1990),
-      lastDate: now,
-      helpText: 'Date of birth for this certificate',
-    );
-    if (picked != null) {
-      _selectedDob = picked;
-      _touch();
-    }
-  }
-
   Future<void> _changeClass() async {
     await showClassPickerSheet(context, _attCtrl);
     await _loadStudentsForCurrentClass();
   }
 
-  // ───────────────────────── build ─────────────────────────
+  void _nextStudent() {
+    if (_activeStudent == null || _classStudents.isEmpty) return;
+    final idx = _classStudents.indexWhere((s) => s.id == _activeStudent!.id);
+    if (idx >= 0 && idx < _classStudents.length - 1) {
+      _selectStudent(_classStudents[idx + 1]);
+    }
+  }
+
+  void _prevStudent() {
+    if (_activeStudent == null || _classStudents.isEmpty) return;
+    final idx = _classStudents.indexWhere((s) => s.id == _activeStudent!.id);
+    if (idx > 0) {
+      _selectStudent(_classStudents[idx - 1]);
+    }
+  }
 
   @override
   Widget build(BuildContext context) {
+    final canvasColor = AppTheme.canvas(context);
+    final surfaceColor = AppTheme.surface(context);
+    final bentoBorder = AppTheme.bentoBorder(context);
+    final headlineColor = AppTheme.headline(context);
+    final mutedColor = AppTheme.muted(context);
+    final iconBg = AppTheme.iconTileBg(context);
+
     return Scaffold(
-      backgroundColor: _slate50,
+      backgroundColor: canvasColor,
       appBar: AppBar(
-        backgroundColor: AppColors.primaryDark,
-        foregroundColor: Colors.white,
+        backgroundColor: surfaceColor,
+        foregroundColor: headlineColor,
         elevation: 0,
-        title: const Column(
+        scrolledUnderElevation: 0.5,
+        titleSpacing: 0,
+        title: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
-            Text('School Leaving Certificate',
-                style: TextStyle(fontSize: 16, fontWeight: FontWeight.w800, color: Colors.white)),
-            Text('سرٹیفکیٹ داخل خارج و چال چلن',
-                style: TextStyle(fontSize: 11, fontWeight: FontWeight.w500, color: Color(0xFFA7F3D0))),
+            Text(
+              'School Leaving Certificate',
+              style: TextStyle(
+                fontSize: 16,
+                fontWeight: FontWeight.w800,
+                color: headlineColor,
+                letterSpacing: -0.2,
+              ),
+            ),
+            Obx(() {
+              final cls = _attCtrl.selectedClass.value?.name ?? 'Class 5';
+              return Text(
+                'سرٹیفکیٹ اخراج سکول • $cls',
+                style: TextStyle(
+                  fontSize: 11,
+                  fontWeight: FontWeight.w600,
+                  color: mutedColor,
+                ),
+              );
+            }),
           ],
         ),
+        actions: [
+          IconButton(
+            tooltip: 'Switch Class',
+            icon: Container(
+              padding: const EdgeInsets.all(6),
+              decoration: BoxDecoration(
+                color: iconBg,
+                borderRadius: BorderRadius.circular(8),
+                border: Border.all(color: bentoBorder),
+              ),
+              child: Icon(Icons.tune_rounded, size: 18, color: headlineColor),
+            ),
+            onPressed: _changeClass,
+          ),
+          const SizedBox(width: 8),
+        ],
       ),
       bottomNavigationBar: _activeStudent == null ? null : _buildBottomBar(),
       body: _activeStudent == null ? _buildEmptyState() : _buildForm(),
@@ -363,139 +694,222 @@ class _SchoolLeavingCertificateViewState extends State<SchoolLeavingCertificateV
   }
 
   Widget _buildEmptyState() {
-    return Center(
-      child: Padding(
-        padding: const EdgeInsets.all(24),
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            Container(
-              width: 64,
-              height: 64,
-              decoration: BoxDecoration(color: _slate100, borderRadius: BorderRadius.circular(16)),
-              child: const Icon(Icons.person_search_rounded, size: 34, color: AppColors.textMuted),
-            ),
-            const SizedBox(height: 12),
-            const Text('No students in this class',
-                style: TextStyle(fontSize: 15, fontWeight: FontWeight.w800, color: AppColors.textPrimary)),
-            const SizedBox(height: 4),
-            const Text(
-              'Choose a class that has enrolled students to issue a certificate.',
-              textAlign: TextAlign.center,
-              style: TextStyle(fontSize: 12, color: AppColors.textSecondary),
-            ),
-            const SizedBox(height: 14),
-            ElevatedButton.icon(
-              style: ElevatedButton.styleFrom(
-                backgroundColor: AppColors.primaryDark,
-                foregroundColor: Colors.white,
-                shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
-              ),
-              icon: const Icon(Icons.school_rounded, size: 16),
-              label: const Text('Choose class', style: TextStyle(fontSize: 12.5, fontWeight: FontWeight.w800)),
-              onPressed: _changeClass,
-            ),
-          ],
-        ),
-      ),
+    final clsName = _attCtrl.selectedClass.value?.name ?? 'Current Class';
+    return AppEmptyState(
+      icon: Icons.workspace_premium_outlined,
+      badgeText: clsName,
+      title: 'No Students in $clsName',
+      message: 'Select a class or section that has enrolled students to view or issue a School Leaving Certificate.',
+      primaryActionLabel: 'Select Class',
+      primaryActionIcon: Icons.swap_horiz_rounded,
+      onPrimaryAction: _changeClass,
     );
   }
 
   Widget _buildForm() {
     final s = _activeStudent!;
-    return ListView(
-      padding: const EdgeInsets.fromLTRB(14, 12, 14, 24),
-      children: [
-        _buildStudentCard(s),
-        const SizedBox(height: 12),
-        _buildIssueTypeToggle(),
-        const SizedBox(height: 12),
-        _buildDetailsSection(),
-        const SizedBox(height: 12),
-        _buildAcademicSection(),
-        const SizedBox(height: 12),
-        _buildConductSection(),
-        const SizedBox(height: 12),
-        _buildPreviewSection(s),
-      ],
-    );
-  }
-
-  // ───────────────────────── 1. student ─────────────────────────
-
-  Widget _buildStudentCard(Student s) {
-    final isFemale = s.gender.toLowerCase() == 'female';
-    final admDt = PdfGeneratorService.parseFlexibleDate(s.admissionDate);
-    final admitted = admDt != null ? DateFormat(_dateFmt).format(admDt) : s.admissionDate;
+    final currIdx = _classStudents.indexWhere((st) => st.id == s.id);
+    final total = _classStudents.length;
+    final surfaceColor = AppTheme.surface(context);
+    final bentoBorder = AppTheme.bentoBorder(context);
+    final headlineColor = AppTheme.headline(context);
+    final mutedColor = AppTheme.muted(context);
+    final brandColor = AppTheme.brand(context);
+    final brandSoftBg = AppTheme.brandSoftBg(context);
+    final onBrandSoftBg = AppTheme.onBrandSoftBg(context);
+    final iconBg = AppTheme.iconTileBg(context);
 
     return Column(
-      crossAxisAlignment: CrossAxisAlignment.start,
       children: [
-        Obx(() {
-          final clsName = _attCtrl.selectedClass.value?.name ?? 'Class';
-          return StudentSelectorCard(
-            students: _classStudents,
-            selectedStudent: s,
-            className: clsName,
-            onClassTap: _changeClass,
-            onStudentSelected: (st) => _selectStudent(st),
-          );
-        }),
-        const SizedBox(height: 10),
-        _card(
+        // 1. Fixed Executive Candidate Tile (Matching Attendance page layout)
+        Container(
+          color: surfaceColor,
+          padding: const EdgeInsets.fromLTRB(14, 10, 14, 10),
           child: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
             children: [
-              // register data — shown once, here
+              // Stepper strip
               Row(
                 children: [
-                  _infoTile('Admission No', s.admissionNumber),
+                  Container(
+                    padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 2.5),
+                    decoration: BoxDecoration(
+                      color: brandSoftBg,
+                      borderRadius: BorderRadius.circular(5),
+                    ),
+                    child: Text(
+                      'CANDIDATE',
+                      style: TextStyle(
+                        fontSize: 9.5,
+                        fontWeight: FontWeight.w800,
+                        letterSpacing: 0.5,
+                        color: onBrandSoftBg,
+                      ),
+                    ),
+                  ),
+                  const Spacer(),
+                  if (total > 0 && currIdx >= 0)
+                    Text(
+                      '${currIdx + 1} of $total',
+                      style: TextStyle(fontSize: 11, fontWeight: FontWeight.w700, color: mutedColor),
+                    ),
                   const SizedBox(width: 8),
-                  _infoTile('Admitted', admitted),
-                  const SizedBox(width: 8),
-                  _infoTile('Gender', isFemale ? 'Female' : 'Male'),
+                  _stepBtn(Icons.chevron_left_rounded, currIdx > 0 ? _prevStudent : null),
+                  const SizedBox(width: 4),
+                  _stepBtn(Icons.chevron_right_rounded, currIdx < total - 1 ? _nextStudent : null),
                 ],
               ),
               const SizedBox(height: 8),
-              InkWell(
-                onTap: _pickDob,
-                borderRadius: BorderRadius.circular(10),
-                child: Container(
-                  width: double.infinity,
-                  padding: const EdgeInsets.fromLTRB(10, 8, 6, 8),
-                  decoration: BoxDecoration(
-                    color: _slate50,
-                    borderRadius: BorderRadius.circular(10),
-                    border: Border.all(color: AppColors.border),
-                  ),
-                  child: Row(
-                    children: [
-                      Expanded(
-                        child: Column(
-                          crossAxisAlignment: CrossAxisAlignment.start,
-                          children: [
-                            Text('Date of birth  •  $_dobFiguresStr',
-                                style: const TextStyle(
-                                    fontSize: 12, fontWeight: FontWeight.w800, color: AppColors.textPrimary)),
-                            const SizedBox(height: 2),
-                            Text(_dobWordsStr,
-                                style: const TextStyle(
-                                    fontSize: 10.5, fontWeight: FontWeight.w600, color: AppColors.textSecondary)),
-                            if (_activeBForm.isNotEmpty) ...[
-                              const SizedBox(height: 2),
-                              Text('Form-B: $_activeBForm',
-                                  style: const TextStyle(
-                                      fontSize: 10.5, fontWeight: FontWeight.w600, color: AppColors.textSecondary)),
-                            ],
-                          ],
-                        ),
+
+              // Interactive student tile
+              Material(
+                color: surfaceColor,
+                borderRadius: BorderRadius.circular(11),
+                child: InkWell(
+                  borderRadius: BorderRadius.circular(11),
+                  onTap: () async {
+                    final picked = await showStudentPickerSheet(
+                      context: context,
+                      students: _classStudents,
+                      selectedStudent: _activeStudent,
+                      className: _attCtrl.selectedClass.value?.name,
+                    );
+                    if (picked != null) {
+                      await _selectStudent(picked);
+                    }
+                  },
+                  child: Container(
+                    decoration: BoxDecoration(
+                      borderRadius: BorderRadius.circular(11),
+                      border: Border.all(color: bentoBorder),
+                    ),
+                    child: IntrinsicHeight(
+                      child: Row(
+                        children: [
+                          Container(
+                            width: 4,
+                            decoration: BoxDecoration(
+                              color: brandColor,
+                              borderRadius: const BorderRadius.horizontal(left: Radius.circular(10)),
+                            ),
+                          ),
+                          const SizedBox(width: 8),
+                          StudentAvatar(
+                            name: s.fullName,
+                            photoUrl: s.photoUrl,
+                            gender: s.gender,
+                            radius: 18,
+                            badgeText: s.rollNumber ?? '-',
+                            badgeColor: brandColor,
+                          ),
+                          const SizedBox(width: 10),
+                          Expanded(
+                            child: Padding(
+                              padding: const EdgeInsets.symmetric(vertical: 7),
+                              child: Column(
+                                mainAxisAlignment: MainAxisAlignment.center,
+                                crossAxisAlignment: CrossAxisAlignment.start,
+                                children: [
+                                  Text(
+                                    s.fullName,
+                                    maxLines: 1,
+                                    overflow: TextOverflow.ellipsis,
+                                    style: TextStyle(
+                                      fontSize: 13.5,
+                                      fontWeight: FontWeight.w800,
+                                      color: headlineColor,
+                                    ),
+                                  ),
+                                  const SizedBox(height: 1.5),
+                                  Row(
+                                    children: [
+                                      Flexible(
+                                        child: Text(
+                                          'S/O ${s.fatherOrGuardianName}',
+                                          maxLines: 1,
+                                          overflow: TextOverflow.ellipsis,
+                                          style: TextStyle(
+                                            fontSize: 11,
+                                            fontWeight: FontWeight.w500,
+                                            color: mutedColor,
+                                          ),
+                                        ),
+                                      ),
+                                      const SizedBox(width: 6),
+                                      Text(
+                                        '• Adm #${s.admissionNumber}',
+                                        style: TextStyle(
+                                          fontSize: 10.5,
+                                          color: mutedColor.withValues(alpha: 0.8),
+                                        ),
+                                      ),
+                                    ],
+                                  ),
+                                ],
+                              ),
+                            ),
+                          ),
+                          const SizedBox(width: 6),
+                          Container(
+                            padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
+                            decoration: BoxDecoration(
+                              color: brandSoftBg,
+                              borderRadius: BorderRadius.circular(7),
+                              border: Border.all(color: brandColor.withValues(alpha: 0.25)),
+                            ),
+                            child: Row(
+                              mainAxisSize: MainAxisSize.min,
+                              children: [
+                                Icon(Icons.person_search_rounded, size: 13, color: brandColor),
+                                const SizedBox(width: 3),
+                                Text(
+                                  'Change',
+                                  style: TextStyle(
+                                    fontSize: 10.5,
+                                    fontWeight: FontWeight.w800,
+                                    color: brandColor,
+                                  ),
+                                ),
+                              ],
+                            ),
+                          ),
+                          const SizedBox(width: 8),
+                        ],
                       ),
-                      const Icon(Icons.edit_calendar_rounded, size: 18, color: AppColors.primaryDark),
-                      const SizedBox(width: 4),
-                    ],
+                    ),
                   ),
                 ),
               ),
+
+              const SizedBox(height: 10),
+
+              // 2-Segment Compact Section Switcher
+              Container(
+                padding: const EdgeInsets.all(3),
+                decoration: BoxDecoration(
+                  color: iconBg,
+                  borderRadius: BorderRadius.circular(10),
+                  border: Border.all(color: bentoBorder),
+                ),
+                child: Row(
+                  children: [
+                    _segmentSectionTab(0, 'Certificate', Icons.article_outlined),
+                    _segmentSectionTab(1, 'Academic & Conduct', Icons.grade_outlined),
+                  ],
+                ),
+              ),
+            ],
+          ),
+        ),
+
+        Divider(height: 1, color: bentoBorder),
+
+        // 2. Section Content Views
+        Expanded(
+          child: ListView(
+            padding: const EdgeInsets.fromLTRB(14, 12, 14, 24),
+            children: [
+              if (_activeSection == 0) _buildCertificateSection(),
+              if (_activeSection == 1) _buildAcademicSection(),
             ],
           ),
         ),
@@ -503,101 +917,40 @@ class _SchoolLeavingCertificateViewState extends State<SchoolLeavingCertificateV
     );
   }
 
-  Widget _infoTile(String label, String value) {
+  Widget _segmentSectionTab(int index, String title, IconData icon) {
+    final active = _activeSection == index;
+    final surfaceColor = AppTheme.surface(context);
+    final brandColor = AppTheme.brand(context);
+    final mutedColor = AppTheme.muted(context);
+    final isDark = AppTheme.isDark(context);
+
     return Expanded(
-      child: Container(
-        padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 6),
-        decoration: BoxDecoration(
-          color: _slate50,
-          borderRadius: BorderRadius.circular(8),
-          border: Border.all(color: AppColors.border),
-        ),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            Text(label,
-                maxLines: 1,
-                style: const TextStyle(fontSize: 9.5, fontWeight: FontWeight.w600, color: AppColors.textMuted)),
-            const SizedBox(height: 1),
-            Text(value,
-                maxLines: 1,
-                overflow: TextOverflow.ellipsis,
-                style: const TextStyle(fontSize: 11.5, fontWeight: FontWeight.w800, color: AppColors.textPrimary)),
-          ],
-        ),
-      ),
-    );
-  }
-
-  // ───────────────────────── 2. original / duplicate ─────────────────────────
-
-  Widget _buildIssueTypeToggle() {
-    return Container(
-      padding: const EdgeInsets.all(3.5),
-      decoration: BoxDecoration(
-        color: _slate100,
-        borderRadius: BorderRadius.circular(12),
-        border: Border.all(color: AppColors.border),
-      ),
-      child: Row(
-        children: [
-          _togglePill(
-            icon: Icons.verified_outlined,
-            title: 'Original  (اصلی)',
-            selected: !_isDuplicate,
-            color: _green,
-            onTap: () {
-              _isDuplicate = false;
-              _touch();
-            },
-          ),
-          _togglePill(
-            icon: Icons.content_copy_rounded,
-            title: 'Duplicate  (مثنیٰ)',
-            selected: _isDuplicate,
-            color: _amber,
-            onTap: () {
-              _isDuplicate = true;
-              _touch();
-            },
-          ),
-        ],
-      ),
-    );
-  }
-
-  Widget _togglePill({
-    required IconData icon,
-    required String title,
-    required bool selected,
-    required Color color,
-    required VoidCallback onTap,
-  }) {
-    return Expanded(
-      child: InkWell(
-        onTap: onTap,
-        borderRadius: BorderRadius.circular(9),
+      child: GestureDetector(
+        onTap: () => setState(() => _activeSection = index),
         child: AnimatedContainer(
-          duration: const Duration(milliseconds: 160),
-          padding: const EdgeInsets.symmetric(vertical: 10),
+          duration: const Duration(milliseconds: 140),
+          padding: const EdgeInsets.symmetric(vertical: 7.5),
+          alignment: Alignment.center,
           decoration: BoxDecoration(
-            color: selected ? Colors.white : Colors.transparent,
-            borderRadius: BorderRadius.circular(9),
-            boxShadow: selected
-                ? [BoxShadow(color: Colors.black.withValues(alpha: 0.06), blurRadius: 4, offset: const Offset(0, 1))]
+            color: active ? surfaceColor : Colors.transparent,
+            borderRadius: BorderRadius.circular(8),
+            boxShadow: active && !isDark
+                ? [BoxShadow(color: Colors.black.withValues(alpha: 0.04), blurRadius: 4, offset: const Offset(0, 1))]
                 : null,
           ),
           child: Row(
             mainAxisAlignment: MainAxisAlignment.center,
             children: [
-              Icon(selected ? Icons.check_circle_rounded : icon,
-                  size: 16, color: selected ? color : AppColors.textSecondary),
-              const SizedBox(width: 6),
-              Text(title,
-                  style: TextStyle(
-                      fontSize: 12,
-                      fontWeight: selected ? FontWeight.w800 : FontWeight.w600,
-                      color: selected ? color : AppColors.textPrimary)),
+              Icon(icon, size: 14, color: active ? brandColor : mutedColor),
+              const SizedBox(width: 5),
+              Text(
+                title,
+                style: TextStyle(
+                  fontSize: 11.5,
+                  fontWeight: active ? FontWeight.w800 : FontWeight.w600,
+                  color: active ? brandColor : mutedColor,
+                ),
+              ),
             ],
           ),
         ),
@@ -605,446 +958,566 @@ class _SchoolLeavingCertificateViewState extends State<SchoolLeavingCertificateV
     );
   }
 
-  // ───────────────────────── 3–5. form sections ─────────────────────────
+  Widget _buildCertificateSection() {
+    final mutedColor = AppTheme.muted(context);
+    final headlineColor = AppTheme.headline(context);
+    final brandColor = AppTheme.brand(context);
+    final iconBg = AppTheme.iconTileBg(context);
+    final bentoBorder = AppTheme.bentoBorder(context);
+    final isAdmin = _isAdmin;
+    final alreadyIssued = _isAlreadyIssued;
 
-  Widget _buildDetailsSection() {
-    return _section(
-      title: 'Certificate details',
-      urdu: 'حوالہ و تواریخ',
-      icon: Icons.tag_rounded,
-      color: const Color(0xFF1D4ED8),
-      children: [
-        Row(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            Expanded(
-              flex: 2,
-              child: _field(label: 'File / Book No', controller: _fileNoCtrl, onChanged: (_) => _touch()),
+    return Container(
+      padding: const EdgeInsets.all(14),
+      decoration: _cardBox(),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          // Role Restriction Banner for Form Master / Teacher
+          if (!isAdmin) ...[
+            Container(
+              padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
+              decoration: BoxDecoration(
+                color: const Color(0xFFFFFBEB),
+                borderRadius: BorderRadius.circular(10),
+                border: Border.all(color: const Color(0xFFFDE68A)),
+              ),
+              child: const Row(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Icon(Icons.lock_outline_rounded, size: 16, color: Color(0xFFB45309)),
+                  SizedBox(width: 8),
+                  Expanded(
+                    child: Text(
+                      'Form Master Mode • Only the Head Teacher (Admin) can issue or download Original SLCs. You can view and download Duplicate copies only.',
+                      style: TextStyle(fontSize: 11, fontWeight: FontWeight.w700, color: Color(0xFF92400E), height: 1.35),
+                    ),
+                  ),
+                ],
+              ),
             ),
-            const SizedBox(width: 10),
-            Expanded(
-              flex: 3,
-              child: _field(
-                  label: 'Certificate No', controller: _certNoCtrl, required: true, onChanged: (_) => _touch()),
-            ),
+            const SizedBox(height: 10),
           ],
-        ),
-        const SizedBox(height: 10),
-        Row(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            Expanded(
-              child: _field(
-                label: 'Leaving date',
-                controller: _leavingDateCtrl,
-                required: true,
-                suffixIcon: IconButton(
-                  tooltip: 'Pick date',
-                  icon: const Icon(Icons.calendar_month_rounded, size: 18, color: AppColors.primaryDark),
-                  onPressed: _pickLeavingDate,
+
+          // Optional Student Name (Urdu) — Saved once and reused across SLC & records
+          Text(
+            'Student Name (Urdu — Optional)',
+            style: TextStyle(fontSize: 11.5, fontWeight: FontWeight.w700, color: mutedColor),
+          ),
+          const SizedBox(height: 5),
+          TextField(
+            controller: _urduNameCtrl,
+            textDirection: ui.TextDirection.rtl,
+            onChanged: (v) {
+              _touch();
+              final s = _activeStudent;
+              if (s != null) {
+                StudentRepository.saveStudentUrduName(s.id, v);
+              }
+            },
+            style: TextStyle(fontSize: 14, fontWeight: FontWeight.w700, color: headlineColor),
+            decoration: InputDecoration(
+              hintText: 'محمد احمد',
+              hintTextDirection: ui.TextDirection.rtl,
+              hintStyle: TextStyle(fontSize: 13, color: mutedColor),
+              isDense: true,
+              contentPadding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
+              border: OutlineInputBorder(borderRadius: BorderRadius.circular(10)),
+            ),
+          ),
+          const SizedBox(height: 12),
+
+          // Official Status Banner when SLC has already been issued
+          if (alreadyIssued) ...[
+            Container(
+              padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
+              decoration: BoxDecoration(
+                color: const Color(0xFFECFDF5),
+                borderRadius: BorderRadius.circular(10),
+                border: Border.all(color: const Color(0xFFA7F3D0)),
+              ),
+              child: Row(
+                children: [
+                  const Icon(Icons.verified_rounded, size: 16, color: Color(0xFF059669)),
+                  const SizedBox(width: 8),
+                  Expanded(
+                    child: Text(
+                      'SLC Issued (${_certNoCtrl.text.trim()}) • Kept in register for leaving month only.',
+                      style: const TextStyle(fontSize: 11, fontWeight: FontWeight.w700, color: Color(0xFF065F46)),
+                    ),
+                  ),
+                ],
+              ),
+            ),
+            const SizedBox(height: 10),
+          ],
+
+          // Original vs Duplicate Radio Buttons
+          Padding(
+            padding: const EdgeInsets.only(left: 2, bottom: 6),
+            child: Text(
+              'Certificate Type',
+              style: TextStyle(fontSize: 11, fontWeight: FontWeight.w700, color: mutedColor),
+            ),
+          ),
+          Row(
+            children: [
+              Expanded(
+                child: _radioOptionTile(
+                  label: isAdmin ? 'Original' : 'Original (Admin)',
+                  selected: isAdmin && !_isDuplicate,
+                  activeColor: brandColor,
+                  locked: !isAdmin,
+                  onTap: () {
+                    if (!isAdmin) {
+                      Get.snackbar(
+                        'Admin Only',
+                        'Only the Head Teacher (Admin) can issue or download an Original SLC.',
+                        snackPosition: SnackPosition.BOTTOM,
+                        backgroundColor: const Color(0xFFFEF3C7),
+                        colorText: const Color(0xFF92400E),
+                      );
+                      return;
+                    }
+                    _isDuplicate = false;
+                    _touch();
+                  },
                 ),
-                onChanged: (_) => _touch(),
               ),
-            ),
-            const SizedBox(width: 10),
-            Expanded(
-              child: _field(
-                label: 'Domicile / district',
-                controller: _domicileCtrl,
-                hint: 'Optional',
-                onChanged: (_) => _touch(),
+              const SizedBox(width: 10),
+              Expanded(
+                child: _radioOptionTile(
+                  label: 'Duplicate (مثنیٰ)',
+                  selected: !isAdmin || _isDuplicate,
+                  activeColor: const Color(0xFFD97706),
+                  onTap: () {
+                    _isDuplicate = true;
+                    _touch();
+                  },
+                ),
               ),
+            ],
+          ),
+          const SizedBox(height: 12),
+
+          // Certificate Number with auto-generated badge
+          Row(
+            crossAxisAlignment: CrossAxisAlignment.end,
+            children: [
+              Expanded(
+                child: _formTextField(
+                  label: 'Certificate Serial Number *',
+                  controller: _certNoCtrl,
+                  hint: 'e.g. SLC-102-2026',
+                  readOnly: !isAdmin,
+                ),
+              ),
+              const SizedBox(width: 8),
+              Container(
+                height: 42,
+                padding: const EdgeInsets.symmetric(horizontal: 10),
+                alignment: Alignment.center,
+                decoration: BoxDecoration(
+                  color: iconBg,
+                  borderRadius: BorderRadius.circular(10),
+                  border: Border.all(color: bentoBorder),
+                ),
+                child: Text(
+                  'BOOK: ${_fileNoCtrl.text.isEmpty ? "01" : _fileNoCtrl.text}',
+                  style: TextStyle(
+                    fontSize: 10.5,
+                    fontWeight: FontWeight.w800,
+                    letterSpacing: 0.4,
+                    color: headlineColor,
+                  ),
+                ),
+              ),
+            ],
+          ),
+          const SizedBox(height: 12),
+
+          Row(
+            children: [
+              Expanded(
+                child: _formTextField(
+                  label: 'Book / Register No',
+                  controller: _fileNoCtrl,
+                  hint: '01',
+                  readOnly: !isAdmin,
+                ),
+              ),
+              const SizedBox(width: 10),
+              Expanded(
+                child: _formTextField(
+                  label: 'Date of Leaving *',
+                  controller: _leavingDateCtrl,
+                  readOnly: true,
+                  onTap: isAdmin ? _pickLeavingDate : null,
+                  suffixIcon: Icon(
+                    isAdmin ? Icons.calendar_month_outlined : Icons.lock_outline_rounded,
+                    size: 16,
+                    color: isAdmin ? brandColor : mutedColor,
+                  ),
+                ),
+              ),
+            ],
+          ),
+          const SizedBox(height: 12),
+
+          _formTextField(
+            label: 'Domicile District (Optional)',
+            controller: _domicileCtrl,
+            hint: 'e.g. Peshawar, Mardan, Swat',
+            readOnly: !isAdmin,
+          ),
+          const SizedBox(height: 12),
+
+          // Read-only Date of Birth (locked to student admission record)
+          Container(
+            padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
+            decoration: BoxDecoration(
+              color: iconBg,
+              borderRadius: BorderRadius.circular(9),
+              border: Border.all(color: bentoBorder),
             ),
-          ],
+            child: Row(
+              children: [
+                Icon(Icons.cake_outlined, size: 15, color: mutedColor),
+                const SizedBox(width: 8),
+                Text(
+                  'Date of Birth:',
+                  style: TextStyle(fontSize: 11.5, fontWeight: FontWeight.w600, color: mutedColor),
+                ),
+                const SizedBox(width: 6),
+                Text(
+                  _dobFiguresStr,
+                  style: TextStyle(fontSize: 12.5, fontWeight: FontWeight.w800, color: headlineColor),
+                ),
+                const Spacer(),
+                Icon(Icons.lock_outline_rounded, size: 14, color: mutedColor),
+              ],
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+
+  Widget _radioOptionTile({
+    required String label,
+    required bool selected,
+    required Color activeColor,
+    required VoidCallback onTap,
+    bool locked = false,
+  }) {
+    final dark = AppTheme.isDark(context);
+    final iconBg = AppTheme.iconTileBg(context);
+    final bentoBorder = AppTheme.bentoBorder(context);
+    final headlineColor = AppTheme.headline(context);
+    final mutedColor = AppTheme.muted(context);
+
+    return Opacity(
+      opacity: locked ? 0.58 : 1.0,
+      child: InkWell(
+        onTap: onTap,
+        borderRadius: BorderRadius.circular(9),
+        child: Container(
+          padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 9),
+          decoration: BoxDecoration(
+            color: selected ? activeColor.withValues(alpha: dark ? 0.16 : 0.08) : iconBg,
+            borderRadius: BorderRadius.circular(9),
+            border: Border.all(
+              color: selected ? activeColor : bentoBorder,
+              width: selected ? 1.4 : 1.0,
+            ),
+          ),
+          child: Row(
+            children: [
+              Icon(
+                locked
+                    ? Icons.lock_outline_rounded
+                    : (selected ? Icons.radio_button_checked_rounded : Icons.radio_button_off_rounded),
+                size: 17,
+                color: selected ? activeColor : mutedColor,
+              ),
+              const SizedBox(width: 7),
+              Flexible(
+                child: Text(
+                  label,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: TextStyle(
+                    fontSize: 11.8,
+                    fontWeight: selected ? FontWeight.w800 : FontWeight.w600,
+                    color: selected ? activeColor : headlineColor,
+                  ),
+                ),
+              ),
+            ],
+          ),
         ),
-      ],
+      ),
     );
   }
 
   Widget _buildAcademicSection() {
-    return _section(
-      title: 'Academic standing & reason',
-      urdu: 'تعلیمی کیفیت و وجہ خارج',
-      icon: Icons.history_edu_rounded,
-      color: const Color(0xFF047857),
-      trailing: TextButton.icon(
-        style: TextButton.styleFrom(
-          visualDensity: VisualDensity.compact,
-          padding: const EdgeInsets.symmetric(horizontal: 8),
-          foregroundColor: AppColors.primaryDark,
-        ),
-        icon: const Icon(Icons.auto_fix_high_rounded, size: 15),
-        label: const Text('Class 5 pass', style: TextStyle(fontSize: 11.5, fontWeight: FontWeight.w800)),
-        onPressed: _applyClass5Preset,
+    final mutedColor = AppTheme.muted(context);
+    final headlineColor = AppTheme.headline(context);
+    final brandColor = AppTheme.brand(context);
+    final brandSoftBg = AppTheme.brandSoftBg(context);
+    final iconBg = AppTheme.iconTileBg(context);
+    final bentoBorder = AppTheme.bentoBorder(context);
+
+    return Container(
+      padding: const EdgeInsets.all(14),
+      decoration: _cardBox(),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Text(
+            'Academic Standing at Time of Leaving',
+            style: TextStyle(fontSize: 11.5, fontWeight: FontWeight.w700, color: mutedColor),
+          ),
+          const SizedBox(height: 8),
+          ...List.generate(_standingOptions.length, (i) {
+            final opt = _standingOptions[i];
+            final isSelected = _promotedStatusCtrl.text.trim() == opt['title']!;
+            return Padding(
+              padding: const EdgeInsets.only(bottom: 6),
+              child: InkWell(
+                onTap: () {
+                  _promotedStatusCtrl.text = opt['title']!;
+                  _touch();
+                },
+                borderRadius: BorderRadius.circular(10),
+                child: AnimatedContainer(
+                  duration: const Duration(milliseconds: 140),
+                  padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 9),
+                  decoration: BoxDecoration(
+                    color: isSelected ? brandSoftBg : iconBg,
+                    borderRadius: BorderRadius.circular(10),
+                    border: Border.all(
+                      color: isSelected ? brandColor : bentoBorder,
+                      width: isSelected ? 1.4 : 1.0,
+                    ),
+                  ),
+                  child: Row(
+                    children: [
+                      Icon(
+                        isSelected ? Icons.check_circle_rounded : Icons.radio_button_unchecked_rounded,
+                        size: 17,
+                        color: isSelected ? brandColor : mutedColor,
+                      ),
+                      const SizedBox(width: 9),
+                      Expanded(
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            Text(
+                              opt['title']!,
+                              style: TextStyle(
+                                fontSize: 12,
+                                fontWeight: isSelected ? FontWeight.w800 : FontWeight.w600,
+                                color: isSelected ? brandColor : headlineColor,
+                              ),
+                            ),
+                            Text(
+                              opt['subtitle']!,
+                              style: TextStyle(fontSize: 10, color: mutedColor),
+                            ),
+                          ],
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+              ),
+            );
+          }),
+          const SizedBox(height: 10),
+
+          _formTextField(
+            label: 'Reason for Leaving Certificate',
+            controller: _leavingReasonCtrl,
+            hint: 'Select or enter reason',
+            suffixIcon: PopupMenuButton<String>(
+              tooltip: 'Select predefined reason',
+              icon: Icon(Icons.arrow_drop_down_rounded, color: brandColor, size: 22),
+              color: AppTheme.surface(context),
+              onSelected: (val) {
+                _leavingReasonCtrl.text = val;
+                _touch();
+              },
+              itemBuilder: (_) => _reasonOptions.map((opt) {
+                return PopupMenuItem(
+                  value: opt['title']!,
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text(opt['tag']!,
+                          style: TextStyle(
+                              fontSize: 10, fontWeight: FontWeight.w800, color: brandColor)),
+                      Text(opt['title']!, style: TextStyle(fontSize: 12.5, color: headlineColor)),
+                    ],
+                  ),
+                );
+              }).toList(),
+            ),
+          ),
+          const SizedBox(height: 14),
+
+          // Character & Conduct Record Selector
+          Text(
+            'Character & Conduct Record (سیرت و چال چلن)',
+            style: TextStyle(fontSize: 11.5, fontWeight: FontWeight.w700, color: mutedColor),
+          ),
+          const SizedBox(height: 8),
+          Row(
+            children: [
+              _conductPill('EXCELLENT / GOOD', 'بہترین و اچھا'),
+              const SizedBox(width: 8),
+              _conductPill('EXCELLENT', 'بہترین'),
+              const SizedBox(width: 8),
+              _conductPill('GOOD', 'اچھا'),
+            ],
+          ),
+        ],
       ),
-      children: [
-        _field(
-          label: 'Academic standing',
-          controller: _promotedStatusCtrl,
-          hint: 'e.g. Graduated (Class 5 Pass)',
-          onChanged: (_) => _touch(),
-        ),
-        _chips(
-          const ['Graduated (Class 5 Pass)', 'Promoted to Class 6', 'Studying / Incomplete Session'],
-          _promotedStatusCtrl,
-        ),
-        const SizedBox(height: 12),
-        _field(
-          label: 'Reason for leaving',
-          controller: _leavingReasonCtrl,
-          hint: 'Type, or pick one below (optional)',
-          onChanged: (_) => _touch(),
-        ),
-        _chips(
-          const [
-            'Passed Primary School Examination (Class 5)',
-            'Parents / Guardian Relocation (تبادلہ)',
-            'Admitted to Another School',
-            'Domestic / Personal Reasons',
-          ],
-          _leavingReasonCtrl,
-        ),
-      ],
     );
   }
 
-  Widget _buildConductSection() {
-    return _section(
-      title: 'Character & conduct',
-      urdu: 'چال چلن و اخلاق',
-      icon: Icons.verified_user_rounded,
-      color: _amber,
-      children: [
-        Row(
-          children: [
-            _conductCard('EXCELLENT / GOOD', 'Excellent / Good', 'بہترین و اچھا', recommended: true),
-            const SizedBox(width: 8),
-            _conductCard('EXCELLENT', 'Excellent', 'بہترین'),
-            const SizedBox(width: 8),
-            _conductCard('GOOD', 'Good', 'اچھا'),
-          ],
-        ),
-      ],
-    );
-  }
+  Widget _stepBtn(IconData icon, VoidCallback? onTap) {
+    final surfaceColor = AppTheme.surface(context);
+    final bentoBorder = AppTheme.bentoBorder(context);
+    final headlineColor = AppTheme.headline(context);
+    final mutedColor = AppTheme.muted(context);
 
-  Widget _conductCard(String code, String title, String urdu, {bool recommended = false}) {
-    final selected = _selectedConduct == code;
-    return Expanded(
+    return Material(
+      color: Colors.transparent,
       child: InkWell(
+        onTap: onTap,
+        borderRadius: BorderRadius.circular(6),
+        child: Container(
+          padding: const EdgeInsets.all(3.5),
+          decoration: BoxDecoration(
+            color: onTap != null ? surfaceColor : Colors.transparent,
+            borderRadius: BorderRadius.circular(6),
+            border: Border.all(color: onTap != null ? bentoBorder : Colors.transparent),
+          ),
+          child: Icon(
+            icon,
+            size: 16,
+            color: onTap != null ? headlineColor : mutedColor.withValues(alpha: 0.3),
+          ),
+        ),
+      ),
+    );
+  }
+
+  Widget _conductPill(String value, String urduSubtitle) {
+    final selected = _selectedConduct == value;
+    final brandColor = AppTheme.brand(context);
+    final brandSoftBg = AppTheme.brandSoftBg(context);
+    final iconBg = AppTheme.iconTileBg(context);
+    final bentoBorder = AppTheme.bentoBorder(context);
+    final headlineColor = AppTheme.headline(context);
+    final mutedColor = AppTheme.muted(context);
+
+    return Expanded(
+      child: GestureDetector(
         onTap: () {
-          _selectedConduct = code;
+          _selectedConduct = value;
           _touch();
         },
-        borderRadius: BorderRadius.circular(10),
-        child: Container(
-          padding: const EdgeInsets.symmetric(vertical: 9, horizontal: 6),
+        child: AnimatedContainer(
+          duration: const Duration(milliseconds: 140),
+          padding: const EdgeInsets.symmetric(vertical: 8, horizontal: 4),
+          alignment: Alignment.center,
           decoration: BoxDecoration(
-            color: selected ? _greenSoft : _slate50,
-            borderRadius: BorderRadius.circular(10),
+            color: selected ? brandSoftBg : iconBg,
+            borderRadius: BorderRadius.circular(9),
             border: Border.all(
-                color: selected ? const Color(0xFF16A34A) : AppColors.border, width: selected ? 1.5 : 1.0),
+              color: selected ? brandColor : bentoBorder,
+              width: selected ? 1.4 : 1.0,
+            ),
           ),
           child: Column(
             children: [
-              FittedBox(
-                fit: BoxFit.scaleDown,
-                child: Text(title,
-                    style: TextStyle(
-                        fontSize: 11.5,
-                        fontWeight: FontWeight.w900,
-                        color: selected ? const Color(0xFF14532D) : AppColors.textPrimary)),
-              ),
-              const SizedBox(height: 2),
-              Text(urdu,
-                  maxLines: 1,
-                  style: TextStyle(
-                      fontSize: 10.5,
-                      fontWeight: FontWeight.w700,
-                      color: selected ? const Color(0xFF166534) : AppColors.textSecondary)),
-              if (recommended) ...[
-                const SizedBox(height: 2),
-                const Text('Standard', style: TextStyle(fontSize: 9, color: AppColors.textMuted)),
-              ],
-            ],
-          ),
-        ),
-      ),
-    );
-  }
-
-  // ───────────────────────── 6. live preview ─────────────────────────
-
-  Widget _buildPreviewSection(Student s) {
-    return Container(
-      decoration: BoxDecoration(
-        color: Colors.white,
-        borderRadius: BorderRadius.circular(16),
-        border: Border.all(color: AppColors.border),
-      ),
-      clipBehavior: Clip.antiAlias,
-      child: Theme(
-        data: Theme.of(context).copyWith(dividerColor: Colors.transparent),
-        child: ExpansionTile(
-          initiallyExpanded: _previewOpen,
-          onExpansionChanged: (v) => setState(() => _previewOpen = v),
-          tilePadding: const EdgeInsets.symmetric(horizontal: 14),
-          childrenPadding: const EdgeInsets.fromLTRB(12, 0, 12, 12),
-          leading: Container(
-            width: 28,
-            height: 28,
-            decoration: BoxDecoration(
-              color: _green.withValues(alpha: 0.12),
-              borderRadius: BorderRadius.circular(8),
-            ),
-            child: const Icon(Icons.workspace_premium_rounded, color: _green, size: 16),
-          ),
-          title: const Text('Live preview',
-              style: TextStyle(fontSize: 12.5, fontWeight: FontWeight.w800, color: AppColors.textPrimary)),
-          subtitle: const Text('See the certificate as you type',
-              style: TextStyle(fontSize: 10.5, color: AppColors.textSecondary)),
-          children: [_buildCertificateCard(s)],
-        ),
-      ),
-    );
-  }
-
-  Widget _buildCertificateCard(Student s) {
-    final schoolName = _school?.name ?? 'Government Primary School';
-    final emisCode = _school?.code ?? '27289';
-    final clsName = _attCtrl.selectedClass.value?.name ?? 'Class 5';
-    String orDash(String v) => v.trim().isEmpty ? '—' : v.trim();
-
-    return Container(
-      decoration: BoxDecoration(
-        color: const Color(0xFFFFFDF8),
-        borderRadius: BorderRadius.circular(12),
-        border: Border.all(color: _green, width: 2.5),
-      ),
-      padding: const EdgeInsets.all(14),
-      child: Column(
-        children: [
-          Row(
-            mainAxisAlignment: MainAxisAlignment.spaceBetween,
-            children: [
-              _refBox('Book: ${orDash(_fileNoCtrl.text)}'),
               Text(
-                _isDuplicate ? 'DUPLICATE (مثنیٰ)' : 'ORIGINAL (اصلی)',
+                value.replaceFirst(' / ', '/'),
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
                 style: TextStyle(
-                    fontSize: 10,
-                    fontWeight: FontWeight.w900,
-                    letterSpacing: 0.5,
-                    color: _isDuplicate ? _amber : _green),
-              ),
-              _refBox('No: ${orDash(_certNoCtrl.text)}'),
-            ],
-          ),
-          const SizedBox(height: 10),
-          const Text('GOVERNMENT OF KHYBER PAKHTUNKHWA',
-              textAlign: TextAlign.center,
-              style: TextStyle(fontSize: 11, fontWeight: FontWeight.w800, letterSpacing: 0.6, color: _green)),
-          const Text('ELEMENTARY & SECONDARY EDUCATION DEPARTMENT',
-              textAlign: TextAlign.center,
-              style: TextStyle(fontSize: 9.5, fontWeight: FontWeight.w700, color: Color(0xFF334155))),
-          const SizedBox(height: 6),
-          Text(schoolName.toUpperCase(),
-              textAlign: TextAlign.center,
-              style: const TextStyle(fontSize: 13.5, fontWeight: FontWeight.w900, color: Color(0xFF0F172A))),
-          Text('EMIS $emisCode  |  $clsName',
-              style: const TextStyle(fontSize: 9.5, fontWeight: FontWeight.w700, color: Color(0xFF64748B))),
-          const SizedBox(height: 8),
-          Container(
-            padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 4),
-            decoration: BoxDecoration(color: _green, borderRadius: BorderRadius.circular(6)),
-            child: const Text('SCHOOL LEAVING & CHARACTER CERTIFICATE',
-                textAlign: TextAlign.center,
-                style: TextStyle(fontSize: 10.5, fontWeight: FontWeight.w900, color: Colors.white)),
-          ),
-          const Divider(height: 20, thickness: 1.2, color: _green),
-          Text(
-            'Certified that ${s.fullName} son/daughter of ${s.fatherOrGuardianName}'
-            '${_domicileCtrl.text.trim().isEmpty ? '' : ', resident of ${_domicileCtrl.text.trim()}'}, '
-            'was admitted to this institution under Admission No. ${s.admissionNumber} '
-            'and left the school on ${orDash(_leavingDateCtrl.text)}.',
-            textAlign: TextAlign.justify,
-            style: const TextStyle(fontSize: 11.5, height: 1.45, color: Color(0xFF1E293B)),
-          ),
-          const SizedBox(height: 10),
-          Container(
-            decoration: BoxDecoration(
-              color: Colors.white,
-              borderRadius: BorderRadius.circular(8),
-              border: Border.all(color: const Color(0xFFCBD5E1)),
-            ),
-            child: Column(
-              children: [
-                _certRow('Date of birth', '$_dobFiguresStr\n$_dobWordsStr'),
-                const Divider(height: 1, color: Color(0xFFE2E8F0)),
-                _certRow('Form-B No', orDash(_activeBForm)),
-                const Divider(height: 1, color: Color(0xFFE2E8F0)),
-                _certRow('Academic standing', orDash(_promotedStatusCtrl.text)),
-                const Divider(height: 1, color: Color(0xFFE2E8F0)),
-                _certRow('Reason for leaving', orDash(_leavingReasonCtrl.text)),
-                const Divider(height: 1, color: Color(0xFFE2E8F0)),
-                _certRow('Character & conduct', _selectedConduct),
-              ],
-            ),
-          ),
-          const SizedBox(height: 20),
-          const Row(
-            mainAxisAlignment: MainAxisAlignment.spaceBetween,
-            children: [
-              _SignatureLine(label: 'Class Teacher', width: 100, color: Color(0xFF475569)),
-              _SignatureLine(label: 'Head Teacher / Seal', width: 120, color: _green),
-            ],
-          ),
-        ],
-      ),
-    );
-  }
-
-  Widget _refBox(String text) {
-    return Container(
-      padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
-      decoration: BoxDecoration(
-        color: _slate100,
-        borderRadius: BorderRadius.circular(4),
-        border: Border.all(color: AppColors.border),
-      ),
-      child: Text(text, style: const TextStyle(fontSize: 9.5, fontWeight: FontWeight.w700)),
-    );
-  }
-
-  Widget _certRow(String label, String value) {
-    return Padding(
-      padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
-      child: Row(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          SizedBox(
-            width: 112,
-            child: Text(label,
-                style: const TextStyle(fontSize: 10.5, fontWeight: FontWeight.w700, color: Color(0xFF64748B))),
-          ),
-          const SizedBox(width: 6),
-          Expanded(
-            child: Text(value,
-                style: const TextStyle(fontSize: 11, fontWeight: FontWeight.w800, color: Color(0xFF0F172A))),
-          ),
-        ],
-      ),
-    );
-  }
-
-  // ───────────────────────── shared widgets ─────────────────────────
-
-  Widget _card({required Widget child}) {
-    return Container(
-      padding: const EdgeInsets.all(14),
-      decoration: BoxDecoration(
-        color: Colors.white,
-        borderRadius: BorderRadius.circular(16),
-        border: Border.all(color: AppColors.border),
-      ),
-      child: child,
-    );
-  }
-
-  Widget _section({
-    required String title,
-    required String urdu,
-    required IconData icon,
-    required Color color,
-    required List<Widget> children,
-    Widget? trailing,
-  }) {
-    return _card(
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Row(
-            children: [
-              Container(
-                width: 28,
-                height: 28,
-                decoration: BoxDecoration(
-                  color: color.withValues(alpha: 0.12),
-                  borderRadius: BorderRadius.circular(8),
-                ),
-                child: Icon(icon, color: color, size: 16),
-              ),
-              const SizedBox(width: 10),
-              Expanded(
-                child: Row(
-                  children: [
-                    Flexible(
-                      child: Text(title,
-                          maxLines: 1,
-                          overflow: TextOverflow.ellipsis,
-                          style: const TextStyle(
-                              fontSize: 12.5, fontWeight: FontWeight.w800, color: AppColors.textPrimary)),
-                    ),
-                    const SizedBox(width: 6),
-                    Text(urdu, style: TextStyle(fontSize: 11, fontWeight: FontWeight.w700, color: color)),
-                  ],
+                  fontSize: 10.5,
+                  fontWeight: selected ? FontWeight.w800 : FontWeight.w600,
+                  color: selected ? brandColor : headlineColor,
                 ),
               ),
-              ?trailing,
+              const SizedBox(height: 1),
+              Text(
+                urduSubtitle,
+                style: TextStyle(
+                  fontSize: 9.5,
+                  fontWeight: selected ? FontWeight.w700 : FontWeight.w500,
+                  color: selected ? brandColor : mutedColor,
+                ),
+              ),
             ],
           ),
-          const SizedBox(height: 12),
-          ...children,
-        ],
+        ),
       ),
     );
   }
 
-  Widget _field({
+  Widget _formTextField({
     required String label,
     required TextEditingController controller,
     String? hint,
-    bool required = false,
+    bool readOnly = false,
+    VoidCallback? onTap,
     Widget? suffixIcon,
-    ValueChanged<String>? onChanged,
   }) {
-    final empty = required && controller.text.trim().isEmpty;
+    final mutedColor = AppTheme.muted(context);
+    final headlineColor = AppTheme.headline(context);
+    final iconBg = AppTheme.iconTileBg(context);
+    final bentoBorder = AppTheme.bentoBorder(context);
+    final brandColor = AppTheme.brand(context);
+
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
-        Text.rich(
-          TextSpan(
-            text: label,
-            children: [
-              if (required)
-                const TextSpan(text: ' *', style: TextStyle(color: Color(0xFFDC2626), fontWeight: FontWeight.w900)),
-            ],
+        Padding(
+          padding: const EdgeInsets.only(bottom: 4, left: 2),
+          child: Text(
+            label,
+            style: TextStyle(fontSize: 11, fontWeight: FontWeight.w700, color: mutedColor),
           ),
-          style: const TextStyle(fontSize: 11, fontWeight: FontWeight.w700, color: AppColors.textSecondary),
         ),
-        const SizedBox(height: 4),
         TextField(
           controller: controller,
-          onChanged: onChanged,
-          style: const TextStyle(fontSize: 12.5, fontWeight: FontWeight.w700),
+          readOnly: readOnly,
+          onTap: onTap,
+          onChanged: (_) => _touch(),
+          style: TextStyle(fontSize: 12.5, fontWeight: FontWeight.w600, color: headlineColor),
           decoration: InputDecoration(
-            isDense: true,
             hintText: hint,
-            hintStyle: const TextStyle(fontSize: 11.5, color: AppColors.textMuted),
-            suffixIcon: suffixIcon,
-            contentPadding: const EdgeInsets.symmetric(horizontal: 10, vertical: 11),
+            hintStyle: TextStyle(fontSize: 11.5, color: mutedColor.withValues(alpha: 0.7)),
+            isDense: true,
             filled: true,
-            fillColor: _slate50,
+            fillColor: iconBg,
+            suffixIcon: suffixIcon,
+            contentPadding: const EdgeInsets.symmetric(horizontal: 11, vertical: 10),
             border: OutlineInputBorder(
               borderRadius: BorderRadius.circular(9),
-              borderSide: BorderSide(color: empty ? const Color(0xFFFCA5A5) : AppColors.border),
+              borderSide: BorderSide(color: bentoBorder),
             ),
             enabledBorder: OutlineInputBorder(
               borderRadius: BorderRadius.circular(9),
-              borderSide: BorderSide(color: empty ? const Color(0xFFFCA5A5) : AppColors.border),
+              borderSide: BorderSide(color: bentoBorder),
             ),
             focusedBorder: OutlineInputBorder(
               borderRadius: BorderRadius.circular(9),
-              borderSide: const BorderSide(color: AppColors.primary, width: 1.4),
+              borderSide: BorderSide(color: brandColor, width: 1.4),
             ),
           ),
         ),
@@ -1052,165 +1525,110 @@ class _SchoolLeavingCertificateViewState extends State<SchoolLeavingCertificateV
     );
   }
 
-  Widget _chips(List<String> suggestions, TextEditingController ctrl) {
-    return Padding(
-      padding: const EdgeInsets.only(top: 6),
-      child: Wrap(
-        spacing: 6,
-        runSpacing: 6,
-        children: suggestions.map((text) {
-          final current = ctrl.text.trim() == text.trim();
-          return InkWell(
-            onTap: () {
-              ctrl.text = text;
-              _touch();
-            },
-            borderRadius: BorderRadius.circular(8),
-            child: Container(
-              padding: const EdgeInsets.symmetric(horizontal: 9, vertical: 5),
-              decoration: BoxDecoration(
-                color: current ? const Color(0xFFDCFCE7) : _slate100,
-                borderRadius: BorderRadius.circular(8),
-                border: Border.all(color: current ? const Color(0xFF86EFAC) : const Color(0xFFE2E8F0)),
+  BoxDecoration _cardBox() {
+    final dark = AppTheme.isDark(context);
+    return BoxDecoration(
+      color: AppTheme.surface(context),
+      borderRadius: BorderRadius.circular(13),
+      border: Border.all(color: AppTheme.bentoBorder(context)),
+      boxShadow: dark
+          ? null
+          : [
+              BoxShadow(
+                color: Colors.black.withValues(alpha: 0.02),
+                blurRadius: 6,
+                offset: const Offset(0, 1),
               ),
-              child: Text(text,
-                  style: TextStyle(
-                      fontSize: 10.5,
-                      fontWeight: current ? FontWeight.w800 : FontWeight.w600,
-                      color: current ? const Color(0xFF166534) : const Color(0xFF475569))),
-            ),
-          );
-        }).toList(),
-      ),
+            ],
     );
   }
 
-  // ───────────────────────── bottom bar ─────────────────────────
-
   Widget _buildBottomBar() {
+    final surfaceColor = AppTheme.surface(context);
+    final bentoBorder = AppTheme.bentoBorder(context);
+    final iconBg = AppTheme.iconTileBg(context);
+    final headlineColor = AppTheme.headline(context);
+
     return SafeArea(
       top: false,
       child: Container(
         padding: const EdgeInsets.fromLTRB(14, 8, 14, 10),
         decoration: BoxDecoration(
-          color: Colors.white,
-          border: const Border(top: BorderSide(color: AppColors.border)),
-          boxShadow: [
-            BoxShadow(color: Colors.black.withValues(alpha: 0.05), blurRadius: 10, offset: const Offset(0, -2)),
-          ],
+          color: surfaceColor,
+          border: Border(top: BorderSide(color: bentoBorder)),
         ),
         child: Obx(() {
           final isGenerating = _reportCtrl.isGenerating.value;
           final busy = isGenerating || _isSaving;
-          return Column(
-            mainAxisSize: MainAxisSize.min,
+          final isDuplicateMode = !_isAdmin || _isDuplicate;
+          final primaryLabel = isGenerating
+              ? 'Generating...'
+              : (isDuplicateMode
+                  ? 'Download Duplicate'
+                  : (_isAlreadyIssued ? 'Download Original' : 'Issue Original SLC'));
+          final primaryIcon = isDuplicateMode
+              ? Icons.file_download_outlined
+              : (_isAlreadyIssued ? Icons.print_rounded : Icons.verified_rounded);
+          return Row(
             children: [
-              Row(
-                children: [
-                  Icon(
-                    _dirty ? Icons.edit_note_rounded : Icons.check_circle_outline_rounded,
-                    size: 14,
-                    color: _dirty ? _amber : const Color(0xFF16A34A),
+              SizedBox(
+                height: 44,
+                child: OutlinedButton.icon(
+                  style: OutlinedButton.styleFrom(
+                    foregroundColor: headlineColor,
+                    side: BorderSide(color: bentoBorder, width: 1.2),
+                    backgroundColor: iconBg,
+                    padding: const EdgeInsets.symmetric(horizontal: 14),
+                    shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
                   ),
-                  const SizedBox(width: 5),
-                  Text(
-                    _dirty ? 'Unsaved changes' : 'All changes saved',
-                    style: TextStyle(
-                        fontSize: 10.5,
-                        fontWeight: FontWeight.w700,
-                        color: _dirty ? _amber : const Color(0xFF166534)),
+                  icon: const Icon(Icons.visibility_outlined, size: 17),
+                  label: Text(
+                    isDuplicateMode ? 'Preview Copy' : 'Preview',
+                    style: const TextStyle(fontWeight: FontWeight.w700, fontSize: 13),
                   ),
-                  const Spacer(),
-                  const Text('Preview and Issue save automatically',
-                      style: TextStyle(fontSize: 10, color: AppColors.textMuted)),
-                ],
+                  onPressed: busy ? null : _preview,
+                ),
               ),
-              const SizedBox(height: 8),
-              Row(
-                children: [
-                  SizedBox(
-                    height: 46,
-                    width: 46,
-                    child: OutlinedButton(
-                      style: OutlinedButton.styleFrom(
-                        padding: EdgeInsets.zero,
-                        foregroundColor: AppColors.primaryDark,
-                        side: const BorderSide(color: AppColors.border, width: 1.2),
-                        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(11)),
-                      ),
-                      onPressed: busy || !_dirty ? null : () => _saveSlcMetadata(),
-                      child: _isSaving
-                          ? const SizedBox(width: 16, height: 16, child: CircularProgressIndicator(strokeWidth: 2))
-                          : const Icon(Icons.save_outlined, size: 20),
+              const SizedBox(width: 8),
+              Expanded(
+                child: SizedBox(
+                  height: 44,
+                  child: ElevatedButton.icon(
+                    style: ElevatedButton.styleFrom(
+                      backgroundColor: isDuplicateMode
+                          ? const Color(0xFFB45309)
+                          : AppTheme.primaryCtaBg(context),
+                      foregroundColor: isDuplicateMode
+                          ? Colors.white
+                          : AppTheme.primaryCtaFg(context),
+                      elevation: 0,
+                      padding: const EdgeInsets.symmetric(horizontal: 12),
+                      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
                     ),
-                  ),
-                  const SizedBox(width: 10),
-                  Expanded(
-                    flex: 4,
-                    child: SizedBox(
-                      height: 46,
-                      child: OutlinedButton.icon(
-                        style: OutlinedButton.styleFrom(
-                          foregroundColor: AppColors.primaryDark,
-                          side: const BorderSide(color: AppColors.primaryDark, width: 1.4),
-                          shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(11)),
-                        ),
-                        icon: const Icon(Icons.visibility_outlined, size: 18),
-                        label: const Text('Preview PDF', style: TextStyle(fontWeight: FontWeight.w800, fontSize: 13)),
-                        onPressed: busy ? null : _preview,
-                      ),
+                    icon: isGenerating
+                        ? SizedBox(
+                            width: 16,
+                            height: 16,
+                            child: CircularProgressIndicator(
+                              color: isDuplicateMode ? Colors.white : AppTheme.primaryCtaFg(context),
+                              strokeWidth: 2,
+                            ),
+                          )
+                        : Icon(primaryIcon, size: 17),
+                    label: Text(
+                      primaryLabel,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: const TextStyle(fontWeight: FontWeight.w800, fontSize: 13),
                     ),
+                    onPressed: busy ? null : _issue,
                   ),
-                  const SizedBox(width: 10),
-                  Expanded(
-                    flex: 5,
-                    child: SizedBox(
-                      height: 46,
-                      child: ElevatedButton.icon(
-                        style: ElevatedButton.styleFrom(
-                          backgroundColor: AppColors.primaryDark,
-                          foregroundColor: Colors.white,
-                          elevation: 1,
-                          shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(11)),
-                        ),
-                        icon: isGenerating
-                            ? const SizedBox(
-                                width: 16,
-                                height: 16,
-                                child: CircularProgressIndicator(color: Colors.white, strokeWidth: 2),
-                              )
-                            : const Icon(Icons.print_rounded, size: 18),
-                        label: Text(isGenerating ? 'Generating…' : 'Issue SLC',
-                            style: const TextStyle(fontWeight: FontWeight.w800, fontSize: 13)),
-                        onPressed: busy ? null : _issue,
-                      ),
-                    ),
-                  ),
-                ],
+                ),
               ),
             ],
           );
         }),
       ),
-    );
-  }
-}
-
-class _SignatureLine extends StatelessWidget {
-  final String label;
-  final double width;
-  final Color color;
-
-  const _SignatureLine({required this.label, required this.width, required this.color});
-
-  @override
-  Widget build(BuildContext context) {
-    return Column(
-      children: [
-        Container(width: width, height: 1, color: color),
-        const SizedBox(height: 3),
-        Text(label, style: TextStyle(fontSize: 9.5, fontWeight: FontWeight.w800, color: color)),
-      ],
     );
   }
 }

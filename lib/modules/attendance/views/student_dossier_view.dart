@@ -111,10 +111,10 @@ class _StudentDossierViewState extends State<StudentDossierView> {
         '${DateFormat('d MMM').format(widget.startDate)} – ${DateFormat('d MMM yyyy').format(widget.endDate)}';
 
     return Scaffold(
-      backgroundColor: const Color(0xFFF8FAFC),
+      backgroundColor: AppTheme.canvas(context),
       appBar: AppBar(
-        backgroundColor: Colors.white,
-        foregroundColor: AppColors.textPrimary,
+        backgroundColor: AppTheme.surface(context),
+        foregroundColor: AppTheme.headline(context),
         elevation: 0,
         surfaceTintColor: Colors.transparent,
         title: Text(

@@ -19,7 +19,7 @@ void main() {
 
     expect(find.text('School Attendance'), findsOneWidget);
     expect(find.text('Attendance & Student Management'), findsOneWidget);
-    expect(find.text('KP E&SED Circle SDEO / EDO Portal'), findsOneWidget);
+    expect(find.text('Sign In'), findsWidgets);
 
     Get.reset();
     await db.close();

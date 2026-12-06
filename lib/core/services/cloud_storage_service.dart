@@ -4,9 +4,34 @@ import 'package:crypto/crypto.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import 'package:http/http.dart' as http;
+import 'package:image/image.dart' as img;
 import 'package:path/path.dart' as p;
 import 'package:path_provider/path_provider.dart';
 import 'package:shared_preferences/shared_preferences.dart';
+import '../utils/api_logger.dart';
+
+/// Top-level isolate function: resizes photos to max 512px and compresses to JPEG (Q=80)
+/// so rural 2G/3G uploads finish in <1s (~40–70 KB) without freezing the UI thread.
+Uint8List _compressImageForUpload(Uint8List rawBytes) {
+  try {
+    // Skip if already small (< 90 KB)
+    if (rawBytes.lengthInBytes <= 90 * 1024) return rawBytes;
+    final decoded = img.decodeImage(rawBytes);
+    if (decoded == null) return rawBytes;
+    final resized = (decoded.width > 512 || decoded.height > 512)
+        ? img.copyResize(
+            decoded,
+            width: decoded.width >= decoded.height ? 512 : null,
+            height: decoded.height > decoded.width ? 512 : null,
+            interpolation: img.Interpolation.linear,
+          )
+        : decoded;
+    final encoded = Uint8List.fromList(img.encodeJpg(resized, quality: 80));
+    return encoded.lengthInBytes < rawBytes.lengthInBytes ? encoded : rawBytes;
+  } catch (_) {
+    return rawBytes;
+  }
+}
 
 /// Industry-Standard Local-First + Cloudflare R2 Photo Storage & Caching Service
 ///
@@ -242,6 +267,7 @@ class CloudStorageService {
     required String authToken,
   }) async {
     try {
+      final compressedBytes = await compute(_compressImageForUpload, bytes);
       final uri = Uri.parse('$baseUrl/api/v1/media/upload');
       final request = http.MultipartRequest('POST', uri);
       request.headers['Authorization'] = 'Bearer $authToken';
@@ -250,7 +276,7 @@ class CloudStorageService {
       request.files.add(
         http.MultipartFile.fromBytes(
           'file',
-          bytes,
+          compressedBytes,
           filename: fileName,
         ),
       );
@@ -265,9 +291,11 @@ class CloudStorageService {
         if (url.isNotEmpty) {
           return url;
         }
+      } else {
+        ApiLogger.logHttpError('POST', uri, response, tag: 'R2 UPLOAD');
       }
     } catch (e) {
-      debugPrint('CloudStorageService R2 upload error: $e');
+      ApiLogger.logException('POST', Uri.parse('$baseUrl/api/v1/media/upload'), e, tag: 'R2 UPLOAD');
     }
     return null;
   }

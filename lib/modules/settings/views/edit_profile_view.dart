@@ -1,12 +1,16 @@
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:get/get.dart';
+import 'package:image_picker/image_picker.dart';
+import 'package:intl/intl.dart';
 import '../../../core/theme/app_theme.dart';
+import '../../../core/widgets/staff_avatar.dart';
 import '../../../core/services/biometric_auth_service.dart';
 import '../../../data/models/teacher_goshwara_profile_model.dart';
 import '../../../data/repositories/student_repository.dart';
 import '../../auth/auth_controller.dart';
 
+/// Compact, Executive Faculty & Head Teacher Profile, Service Record & Security View
 class EditProfileView extends StatefulWidget {
   const EditProfileView({super.key});
 
@@ -17,6 +21,9 @@ class EditProfileView extends StatefulWidget {
 class _EditProfileViewState extends State<EditProfileView> {
   final _formKey = GlobalKey<FormState>();
   final _authCtrl = Get.find<AuthController>();
+  final ImagePicker _picker = ImagePicker();
+
+  int _activeTab = 0; // 0: Profile, 1: Service, 2: Security
 
   late TextEditingController _nameController;
   late TextEditingController _emailController;
@@ -33,7 +40,7 @@ class _EditProfileViewState extends State<EditProfileView> {
   bool _obscurePin = true;
   bool _isSaving = false;
 
-  // Goshwara Service Particulars (کوائف سروس و گوشوارہ)
+  // Goshwara Service Particulars
   late TextEditingController _fatherNameCtrl;
   late TextEditingController _personalNoCtrl;
   late TextEditingController _dobCtrl;
@@ -52,30 +59,27 @@ class _EditProfileViewState extends State<EditProfileView> {
   bool _isLoadingGoshwara = true;
 
   final List<String> _designationOptions = [
-    'Head Teacher / Principal (PSHT)',
-    'Senior Primary School Teacher (SPST)',
-    'Primary School Teacher (PST)',
-    'Certified Teacher (CT)',
-    'Arabic Teacher (AT)',
-    'Theology Teacher (TT)',
-    'Physical Education Teacher (PET)',
-    'Drawing Master (DM)',
-    'Qari / Qaria',
-    'Class IV / Naib Qasid (نائب قاصد)',
-    'Chowkidar (چوکیدار)',
-    'Mali / Ground Staff (مالی)',
-    'Water Carrier / Sweeper (خاک روب)',
-    'School Administrator / Clerk',
-    'IT Incharge / Assistant',
+    'PST',
+    'SPST',
+    'PSHT',
   ];
 
-  final List<String> _avatarPresets = [
-    'https://images.unsplash.com/photo-1534528741775-53994a69daeb?auto=format&fit=crop&w=250&q=80',
-    'https://images.unsplash.com/photo-1507003211169-0a1dd7228f2d?auto=format&fit=crop&w=250&q=80',
-    'https://images.unsplash.com/photo-1494790108377-be9c29b29330?auto=format&fit=crop&w=250&q=80',
-    'https://images.unsplash.com/photo-1500648767791-00dcc994a43e?auto=format&fit=crop&w=250&q=80',
-    'https://images.unsplash.com/photo-1438761681033-6461ffad8d80?auto=format&fit=crop&w=250&q=80',
-    'https://images.unsplash.com/photo-1472099645785-5658abf4ff4e?auto=format&fit=crop&w=250&q=80',
+  String? _normalizeDesignation(String? raw) {
+    if (raw == null || raw.trim().isEmpty) return null;
+    final upper = raw.trim().toUpperCase();
+    if (upper == 'PSHT' || upper.contains('(PSHT)') || upper.contains('HEAD TEACHER')) return 'PSHT';
+    if (upper == 'SPST' || upper.contains('(SPST)') || upper.contains('SENIOR PRIMARY')) return 'SPST';
+    if (upper == 'PST' || upper.contains('(PST)') || upper.contains('PRIMARY SCHOOL TEACHER')) return 'PST';
+    return null;
+  }
+
+  static const List<String> _avatarPresets = [
+    'preset_male_1',
+    'preset_male_2',
+    'preset_female_1',
+    'preset_female_2',
+    'preset_senior_1',
+    'preset_scholar_1',
   ];
 
   @override
@@ -104,10 +108,7 @@ class _EditProfileViewState extends State<EditProfileView> {
     _unionCouncilCtrl = TextEditingController();
     _districtCtrl = TextEditingController();
 
-    _selectedDesignation = user?.designation;
-    if (_selectedDesignation != null && !_designationOptions.contains(_selectedDesignation)) {
-      _designationOptions.insert(0, _selectedDesignation!);
-    }
+    _selectedDesignation = _normalizeDesignation(user?.designation);
     _selectedAvatarUrl = user?.avatarUrl;
 
     _loadGoshwaraParticulars();
@@ -172,94 +173,127 @@ class _EditProfileViewState extends State<EditProfileView> {
     super.dispose();
   }
 
+  Future<void> _pickImage(ImageSource source) async {
+    try {
+      final XFile? picked = await _picker.pickImage(
+        source: source,
+        maxWidth: 800,
+        maxHeight: 800,
+        imageQuality: 85,
+      );
+      if (picked != null && mounted) {
+        setState(() => _selectedAvatarUrl = picked.path);
+      }
+    } catch (e) {
+      Get.snackbar('Photo Picker', 'Could not access photo: $e');
+    }
+  }
+
+  Future<void> _pickDateInto(TextEditingController ctrl, {DateTime? initial, DateTime? first}) async {
+    final now = DateTime.now();
+    final picked = await showDatePicker(
+      context: context,
+      initialDate: initial ?? DateTime(now.year - 25),
+      firstDate: first ?? DateTime(1955),
+      lastDate: now,
+    );
+    if (picked != null) {
+      ctrl.text = DateFormat('dd-MM-yyyy').format(picked);
+    }
+  }
+
   void _showAvatarPicker() {
     showModalBottomSheet(
       context: context,
+      backgroundColor: AppTheme.surface(context),
+      showDragHandle: true,
       shape: const RoundedRectangleBorder(
         borderRadius: BorderRadius.vertical(top: Radius.circular(20)),
       ),
-      builder: (context) {
+      builder: (ctx) {
         return SafeArea(
           child: Padding(
-            padding: const EdgeInsets.all(20),
+            padding: const EdgeInsets.fromLTRB(20, 4, 20, 20),
             child: Column(
               mainAxisSize: MainAxisSize.min,
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
+                Text(
+                  'Profile Photo',
+                  style: TextStyle(fontSize: 16, fontWeight: FontWeight.w800, color: AppTheme.headline(context)),
+                ),
+                const SizedBox(height: 12),
                 Row(
-                  mainAxisAlignment: MainAxisAlignment.spaceBetween,
                   children: [
-                    const Text(
-                      'Choose Profile Avatar',
-                      style: TextStyle(fontSize: 16, fontWeight: FontWeight.w800, color: AppColors.textPrimary),
+                    Expanded(
+                      child: _photoActionBtn(
+                        icon: Icons.camera_alt_rounded,
+                        label: 'Camera',
+                        onTap: () {
+                          Navigator.pop(ctx);
+                          _pickImage(ImageSource.camera);
+                        },
+                      ),
                     ),
-                    IconButton(
-                      icon: const Icon(Icons.close, size: 20),
-                      onPressed: () => Navigator.pop(context),
+                    const SizedBox(width: 10),
+                    Expanded(
+                      child: _photoActionBtn(
+                        icon: Icons.photo_library_rounded,
+                        label: 'Gallery',
+                        onTap: () {
+                          Navigator.pop(ctx);
+                          _pickImage(ImageSource.gallery);
+                        },
+                      ),
                     ),
                   ],
                 ),
-                const SizedBox(height: 12),
-                const Text(
-                  'Select a faculty badge avatar or clear custom photo:',
-                  style: TextStyle(fontSize: 12.5, color: AppColors.textSecondary),
-                ),
                 const SizedBox(height: 16),
-                Wrap(
-                  spacing: 16,
-                  runSpacing: 16,
-                  children: [
-                    InkWell(
-                      onTap: () {
-                        setState(() => _selectedAvatarUrl = null);
-                        Navigator.pop(context);
-                      },
-                      borderRadius: BorderRadius.circular(30),
-                      child: Container(
-                        width: 58,
-                        height: 58,
-                        decoration: BoxDecoration(
-                          shape: BoxShape.circle,
-                          border: Border.all(
-                            color: _selectedAvatarUrl == null ? AppColors.primary : AppColors.border,
-                            width: 2,
-                          ),
-                          color: const Color(0xFFF1F5F9),
-                        ),
-                        child: const Icon(Icons.person_outline_rounded, color: AppColors.textSecondary, size: 28),
-                      ),
-                    ),
-                    ..._avatarPresets.map((url) {
-                      final isSelected = _selectedAvatarUrl == url;
-                      return InkWell(
+                Text(
+                  'Or choose a preset badge',
+                  style: TextStyle(fontSize: 11.5, fontWeight: FontWeight.w600, color: AppTheme.muted(context)),
+                ),
+                const SizedBox(height: 10),
+                SingleChildScrollView(
+                  scrollDirection: Axis.horizontal,
+                  child: Row(
+                    children: _avatarPresets.map((preset) {
+                      final isSelected = _selectedAvatarUrl == preset;
+                      return GestureDetector(
                         onTap: () {
-                          setState(() => _selectedAvatarUrl = url);
-                          Navigator.pop(context);
+                          setState(() => _selectedAvatarUrl = preset);
+                          Navigator.pop(ctx);
                         },
-                        borderRadius: BorderRadius.circular(30),
                         child: Container(
-                          width: 58,
-                          height: 58,
+                          margin: const EdgeInsets.only(right: 12),
+                          padding: const EdgeInsets.all(2.5),
                           decoration: BoxDecoration(
                             shape: BoxShape.circle,
                             border: Border.all(
-                              color: isSelected ? AppColors.primary : Colors.transparent,
-                              width: 3,
+                              color: isSelected ? AppTheme.brand(context) : Colors.transparent,
+                              width: 2.2,
                             ),
                           ),
-                          child: ClipOval(
-                            child: Image.network(
-                              url,
-                              fit: BoxFit.cover,
-                              errorBuilder: (context, error, stackTrace) => const Icon(Icons.person),
-                            ),
-                          ),
+                          child: _buildPresetAvatar(preset, size: 46),
                         ),
                       );
-                    }),
-                  ],
+                    }).toList(),
+                  ),
                 ),
-                const SizedBox(height: 20),
+                if (_selectedAvatarUrl != null && _selectedAvatarUrl!.isNotEmpty) ...[
+                  const SizedBox(height: 12),
+                  Center(
+                    child: TextButton.icon(
+                      style: TextButton.styleFrom(foregroundColor: AppColors.absent),
+                      onPressed: () {
+                        setState(() => _selectedAvatarUrl = null);
+                        Navigator.pop(ctx);
+                      },
+                      icon: const Icon(Icons.delete_outline_rounded, size: 17),
+                      label: const Text('Remove Photo', style: TextStyle(fontWeight: FontWeight.w700, fontSize: 12.5)),
+                    ),
+                  ),
+                ],
               ],
             ),
           ),
@@ -268,8 +302,65 @@ class _EditProfileViewState extends State<EditProfileView> {
     );
   }
 
+  Widget _photoActionBtn({required IconData icon, required String label, required VoidCallback onTap}) {
+    return InkWell(
+      onTap: onTap,
+      borderRadius: BorderRadius.circular(11),
+      child: Container(
+        padding: const EdgeInsets.symmetric(vertical: 11),
+        decoration: BoxDecoration(
+          color: AppTheme.iconTileBg(context),
+          borderRadius: BorderRadius.circular(11),
+          border: Border.all(color: AppTheme.bentoBorder(context)),
+        ),
+        child: Row(
+          mainAxisAlignment: MainAxisAlignment.center,
+          children: [
+            Icon(icon, size: 18, color: AppTheme.brand(context)),
+            const SizedBox(width: 8),
+            Text(label, style: TextStyle(fontSize: 12.5, fontWeight: FontWeight.w700, color: AppTheme.headline(context))),
+          ],
+        ),
+      ),
+    );
+  }
+
+  Widget _buildPresetAvatar(String preset, {double size = 54}) {
+    Color bg;
+    IconData icon;
+    switch (preset) {
+      case 'preset_female_1':
+      case 'preset_female_2':
+        bg = const Color(0xFFFCE7F3);
+        icon = Icons.face_3_rounded;
+        break;
+      case 'preset_senior_1':
+        bg = const Color(0xFFFEF3C7);
+        icon = Icons.account_circle_rounded;
+        break;
+      case 'preset_scholar_1':
+        bg = const Color(0xFFE0E7FF);
+        icon = Icons.school_rounded;
+        break;
+      default:
+        bg = const Color(0xFFDCFCE7);
+        icon = Icons.face_rounded;
+    }
+    return Container(
+      width: size,
+      height: size,
+      decoration: BoxDecoration(color: bg, shape: BoxShape.circle),
+      child: Icon(icon, size: size * 0.56, color: AppColors.primaryDark),
+    );
+  }
+
   Future<void> _handleSave() async {
-    if (!_formKey.currentState!.validate()) return;
+    if (_nameController.text.trim().isEmpty) {
+      setState(() => _activeTab = 0);
+      Get.snackbar('Required Field', 'Full name is required.', snackPosition: SnackPosition.BOTTOM);
+      return;
+    }
+    if (_formKey.currentState != null && !_formKey.currentState!.validate()) return;
 
     final user = _authCtrl.currentUser.value;
     if (user == null) return;
@@ -277,6 +368,7 @@ class _EditProfileViewState extends State<EditProfileView> {
     final newPassword = _passwordController.text.trim();
     final confirmPassword = _confirmPasswordController.text.trim();
     if (newPassword.isNotEmpty && newPassword != confirmPassword) {
+      setState(() => _activeTab = 2);
       Get.snackbar(
         'Password Mismatch',
         'New password and confirmation do not match.',
@@ -289,6 +381,7 @@ class _EditProfileViewState extends State<EditProfileView> {
 
     final newPin = _pinController.text.trim();
     if (newPin.isNotEmpty && (newPin.length != 4 || int.tryParse(newPin) == null)) {
+      setState(() => _activeTab = 2);
       Get.snackbar(
         'Invalid PIN',
         'PIN must be exactly 4 numeric digits.',
@@ -312,7 +405,6 @@ class _EditProfileViewState extends State<EditProfileView> {
       newPin: newPin.isEmpty ? null : newPin,
     );
 
-    // Persist Goshwara Service Particulars (کوائف سروس و گوشوارہ)
     try {
       final currentProf = _initialGoshwaraProfile ?? TeacherGoshwaraProfile(userId: user.id);
       final updatedProf = currentProf.copyWith(
@@ -345,569 +437,204 @@ class _EditProfileViewState extends State<EditProfileView> {
   @override
   Widget build(BuildContext context) {
     final user = _authCtrl.currentUser.value;
-    final initial = (_nameController.text.trim().isNotEmpty)
-        ? _nameController.text.trim()[0].toUpperCase()
-        : 'T';
+    final isAdmin = user?.isAdmin ?? false;
+    final isDark = AppTheme.isDark(context);
+    final textPrimary = AppTheme.headline(context);
+    final textSecondary = AppTheme.muted(context);
+    final cardBg = AppTheme.surface(context);
+    final canvasBg = AppTheme.canvas(context);
+    final borderColor = AppTheme.bentoBorder(context);
+    final brandColor = AppTheme.brand(context);
 
     return Scaffold(
-      backgroundColor: AppColors.bgLight,
+      backgroundColor: canvasBg,
       appBar: AppBar(
-        title: const Text('Edit Faculty Profile', style: TextStyle(fontSize: 16.5, fontWeight: FontWeight.w800)),
-        backgroundColor: AppColors.primaryDark,
-        foregroundColor: Colors.white,
+        title: Text(
+          'Edit Profile',
+          style: TextStyle(fontSize: 16.5, fontWeight: FontWeight.w800, color: textPrimary),
+        ),
+        backgroundColor: cardBg,
+        foregroundColor: textPrimary,
         elevation: 0,
-        actions: [
-          TextButton(
-            onPressed: _isSaving ? null : _handleSave,
-            child: _isSaving
-                ? const SizedBox(
-                    width: 18,
-                    height: 18,
-                    child: CircularProgressIndicator(strokeWidth: 2, color: Colors.white),
-                  )
-                : const Text(
-                    'Save',
-                    style: TextStyle(
-                      color: Colors.white,
-                      fontSize: 14,
-                      fontWeight: FontWeight.w800,
-                    ),
-                  ),
+        scrolledUnderElevation: 0,
+      ),
+      bottomNavigationBar: SafeArea(
+        top: false,
+        child: Container(
+          padding: const EdgeInsets.fromLTRB(16, 10, 16, 12),
+          decoration: BoxDecoration(
+            color: cardBg,
+            border: Border(top: BorderSide(color: borderColor)),
           ),
-          const SizedBox(width: 8),
-        ],
+          child: SizedBox(
+            height: 46,
+            width: double.infinity,
+            child: ElevatedButton.icon(
+              style: ElevatedButton.styleFrom(
+                backgroundColor: AppTheme.primaryCtaBg(context),
+                foregroundColor: AppTheme.primaryCtaFg(context),
+                elevation: 0,
+                shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(11)),
+              ),
+              onPressed: _isSaving ? null : _handleSave,
+              icon: _isSaving
+                  ? SizedBox(
+                      width: 17,
+                      height: 17,
+                      child: CircularProgressIndicator(strokeWidth: 2, color: AppTheme.primaryCtaFg(context)),
+                    )
+                  : const Icon(Icons.check_rounded, size: 19),
+              label: Text(
+                _isSaving ? 'Saving...' : 'Save Changes',
+                style: const TextStyle(fontSize: 14, fontWeight: FontWeight.w800),
+              ),
+            ),
+          ),
+        ),
       ),
       body: Form(
         key: _formKey,
-        child: ListView(
-          padding: const EdgeInsets.fromLTRB(16, 12, 16, 32),
+        child: Column(
           children: [
-            // 1. Profile Avatar Card (compact top)
-            Center(
-              child: Stack(
+            // Compact Identity Strip + Segmented Control
+            Container(
+              color: cardBg,
+              padding: const EdgeInsets.fromLTRB(16, 12, 16, 12),
+              child: Column(
                 children: [
-                  Container(
-                    width: 90,
-                    height: 90,
-                    decoration: BoxDecoration(
-                      shape: BoxShape.circle,
-                      color: AppColors.primaryDark,
-                      border: Border.all(color: Colors.white, width: 3),
-                      boxShadow: [
-                        BoxShadow(
-                          color: Colors.black.withValues(alpha: 0.1),
-                          blurRadius: 8,
-                          offset: const Offset(0, 3),
-                        ),
-                      ],
-                    ),
-                    child: _selectedAvatarUrl != null && _selectedAvatarUrl!.isNotEmpty
-                        ? ClipOval(
-                            child: Image.network(
-                              _selectedAvatarUrl!,
-                              fit: BoxFit.cover,
-                              errorBuilder: (context, error, stackTrace) => Center(
-                                child: Text(
-                                  initial,
-                                  style: const TextStyle(fontSize: 32, fontWeight: FontWeight.w900, color: Colors.white),
-                                ),
+                  Row(
+                    children: [
+                      GestureDetector(
+                        onTap: _showAvatarPicker,
+                        child: Stack(
+                          alignment: Alignment.bottomRight,
+                          children: [
+                            StaffAvatar(
+                              name: _nameController.text.trim().isEmpty
+                                  ? 'Staff'
+                                  : _nameController.text.trim(),
+                              avatarUrl: _selectedAvatarUrl,
+                              size: 52,
+                              borderRadius: 26,
+                            ),
+                            Container(
+                              padding: const EdgeInsets.all(4),
+                              decoration: BoxDecoration(
+                                color: brandColor,
+                                shape: BoxShape.circle,
+                                border: Border.all(color: cardBg, width: 1.6),
                               ),
-                            ),
-                          )
-                        : Center(
-                            child: Text(
-                              initial,
-                              style: const TextStyle(fontSize: 32, fontWeight: FontWeight.w900, color: Colors.white),
-                            ),
-                          ),
-                  ),
-                  Positioned(
-                    bottom: 0,
-                    right: 0,
-                    child: InkWell(
-                      onTap: _showAvatarPicker,
-                      child: Container(
-                        padding: const EdgeInsets.all(6),
-                        decoration: BoxDecoration(
-                          color: AppColors.primary,
-                          shape: BoxShape.circle,
-                          border: Border.all(color: Colors.white, width: 2),
-                          boxShadow: [
-                            BoxShadow(
-                              color: Colors.black.withValues(alpha: 0.15),
-                              blurRadius: 4,
+                              child: const Icon(Icons.camera_alt_rounded, size: 10, color: Colors.white),
                             ),
                           ],
                         ),
-                        child: const Icon(Icons.camera_alt_rounded, size: 15, color: Colors.white),
                       ),
-                    ),
-                  ),
-                ],
-              ),
-            ),
-            const SizedBox(height: 6),
-            Center(
-              child: InkWell(
-                onTap: _showAvatarPicker,
-                borderRadius: BorderRadius.circular(6),
-                child: const Padding(
-                  padding: EdgeInsets.symmetric(horizontal: 8, vertical: 2),
-                  child: Row(
-                    mainAxisSize: MainAxisSize.min,
-                    children: [
-                      Icon(Icons.photo_library_outlined, size: 14, color: AppColors.primaryDark),
-                      SizedBox(width: 4),
-                      Text(
-                        'Change Badge Photo / Avatar',
-                        style: TextStyle(fontSize: 12, fontWeight: FontWeight.w700, color: AppColors.primaryDark),
+                      const SizedBox(width: 12),
+                      Expanded(
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            Row(
+                              children: [
+                                Flexible(
+                                  child: Text(
+                                    _nameController.text.trim().isEmpty
+                                        ? 'Staff Member'
+                                        : _nameController.text.trim(),
+                                    maxLines: 1,
+                                    overflow: TextOverflow.ellipsis,
+                                    style: TextStyle(
+                                      fontSize: 15,
+                                      fontWeight: FontWeight.w800,
+                                      color: textPrimary,
+                                    ),
+                                  ),
+                                ),
+                                const SizedBox(width: 6),
+                                Container(
+                                  padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
+                                  decoration: BoxDecoration(
+                                    color: isAdmin
+                                        ? (isDark ? const Color(0xFF78350F).withValues(alpha: 0.4) : const Color(0xFFFEF3C7))
+                                        : (isDark ? const Color(0xFF064E3B).withValues(alpha: 0.4) : const Color(0xFFDCFCE7)),
+                                    borderRadius: BorderRadius.circular(5),
+                                  ),
+                                  child: Text(
+                                    isAdmin ? 'ADMIN' : 'FACULTY',
+                                    style: TextStyle(
+                                      fontSize: 9,
+                                      fontWeight: FontWeight.w800,
+                                      color: isAdmin
+                                          ? (isDark ? const Color(0xFFFCD34D) : const Color(0xFF92400E))
+                                          : (isDark ? const Color(0xFF86EFAC) : const Color(0xFF166534)),
+                                    ),
+                                  ),
+                                ),
+                              ],
+                            ),
+                            const SizedBox(height: 2),
+                            Text(
+                              _selectedDesignation ?? 'Faculty Member',
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                              style: TextStyle(
+                                fontSize: 11.5,
+                                fontWeight: FontWeight.w500,
+                                color: textSecondary,
+                              ),
+                            ),
+                          ],
+                        ),
+                      ),
+                      TextButton(
+                        onPressed: _showAvatarPicker,
+                        style: TextButton.styleFrom(
+                          padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
+                          minimumSize: Size.zero,
+                          tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                        ),
+                        child: Text(
+                          'Photo',
+                          style: TextStyle(
+                            fontSize: 12,
+                            fontWeight: FontWeight.w700,
+                            color: brandColor,
+                          ),
+                        ),
                       ),
                     ],
                   ),
-                ),
-              ),
-            ),
-
-            const SizedBox(height: 12),
-
-            // 2. Personal Information Section
-            _buildSectionHeader('PERSONAL & PROFESSIONAL DETAILS'),
-            const SizedBox(height: 8),
-            Container(
-              padding: const EdgeInsets.all(16),
-              decoration: _cardBox(),
-              child: Column(
-                children: [
-                  TextFormField(
-                    controller: _nameController,
-                    decoration: _inputDecoration(
-                      labelText: 'Full Name *',
-                      prefixIcon: Icons.badge_outlined,
-                      hintText: 'e.g. Muhammad Farman',
+                  const SizedBox(height: 12),
+                  // 3-Segment Compact Switcher
+                  Container(
+                    padding: const EdgeInsets.all(3),
+                    decoration: BoxDecoration(
+                      color: AppTheme.iconTileBg(context),
+                      borderRadius: BorderRadius.circular(10),
+                      border: Border.all(color: borderColor),
                     ),
-                    validator: (val) {
-                      if (val == null || val.trim().isEmpty) return 'Full name is required';
-                      return null;
-                    },
-                    onChanged: (_) => setState(() {}),
-                  ),
-                  const SizedBox(height: 14),
-                  DropdownButtonFormField<String>(
-                    initialValue: _selectedDesignation,
-                    isExpanded: true,
-                    decoration: _inputDecoration(
-                      labelText: 'Designation / Post',
-                      prefixIcon: Icons.work_outline_rounded,
-                    ),
-                    items: _designationOptions.map((role) {
-                      return DropdownMenuItem(
-                        value: role,
-                        child: Text(role, style: const TextStyle(fontSize: 13.5)),
-                      );
-                    }).toList(),
-                    onChanged: (val) => setState(() => _selectedDesignation = val),
-                  ),
-                  const SizedBox(height: 14),
-                  TextFormField(
-                    controller: _cnicController,
-                    keyboardType: TextInputType.number,
-                    inputFormatters: [
-                      FilteringTextInputFormatter.allow(RegExp(r'[0-9\-]')),
-                      LengthLimitingTextInputFormatter(15),
-                    ],
-                    decoration: _inputDecoration(
-                      labelText: 'CNIC Number',
-                      prefixIcon: Icons.credit_card_rounded,
-                      hintText: '17301-XXXXXXX-X',
-                    ),
-                  ),
-                  const SizedBox(height: 14),
-                  TextFormField(
-                    controller: _phoneController,
-                    keyboardType: TextInputType.phone,
-                    decoration: _inputDecoration(
-                      labelText: 'Contact / WhatsApp Phone',
-                      prefixIcon: Icons.phone_android_rounded,
-                      hintText: '03XX-XXXXXXX',
-                    ),
-                  ),
-                  const SizedBox(height: 14),
-                  TextFormField(
-                    controller: _emailController,
-                    keyboardType: TextInputType.emailAddress,
-                    decoration: _inputDecoration(
-                      labelText: 'Email Address',
-                      prefixIcon: Icons.mail_outline_rounded,
-                      hintText: 'teacher@kpk.edu.pk',
+                    child: Row(
+                      children: [
+                        _segmentTab(0, 'Profile', Icons.person_outline_rounded),
+                        _segmentTab(1, 'Service', Icons.badge_outlined),
+                        _segmentTab(2, 'Security', Icons.lock_outline_rounded),
+                      ],
                     ),
                   ),
                 ],
               ),
             ),
+            Divider(height: 1, color: borderColor),
 
-            const SizedBox(height: 20),
-
-            // 3. Service & Goshwara Particulars (Teaching & Non-Teaching)
-            _buildSectionHeader('SERVICE & GOSHWARA PARTICULARS (کوائف سروس و گوشوارہ)'),
-            const SizedBox(height: 8),
-            Container(
-              padding: const EdgeInsets.all(16),
-              decoration: _cardBox(),
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  const Text(
-                    'These service particulars automatically populate Part I of the official KPK Monthly Goshwara report for teaching faculty and support staff.',
-                    style: TextStyle(fontSize: 11.5, color: AppColors.textSecondary),
-                  ),
-                  const SizedBox(height: 14),
-                  if (_isLoadingGoshwara)
-                    const Center(
-                      child: Padding(
-                        padding: EdgeInsets.all(12),
-                        child: CircularProgressIndicator(strokeWidth: 2),
-                      ),
-                    )
-                  else ...[
-                    Row(
-                      children: [
-                        Expanded(
-                          child: TextFormField(
-                            controller: _fatherNameCtrl,
-                            decoration: _inputDecoration(
-                              labelText: "Father's Name (ولدیت)",
-                              prefixIcon: Icons.person_outline_rounded,
-                            ),
-                          ),
-                        ),
-                        const SizedBox(width: 10),
-                        Expanded(
-                          child: TextFormField(
-                            controller: _personalNoCtrl,
-                            decoration: _inputDecoration(
-                              labelText: 'Personal # (پرسنل نمبر)',
-                              prefixIcon: Icons.numbers_rounded,
-                            ),
-                          ),
-                        ),
-                      ],
-                    ),
-                    const SizedBox(height: 12),
-                    Row(
-                      children: [
-                        Expanded(
-                          child: TextFormField(
-                            controller: _dobCtrl,
-                            decoration: _inputDecoration(
-                              labelText: 'DOB (DD-MM-YYYY)',
-                              prefixIcon: Icons.cake_outlined,
-                            ),
-                          ),
-                        ),
-                        const SizedBox(width: 10),
-                        Expanded(
-                          child: TextFormField(
-                            controller: _basicPayCtrl,
-                            keyboardType: TextInputType.number,
-                            decoration: _inputDecoration(
-                              labelText: 'Basic Pay (PKR)',
-                              prefixIcon: Icons.payments_outlined,
-                            ),
-                          ),
-                        ),
-                      ],
-                    ),
-                    const SizedBox(height: 12),
-                    Row(
-                      children: [
-                        Expanded(
-                          child: TextFormField(
-                            controller: _bpsCtrl,
-                            decoration: _inputDecoration(
-                              labelText: 'Current BPS (اسکیل)',
-                              prefixIcon: Icons.military_tech_outlined,
-                            ),
-                          ),
-                        ),
-                        const SizedBox(width: 10),
-                        Expanded(
-                          child: TextFormField(
-                            controller: _bpsDateCtrl,
-                            decoration: _inputDecoration(
-                              labelText: 'Scale Award Date',
-                              prefixIcon: Icons.event_available_outlined,
-                            ),
-                          ),
-                        ),
-                      ],
-                    ),
-                    const SizedBox(height: 12),
-                    Row(
-                      children: [
-                        Expanded(
-                          child: TextFormField(
-                            controller: _acadQualCtrl,
-                            decoration: _inputDecoration(
-                              labelText: 'Academic (تعلیم)',
-                              prefixIcon: Icons.school_outlined,
-                            ),
-                          ),
-                        ),
-                        const SizedBox(width: 10),
-                        Expanded(
-                          child: TextFormField(
-                            controller: _profQualCtrl,
-                            decoration: _inputDecoration(
-                              labelText: 'Professional (پیشہ ورانہ)',
-                              prefixIcon: Icons.card_membership_outlined,
-                            ),
-                          ),
-                        ),
-                      ],
-                    ),
-                    const SizedBox(height: 12),
-                    Row(
-                      children: [
-                        Expanded(
-                          child: TextFormField(
-                            controller: _apptDateCtrl,
-                            decoration: _inputDecoration(
-                              labelText: 'Appt Date (آغاز)',
-                              prefixIcon: Icons.calendar_today_outlined,
-                            ),
-                          ),
-                        ),
-                        const SizedBox(width: 10),
-                        Expanded(
-                          child: TextFormField(
-                            controller: _transferDateCtrl,
-                            decoration: _inputDecoration(
-                              labelText: 'School Date (آمد)',
-                              prefixIcon: Icons.login_rounded,
-                            ),
-                          ),
-                        ),
-                      ],
-                    ),
-                    const SizedBox(height: 12),
-                    Row(
-                      children: [
-                        Expanded(
-                          child: TextFormField(
-                            controller: _villageCtrl,
-                            decoration: _inputDecoration(
-                              labelText: 'Village (گاؤں)',
-                              prefixIcon: Icons.home_outlined,
-                            ),
-                          ),
-                        ),
-                        const SizedBox(width: 10),
-                        Expanded(
-                          child: DropdownButtonFormField<String>(
-                            initialValue: _employmentType,
-                            decoration: _inputDecoration(
-                              labelText: 'Employment Type',
-                              prefixIcon: Icons.badge_outlined,
-                            ),
-                            items: const [
-                              DropdownMenuItem(value: 'permanent', child: Text('Permanent (مستقل)', style: TextStyle(fontSize: 12.5))),
-                              DropdownMenuItem(value: 'fixed', child: Text('Fixed / Contract (عارضی)', style: TextStyle(fontSize: 12.5))),
-                            ],
-                            onChanged: (v) => setState(() => _employmentType = v ?? 'permanent'),
-                          ),
-                        ),
-                      ],
-                    ),
-                  ],
-                ],
-              ),
-            ),
-
-            const SizedBox(height: 20),
-
-            // 3. Offline Credentials & Security Section
-            _buildSectionHeader('OFFLINE CREDENTIALS & SECURITY'),
-            const SizedBox(height: 4),
-            Container(
-              padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
-              margin: const EdgeInsets.only(bottom: 8),
-              decoration: BoxDecoration(
-                color: const Color(0xFFEFF6FF),
-                borderRadius: BorderRadius.circular(8),
-                border: Border.all(color: const Color(0xFFBFDBFE)),
-              ),
-              child: const Row(
-                children: [
-                  Icon(Icons.wifi_off_rounded, size: 18, color: Color(0xFF1D4ED8)),
-                  SizedBox(width: 8),
-                  Expanded(
-                    child: Text(
-                      'Changes save instantly to this phone\'s offline database and sync to KPK servers when internet connects.',
-                      style: TextStyle(fontSize: 11.5, color: Color(0xFF1E40AF), fontWeight: FontWeight.w600),
-                    ),
-                  ),
-                ],
-              ),
-            ),
-            Container(
-              padding: const EdgeInsets.all(16),
-              decoration: _cardBox(),
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  TextFormField(
-                    controller: _passwordController,
-                    obscureText: _obscurePassword,
-                    decoration: _inputDecoration(
-                      labelText: 'New Password (Leave blank to keep current)',
-                      prefixIcon: Icons.lock_outline_rounded,
-                      suffixIcon: IconButton(
-                        icon: Icon(_obscurePassword ? Icons.visibility_off : Icons.visibility, size: 18),
-                        onPressed: () => setState(() => _obscurePassword = !_obscurePassword),
-                      ),
-                    ),
-                  ),
-                  const SizedBox(height: 14),
-                  TextFormField(
-                    controller: _confirmPasswordController,
-                    obscureText: _obscureConfirmPassword,
-                    decoration: _inputDecoration(
-                      labelText: 'Confirm New Password',
-                      prefixIcon: Icons.lock_reset_rounded,
-                      suffixIcon: IconButton(
-                        icon: Icon(_obscureConfirmPassword ? Icons.visibility_off : Icons.visibility, size: 18),
-                        onPressed: () => setState(() => _obscureConfirmPassword = !_obscureConfirmPassword),
-                      ),
-                    ),
-                  ),
-                  const SizedBox(height: 14),
-                  TextFormField(
-                    controller: _pinController,
-                    keyboardType: TextInputType.number,
-                    maxLength: 4,
-                    obscureText: _obscurePin,
-                    inputFormatters: [
-                      FilteringTextInputFormatter.digitsOnly,
-                    ],
-                    decoration: _inputDecoration(
-                      labelText: '4-Digit Offline Security PIN',
-                      prefixIcon: Icons.pin_outlined,
-                      hintText: 'e.g. 1234',
-                      suffixIcon: IconButton(
-                        icon: Icon(_obscurePin ? Icons.visibility_off : Icons.visibility, size: 18),
-                        onPressed: () => setState(() => _obscurePin = !_obscurePin),
-                      ),
-                    ),
-                  ),
-                  const SizedBox(height: 4),
-                  const Text(
-                    'The 4-digit PIN allows instantaneous local attendance entry even if cellular network is unavailable.',
-                    style: TextStyle(fontSize: 11, color: AppColors.textMuted),
-                  ),
-                ],
-              ),
-            ),
-
-            const SizedBox(height: 20),
-
-            // 4. Biometric App Lock Toggle
-            _buildSectionHeader('BIOMETRIC AUTHENTICATION'),
-            const SizedBox(height: 8),
-            Container(
-              decoration: _cardBox(),
-              child: FutureBuilder<bool>(
-                future: BiometricAuthService.isBiometricsSupported(),
-                builder: (context, snapshot) {
-                  final isHardwareSupported = snapshot.data ?? false;
-                  if (!isHardwareSupported) {
-                    return const Padding(
-                      padding: EdgeInsets.all(16),
-                      child: Row(
-                        children: [
-                          Icon(Icons.fingerprint_rounded, color: AppColors.textMuted),
-                          SizedBox(width: 12),
-                          Expanded(
-                            child: Text(
-                              'Biometric sensor is not available on this device.',
-                              style: TextStyle(fontSize: 12.5, color: AppColors.textSecondary),
-                            ),
-                          ),
-                        ],
-                      ),
-                    );
-                  }
-
-                  return Obx(() {
-                    final isEnabled = _authCtrl.isBiometricEnabled.value;
-                    return ListTile(
-                      leading: const Icon(Icons.fingerprint_rounded, color: Color(0xFF0D9488)),
-                      title: const Text('Fingerprint / Face Unlock', style: TextStyle(fontSize: 13.5, fontWeight: FontWeight.w700)),
-                      subtitle: Text(
-                        isEnabled
-                            ? 'Enabled for instant 1-tap offline sign-in'
-                            : 'Enable to unlock attendance register with fingerprint',
-                        style: const TextStyle(fontSize: 11.5, color: AppColors.textSecondary),
-                      ),
-                      trailing: Switch.adaptive(
-                        value: isEnabled,
-                        activeTrackColor: AppColors.primary,
-                        onChanged: (val) async {
-                          if (val) {
-                            final ok = await BiometricAuthService.authenticate(
-                              reason: 'Confirm biometrics to enable instant unlock',
-                            );
-                            if (ok) {
-                              await BiometricAuthService.setBiometricEnabled(
-                                true,
-                                userId: user?.id,
-                                name: _nameController.text.trim(),
-                                role: user?.role,
-                              );
-                              await _authCtrl.checkBiometricStatus();
-                              Get.snackbar(
-                                'Biometrics Enabled',
-                                'Fingerprint/Face login is now active for this account.',
-                                backgroundColor: const Color(0xFFDCFCE7),
-                                colorText: const Color(0xFF166534),
-                                snackPosition: SnackPosition.BOTTOM,
-                              );
-                            }
-                          } else {
-                            await BiometricAuthService.setBiometricEnabled(false);
-                            await _authCtrl.checkBiometricStatus();
-                          }
-                        },
-                      ),
-                    );
-                  });
-                },
-              ),
-            ),
-
-            const SizedBox(height: 28),
-
-            // Save Button
-            SizedBox(
-              height: 48,
-              child: ElevatedButton.icon(
-                style: ElevatedButton.styleFrom(
-                  backgroundColor: AppColors.primaryDark,
-                  foregroundColor: Colors.white,
-                  elevation: 2,
-                  shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
-                ),
-                onPressed: _isSaving ? null : _handleSave,
-                icon: _isSaving
-                    ? const SizedBox(
-                        width: 18,
-                        height: 18,
-                        child: CircularProgressIndicator(strokeWidth: 2, color: Colors.white),
-                      )
-                    : const Icon(Icons.save_rounded, size: 20),
-                label: Text(
-                  _isSaving ? 'Saving Profile...' : 'Save Profile & Offline Credentials',
-                  style: const TextStyle(fontSize: 14, fontWeight: FontWeight.w800),
-                ),
+            // Active Tab Content (Single-column, zero-overflow on all screen sizes)
+            Expanded(
+              child: SingleChildScrollView(
+                padding: const EdgeInsets.fromLTRB(16, 14, 16, 24),
+                child: _activeTab == 0
+                    ? _buildProfileTab()
+                    : _activeTab == 1
+                        ? _buildServiceTab()
+                        : _buildSecurityTab(user),
               ),
             ),
           ],
@@ -916,64 +643,456 @@ class _EditProfileViewState extends State<EditProfileView> {
     );
   }
 
-  Widget _buildSectionHeader(String title) {
-    return Padding(
-      padding: const EdgeInsets.only(left: 4),
-      child: Text(
-        title,
-        style: const TextStyle(
-          fontSize: 11.5,
-          fontWeight: FontWeight.w800,
-          color: AppColors.textMuted,
-          letterSpacing: 0.8,
+  Widget _segmentTab(int index, String label, IconData icon) {
+    final selected = _activeTab == index;
+    final cardBg = AppTheme.surface(context);
+    final brandColor = AppTheme.brand(context);
+    final textSecondary = AppTheme.muted(context);
+
+    return Expanded(
+      child: GestureDetector(
+        onTap: () => setState(() => _activeTab = index),
+        child: AnimatedContainer(
+          duration: const Duration(milliseconds: 160),
+          padding: const EdgeInsets.symmetric(vertical: 8),
+          decoration: BoxDecoration(
+            color: selected ? cardBg : Colors.transparent,
+            borderRadius: BorderRadius.circular(8),
+            boxShadow: selected
+                ? [
+                    BoxShadow(
+                      color: Colors.black.withValues(alpha: 0.06),
+                      blurRadius: 4,
+                      offset: const Offset(0, 1),
+                    ),
+                  ]
+                : null,
+          ),
+          child: Row(
+            mainAxisAlignment: MainAxisAlignment.center,
+            children: [
+              Icon(
+                icon,
+                size: 14,
+                color: selected ? brandColor : textSecondary,
+              ),
+              const SizedBox(width: 5),
+              Flexible(
+                child: Text(
+                  label,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: TextStyle(
+                    fontSize: 12,
+                    fontWeight: selected ? FontWeight.w800 : FontWeight.w600,
+                    color: selected ? brandColor : textSecondary,
+                  ),
+                ),
+              ),
+            ],
+          ),
         ),
       ),
     );
   }
 
-  BoxDecoration _cardBox() {
-    return BoxDecoration(
-      color: Colors.white,
-      borderRadius: BorderRadius.circular(14),
-      border: Border.all(color: AppColors.border),
-      boxShadow: [
-        BoxShadow(
-          color: Colors.black.withValues(alpha: 0.02),
-          blurRadius: 6,
-          offset: const Offset(0, 2),
-        ),
-      ],
+  Widget _buildProfileTab() {
+    return Container(
+      padding: const EdgeInsets.all(14),
+      decoration: _cardBox(context),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          _fieldLabel('Full Name *', context),
+          TextFormField(
+            controller: _nameController,
+            style: TextStyle(fontSize: 13.5, fontWeight: FontWeight.w600, color: AppTheme.headline(context)),
+            decoration: _inputDecoration(context, hintText: 'e.g. Muhammad Farman'),
+            validator: (val) => (val == null || val.trim().isEmpty) ? 'Full name is required' : null,
+            onChanged: (_) => setState(() {}),
+          ),
+          const SizedBox(height: 12),
+          _fieldLabel('Designation / Cadre', context),
+          DropdownButtonFormField<String>(
+            initialValue: _selectedDesignation,
+            isExpanded: true,
+            dropdownColor: AppTheme.surface(context),
+            decoration: _inputDecoration(context, hintText: 'Select designation'),
+            items: _designationOptions.map((role) {
+              return DropdownMenuItem(
+                value: role,
+                child: Text(
+                  role,
+                  overflow: TextOverflow.ellipsis,
+                  style: TextStyle(fontSize: 13, fontWeight: FontWeight.w600, color: AppTheme.headline(context)),
+                ),
+              );
+            }).toList(),
+            onChanged: (val) => setState(() => _selectedDesignation = val),
+          ),
+          const SizedBox(height: 12),
+          _fieldLabel('CNIC Number', context),
+          TextFormField(
+            controller: _cnicController,
+            keyboardType: TextInputType.number,
+            style: TextStyle(fontSize: 13.5, fontWeight: FontWeight.w600, color: AppTheme.headline(context)),
+            inputFormatters: [
+              FilteringTextInputFormatter.allow(RegExp(r'[0-9\-]')),
+              LengthLimitingTextInputFormatter(15),
+            ],
+            decoration: _inputDecoration(context, hintText: '17301-XXXXXXX-X'),
+          ),
+          const SizedBox(height: 12),
+          _fieldLabel('Mobile / WhatsApp', context),
+          TextFormField(
+            controller: _phoneController,
+            keyboardType: TextInputType.phone,
+            style: TextStyle(fontSize: 13.5, fontWeight: FontWeight.w600, color: AppTheme.headline(context)),
+            decoration: _inputDecoration(context, hintText: '03XX-XXXXXXX'),
+          ),
+          const SizedBox(height: 12),
+          _fieldLabel('Email Address', context),
+          TextFormField(
+            controller: _emailController,
+            keyboardType: TextInputType.emailAddress,
+            style: TextStyle(fontSize: 13.5, fontWeight: FontWeight.w600, color: AppTheme.headline(context)),
+            decoration: _inputDecoration(context, hintText: 'teacher@kpese.gov.pk'),
+          ),
+        ],
+      ),
     );
   }
 
-  InputDecoration _inputDecoration({
-    required String labelText,
-    required IconData prefixIcon,
+  Widget _buildServiceTab() {
+    if (_isLoadingGoshwara) {
+      return const Center(
+        child: Padding(
+          padding: EdgeInsets.all(32),
+          child: CircularProgressIndicator(strokeWidth: 2),
+        ),
+      );
+    }
+
+    return Container(
+      padding: const EdgeInsets.all(14),
+      decoration: _cardBox(context),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          _fieldLabel("Father's Name", context),
+          TextFormField(
+            controller: _fatherNameCtrl,
+            style: TextStyle(fontSize: 13.5, fontWeight: FontWeight.w600, color: AppTheme.headline(context)),
+            decoration: _inputDecoration(context, hintText: 'Father name'),
+          ),
+          const SizedBox(height: 12),
+          _fieldLabel('Personal Number', context),
+          TextFormField(
+            controller: _personalNoCtrl,
+            style: TextStyle(fontSize: 13.5, fontWeight: FontWeight.w600, color: AppTheme.headline(context)),
+            decoration: _inputDecoration(context, hintText: 'e.g. 10293847'),
+          ),
+          const SizedBox(height: 12),
+          _fieldLabel('Date of Birth', context),
+          TextFormField(
+            controller: _dobCtrl,
+            readOnly: true,
+            onTap: () => _pickDateInto(_dobCtrl, initial: DateTime(1990, 1, 1)),
+            style: TextStyle(fontSize: 13.5, fontWeight: FontWeight.w600, color: AppTheme.headline(context)),
+            decoration: _inputDecoration(
+              context,
+              hintText: 'DD-MM-YYYY',
+              suffixIcon: Icon(Icons.calendar_today_outlined, size: 16, color: AppTheme.muted(context)),
+            ),
+          ),
+          const SizedBox(height: 12),
+          Row(
+            children: [
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    _fieldLabel('BPS Scale', context),
+                    TextFormField(
+                      controller: _bpsCtrl,
+                      keyboardType: TextInputType.number,
+                      style: TextStyle(fontSize: 13.5, fontWeight: FontWeight.w600, color: AppTheme.headline(context)),
+                      decoration: _inputDecoration(context, hintText: '14'),
+                    ),
+                  ],
+                ),
+              ),
+              const SizedBox(width: 10),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    _fieldLabel('Basic Pay (PKR)', context),
+                    TextFormField(
+                      controller: _basicPayCtrl,
+                      keyboardType: TextInputType.number,
+                      style: TextStyle(fontSize: 13.5, fontWeight: FontWeight.w600, color: AppTheme.headline(context)),
+                      decoration: _inputDecoration(context, hintText: 'e.g. 45000'),
+                    ),
+                  ],
+                ),
+              ),
+            ],
+          ),
+          const SizedBox(height: 12),
+          _fieldLabel('BPS Award Date', context),
+          TextFormField(
+            controller: _bpsDateCtrl,
+            readOnly: true,
+            onTap: () => _pickDateInto(_bpsDateCtrl, initial: DateTime(2022, 1, 1)),
+            style: TextStyle(fontSize: 13.5, fontWeight: FontWeight.w600, color: AppTheme.headline(context)),
+            decoration: _inputDecoration(
+              context,
+              hintText: 'DD-MM-YYYY',
+              suffixIcon: Icon(Icons.calendar_today_outlined, size: 16, color: AppTheme.muted(context)),
+            ),
+          ),
+          const SizedBox(height: 12),
+          _fieldLabel('Academic Qualification', context),
+          TextFormField(
+            controller: _acadQualCtrl,
+            style: TextStyle(fontSize: 13.5, fontWeight: FontWeight.w600, color: AppTheme.headline(context)),
+            decoration: _inputDecoration(context, hintText: 'e.g. MA / BS'),
+          ),
+          const SizedBox(height: 12),
+          _fieldLabel('Professional Qualification', context),
+          TextFormField(
+            controller: _profQualCtrl,
+            style: TextStyle(fontSize: 13.5, fontWeight: FontWeight.w600, color: AppTheme.headline(context)),
+            decoration: _inputDecoration(context, hintText: 'e.g. B.Ed / M.Ed'),
+          ),
+          const SizedBox(height: 12),
+          _fieldLabel('First Appointment Date', context),
+          TextFormField(
+            controller: _apptDateCtrl,
+            readOnly: true,
+            onTap: () => _pickDateInto(_apptDateCtrl, initial: DateTime(2018, 1, 1)),
+            style: TextStyle(fontSize: 13.5, fontWeight: FontWeight.w600, color: AppTheme.headline(context)),
+            decoration: _inputDecoration(
+              context,
+              hintText: 'DD-MM-YYYY',
+              suffixIcon: Icon(Icons.calendar_today_outlined, size: 16, color: AppTheme.muted(context)),
+            ),
+          ),
+          const SizedBox(height: 12),
+          _fieldLabel('School Joining Date', context),
+          TextFormField(
+            controller: _transferDateCtrl,
+            readOnly: true,
+            onTap: () => _pickDateInto(_transferDateCtrl, initial: DateTime(2021, 1, 1)),
+            style: TextStyle(fontSize: 13.5, fontWeight: FontWeight.w600, color: AppTheme.headline(context)),
+            decoration: _inputDecoration(
+              context,
+              hintText: 'DD-MM-YYYY',
+              suffixIcon: Icon(Icons.calendar_today_outlined, size: 16, color: AppTheme.muted(context)),
+            ),
+          ),
+          const SizedBox(height: 12),
+          _fieldLabel('Domicile / Village', context),
+          TextFormField(
+            controller: _villageCtrl,
+            style: TextStyle(fontSize: 13.5, fontWeight: FontWeight.w600, color: AppTheme.headline(context)),
+            decoration: _inputDecoration(context, hintText: 'Village or city'),
+          ),
+          const SizedBox(height: 12),
+          _fieldLabel('Employment Nature', context),
+          DropdownButtonFormField<String>(
+            initialValue: _employmentType,
+            isExpanded: true,
+            dropdownColor: AppTheme.surface(context),
+            decoration: _inputDecoration(context),
+            items: [
+              DropdownMenuItem(value: 'permanent', child: Text('Permanent', style: TextStyle(fontSize: 13, color: AppTheme.headline(context)))),
+              DropdownMenuItem(value: 'fixed', child: Text('Contract / Fixed', style: TextStyle(fontSize: 13, color: AppTheme.headline(context)))),
+            ],
+            onChanged: (v) => setState(() => _employmentType = v ?? 'permanent'),
+          ),
+        ],
+      ),
+    );
+  }
+
+  Widget _buildSecurityTab(dynamic user) {
+    return Container(
+      padding: const EdgeInsets.all(14),
+      decoration: _cardBox(context),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          _fieldLabel('New Password (Optional)', context),
+          TextFormField(
+            controller: _passwordController,
+            obscureText: _obscurePassword,
+            style: TextStyle(fontSize: 13.5, fontWeight: FontWeight.w600, color: AppTheme.headline(context)),
+            decoration: _inputDecoration(
+              context,
+              hintText: 'Leave blank to keep current',
+              suffixIcon: IconButton(
+                icon: Icon(_obscurePassword ? Icons.visibility_off_outlined : Icons.visibility_outlined, size: 18),
+                onPressed: () => setState(() => _obscurePassword = !_obscurePassword),
+              ),
+            ),
+          ),
+          const SizedBox(height: 12),
+          _fieldLabel('Confirm New Password', context),
+          TextFormField(
+            controller: _confirmPasswordController,
+            obscureText: _obscureConfirmPassword,
+            style: TextStyle(fontSize: 13.5, fontWeight: FontWeight.w600, color: AppTheme.headline(context)),
+            decoration: _inputDecoration(
+              context,
+              hintText: 'Re-enter new password',
+              suffixIcon: IconButton(
+                icon: Icon(_obscureConfirmPassword ? Icons.visibility_off_outlined : Icons.visibility_outlined, size: 18),
+                onPressed: () => setState(() => _obscureConfirmPassword = !_obscureConfirmPassword),
+              ),
+            ),
+          ),
+          const SizedBox(height: 12),
+          _fieldLabel('4-Digit Offline PIN', context),
+          TextFormField(
+            controller: _pinController,
+            keyboardType: TextInputType.number,
+            maxLength: 4,
+            obscureText: _obscurePin,
+            style: TextStyle(fontSize: 14, fontWeight: FontWeight.w800, letterSpacing: 4, color: AppTheme.headline(context)),
+            inputFormatters: [FilteringTextInputFormatter.digitsOnly],
+            decoration: _inputDecoration(
+              context,
+              hintText: 'Leave blank to keep existing PIN',
+              suffixIcon: IconButton(
+                icon: Icon(_obscurePin ? Icons.visibility_off_outlined : Icons.visibility_outlined, size: 18),
+                onPressed: () => setState(() => _obscurePin = !_obscurePin),
+              ),
+            ),
+          ),
+          Divider(height: 24, color: AppTheme.bentoBorder(context)),
+          FutureBuilder<bool>(
+            future: BiometricAuthService.isBiometricsSupported(),
+            builder: (context, snapshot) {
+              final isHardwareSupported = snapshot.data ?? false;
+              if (!isHardwareSupported) {
+                return Row(
+                  children: [
+                    Icon(Icons.fingerprint_rounded, size: 18, color: AppTheme.muted(context)),
+                    const SizedBox(width: 8),
+                    Expanded(
+                      child: Text(
+                        'Biometric unlock is not available on this device.',
+                        style: TextStyle(fontSize: 12, color: AppTheme.muted(context)),
+                      ),
+                    ),
+                  ],
+                );
+              }
+
+              return Obx(() {
+                final isEnabled = _authCtrl.isBiometricEnabled.value;
+                return SwitchListTile.adaptive(
+                  contentPadding: EdgeInsets.zero,
+                  dense: true,
+                  secondary: Container(
+                    width: 36,
+                    height: 36,
+                    decoration: BoxDecoration(
+                      color: AppTheme.iconTileBg(context),
+                      borderRadius: BorderRadius.circular(9),
+                      border: Border.all(color: AppTheme.bentoBorder(context)),
+                    ),
+                    child: Icon(Icons.fingerprint_rounded, color: AppTheme.brand(context), size: 20),
+                  ),
+                  title: Text(
+                    'Biometric Quick Unlock',
+                    style: TextStyle(fontSize: 13, fontWeight: FontWeight.w700, color: AppTheme.headline(context)),
+                  ),
+                  subtitle: Text(
+                    isEnabled ? 'Enabled for 1-tap offline sign-in' : 'Use fingerprint or face unlock',
+                    style: TextStyle(fontSize: 11, color: AppTheme.muted(context)),
+                  ),
+                  value: isEnabled,
+                  activeTrackColor: AppTheme.brand(context),
+                  onChanged: (val) async {
+                    if (val) {
+                      final ok = await BiometricAuthService.authenticate(
+                        reason: 'Confirm biometrics to enable instant unlock',
+                      );
+                      if (ok) {
+                        await BiometricAuthService.setBiometricEnabled(
+                          true,
+                          userId: user?.id,
+                          name: _nameController.text.trim(),
+                          role: user?.role,
+                        );
+                        await _authCtrl.checkBiometricStatus();
+                      }
+                    } else {
+                      await BiometricAuthService.setBiometricEnabled(false);
+                      await _authCtrl.checkBiometricStatus();
+                    }
+                  },
+                );
+              });
+            },
+          ),
+        ],
+      ),
+    );
+  }
+
+  Widget _fieldLabel(String text, BuildContext context) {
+    return Padding(
+      padding: const EdgeInsets.only(bottom: 5, left: 2),
+      child: Text(
+        text,
+        style: TextStyle(
+          fontSize: 11.5,
+          fontWeight: FontWeight.w700,
+          color: AppTheme.muted(context),
+        ),
+      ),
+    );
+  }
+
+  BoxDecoration _cardBox(BuildContext context) {
+    return BoxDecoration(
+      color: AppTheme.surface(context),
+      borderRadius: BorderRadius.circular(14),
+      border: Border.all(color: AppTheme.bentoBorder(context)),
+    );
+  }
+
+  InputDecoration _inputDecoration(
+    BuildContext context, {
     String? hintText,
     Widget? suffixIcon,
   }) {
+    final borderColor = AppTheme.bentoBorder(context);
     return InputDecoration(
-      labelText: labelText,
       hintText: hintText,
-      prefixIcon: Icon(prefixIcon, size: 20, color: AppColors.textMuted),
+      counterText: '',
+      isDense: true,
       suffixIcon: suffixIcon,
-      labelStyle: const TextStyle(fontSize: 13, color: AppColors.textSecondary),
-      hintStyle: const TextStyle(fontSize: 12, color: AppColors.textMuted),
+      hintStyle: TextStyle(fontSize: 12.5, color: AppTheme.muted(context)),
       border: OutlineInputBorder(
         borderRadius: BorderRadius.circular(10),
-        borderSide: const BorderSide(color: AppColors.border),
+        borderSide: BorderSide(color: borderColor),
       ),
       enabledBorder: OutlineInputBorder(
         borderRadius: BorderRadius.circular(10),
-        borderSide: const BorderSide(color: AppColors.border),
+        borderSide: BorderSide(color: borderColor),
       ),
       focusedBorder: OutlineInputBorder(
         borderRadius: BorderRadius.circular(10),
-        borderSide: const BorderSide(color: AppColors.primary, width: 1.5),
+        borderSide: BorderSide(color: AppTheme.brand(context), width: 1.5),
       ),
       filled: true,
-      fillColor: const Color(0xFFFBFBFB),
-      contentPadding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
+      fillColor: AppTheme.iconTileBg(context),
+      contentPadding: const EdgeInsets.symmetric(horizontal: 12, vertical: 11),
     );
   }
 }

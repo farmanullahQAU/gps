@@ -112,7 +112,7 @@ class AppTranslations extends Translations {
           'cloud_sync_desc': 'Mutations outbox, sync health and live connection',
           'whatsapp_alerts_title': 'Parent WhatsApp Alerts',
           'whatsapp_alerts_desc': 'Send daily attendance notices to parent WhatsApp',
-          'gazetted_holidays_desc': 'KP E&SED official notification calendar',
+          'gazetted_holidays_desc': 'School holiday & vacation calendar',
           'approvals_audit_title': 'Correction Requests & Approvals',
           'approvals_audit_desc': 'Review and authorize register change requests',
           'school_governance_title': 'School Governance & Shifts',

@@ -22,15 +22,14 @@ import 'modules/auth/views/login_view.dart';
 import 'package:flutter/services.dart';
 import 'modules/home/views/main_navigation_shell.dart';
 import 'modules/onboarding/views/onboarding_view.dart';
+import 'modules/parent/parent_controller.dart';
+import 'modules/parent/views/parent_portal_view.dart';
 import 'core/services/notification_service.dart';
+import 'core/widgets/offline_status_bar.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 void main() async {
   WidgetsFlutterBinding.ensureInitialized();
-  await SubscriptionService.instance.init();
-
-  // Initialize Firebase Cloud Messaging & Local Notifications
-  await NotificationService.instance.init();
 
   // Edge-to-edge system navigation & status bar compliance for Android 14/15
   SystemChrome.setSystemUIOverlayStyle(
@@ -63,6 +62,8 @@ void main() async {
   Get.put(syncRepo);
   Get.put(saasRepo);
 
+  final themeCtrl = Get.put(ThemeController());
+  await themeCtrl.loadSavedTheme();
   Get.put(LocaleController());
   Get.put(AuthController(authRepo));
   Get.put(SyncController(syncRepo));
@@ -84,44 +85,66 @@ void main() async {
     attendanceRepository: attendanceRepo,
   ));
   Get.put(SaasController(saasRepository: saasRepo));
+  final parentCtrl = Get.put(ParentController());
 
   // 4. Check cached session and pre-hydrate core controllers
   final cachedUser = await authRepo.getCachedUser();
+  bool parentLoggedIn = false;
   if (cachedUser != null) {
     Get.find<AuthController>().currentUser.value = cachedUser;
-    await Get.find<AttendanceController>().loadClasses();
-    await Get.find<AdminController>().loadAllAdminData();
-    await Get.find<StudentsController>().loadStudents();
+  } else {
+    parentLoggedIn = await parentCtrl.loadCachedSession();
   }
+
+  WidgetsBinding.instance.addPostFrameCallback((_) {
+    SubscriptionService.instance.init();
+    NotificationService.instance.init();
+    if (cachedUser != null) {
+      Future.wait([
+        Get.find<AttendanceController>().loadClasses(),
+        Get.find<AdminController>().loadAllAdminData(),
+        Get.find<StudentsController>().loadStudents(),
+      ]);
+    }
+  });
 
   final prefs = await SharedPreferences.getInstance();
   final hasSeenOnboarding = prefs.getBool('has_seen_onboarding') ?? false;
 
   runApp(GPSAttendanceApp(
     initialLoggedIn: cachedUser != null,
+    initialParentLoggedIn: parentLoggedIn,
     showOnboarding: !hasSeenOnboarding,
   ));
 }
 
 class GPSAttendanceApp extends StatelessWidget {
   final bool initialLoggedIn;
+  final bool initialParentLoggedIn;
   final bool showOnboarding;
 
   const GPSAttendanceApp({
     super.key,
     required this.initialLoggedIn,
+    this.initialParentLoggedIn = false,
     this.showOnboarding = false,
   });
 
   @override
   Widget build(BuildContext context) {
-    return GetMaterialApp(
+    final themeCtrl = Get.find<ThemeController>();
+    return Obx(() => GetMaterialApp(
       title: 'MaktabFlow',
       debugShowCheckedModeBanner: false,
       translations: AppTranslations(),
       locale: const Locale('en', 'US'),
       fallbackLocale: const Locale('en', 'US'),
       theme: AppTheme.lightTheme,
+      darkTheme: AppTheme.darkTheme,
+      themeMode: themeCtrl.themeMode,
+      builder: (context, child) => OfflineStatusBarWrapper(
+        child: child ?? const SizedBox.shrink(),
+      ),
       home: UpgradeAlert(
         upgrader: Upgrader(
           storeController: UpgraderStoreController(
@@ -133,8 +156,10 @@ class GPSAttendanceApp extends StatelessWidget {
         ),
         child: showOnboarding
             ? OnboardingView(initialLoggedIn: initialLoggedIn)
-            : (initialLoggedIn ? const MainNavigationShell() : LoginView()),
+            : (initialLoggedIn
+                ? const MainNavigationShell()
+                : (initialParentLoggedIn ? const ParentPortalView() : const LoginView())),
       ),
-    );
+    ));
   }
 }

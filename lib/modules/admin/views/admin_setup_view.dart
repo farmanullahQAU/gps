@@ -4,41 +4,44 @@ import 'package:flutter/material.dart';
 import 'package:get/get.dart';
 import 'package:intl/intl.dart';
 import '../../../core/database/app_database.dart';
-import '../../../core/services/database_backup_service.dart';
 import '../../../core/theme/app_theme.dart';
+import '../../../core/utils/responsive_layout.dart';
 import '../../../core/widgets/class_picker_sheet.dart';
+import '../../../core/widgets/staff_avatar.dart';
 import '../admin_controller.dart';
 import 'register_teacher_view.dart';
-import 'teacher_details_view.dart';
+import '../../settings/views/edit_profile_view.dart';
 import '../../attendance/attendance_controller.dart';
 import '../../auth/auth_controller.dart';
-import '../../sync/sync_controller.dart';
-import '../../sync/views/sync_dashboard_view.dart';
-import '../../saas/views/district_super_admin_view.dart';
+import '../../../core/services/subscription_service.dart';
+import '../../saas/views/school_subscription_view.dart';
 
-/// Professional School Settings Hub:
-/// Replaces the crowded 4-tab inline-form screen with a clean Settings Hub
-/// where each administrative domain opens its own focused sub-page.
+/// Focused Head Teacher School Administration Hub:
+/// Houses only core institutional governance & configuration items that are not
+/// duplicated on the Home Dashboard or Utilities tab:
+/// 1. School Profile & Bell Timings (via the top summary card or tile)
+/// 2. Gazetted Holidays & Academic Calendar
+/// 3. Correction Approvals & System Audit Trail
+/// 4. Export All School Data (Full 14-Table Takeout)
 class AdminSetupView extends StatelessWidget {
   const AdminSetupView({super.key});
 
   @override
   Widget build(BuildContext context) {
     final adminCtrl = Get.find<AdminController>();
-    final attCtrl = Get.find<AttendanceController>();
-    final syncCtrl = Get.find<SyncController>();
     final authCtrl = Get.find<AuthController>();
 
     return Scaffold(
-      backgroundColor: AppColors.bgLight,
+      backgroundColor: AppTheme.canvas(context),
       appBar: AppBar(
         title: Text(
           'school_setup_title'.tr,
-          style: const TextStyle(fontSize: 16.5, fontWeight: FontWeight.w800),
+          style: TextStyle(fontSize: 16.5, fontWeight: FontWeight.w800, color: AppTheme.headline(context)),
         ),
-        backgroundColor: AppColors.primaryDark,
-        foregroundColor: Colors.white,
+        backgroundColor: AppTheme.surface(context),
+        foregroundColor: AppTheme.headline(context),
         elevation: 0,
+        scrolledUnderElevation: 0,
       ),
       body: Obx(() {
         final user = authCtrl.currentUser.value;
@@ -56,22 +59,22 @@ class AdminSetupView extends StatelessWidget {
                     width: 64,
                     height: 64,
                     decoration: BoxDecoration(
-                      color: const Color(0xFFFEF3C7),
+                      color: AppTheme.isDark(context) ? const Color(0xFF78350F).withValues(alpha: 0.3) : const Color(0xFFFEF3C7),
                       shape: BoxShape.circle,
                       border: Border.all(color: const Color(0xFFFBBF24), width: 1.5),
                     ),
                     child: const Icon(Icons.admin_panel_settings_outlined, size: 34, color: Color(0xFFB45309)),
                   ),
                   const SizedBox(height: 18),
-                  const Text(
+                  Text(
                     'Administrator Access Required',
-                    style: TextStyle(fontSize: 17, fontWeight: FontWeight.bold, color: AppColors.textPrimary),
+                    style: TextStyle(fontSize: 17, fontWeight: FontWeight.bold, color: AppTheme.headline(context)),
                     textAlign: TextAlign.center,
                   ),
                   const SizedBox(height: 8),
                   Text(
                     'This section is reserved for the School Head Teacher and administrative in-charge. All daily teaching and attendance tools are available on your Home Dashboard.',
-                    style: TextStyle(fontSize: 13, height: 1.5, color: Colors.grey.shade600),
+                    style: TextStyle(fontSize: 13, height: 1.5, color: AppTheme.muted(context)),
                     textAlign: TextAlign.center,
                   ),
                 ],
@@ -82,19 +85,16 @@ class AdminSetupView extends StatelessWidget {
 
         final sch = adminCtrl.school.value;
         final set = adminCtrl.settings.value;
-        final classesCount = attCtrl.classesList.length;
-        final teachersCount = adminCtrl.teachers.length;
         final holidaysCount = adminCtrl.holidays.length;
         final pendingCorrections = adminCtrl.correctionRequests
             .where((r) => r.status == 'pending')
             .length;
         final auditCount = adminCtrl.auditLogs.length;
-        final pendingSync = syncCtrl.pendingCount.value;
 
         return ListView(
-          padding: const EdgeInsets.fromLTRB(16, 16, 16, 32),
+          padding: const EdgeInsets.fromLTRB(16, 14, 16, 28),
           children: [
-            // 1. School Summary Banner
+            // 1. Sleek Deep-Emerald School Identity & Timings Hero Card
             _SchoolOverviewCard(
               name: sch?.name ?? 'School Administration',
               emisCode: sch?.code ?? 'EMIS-PORTAL',
@@ -109,121 +109,73 @@ class AdminSetupView extends StatelessWidget {
               headTeacher: set?.headTeacherName ?? (user?.name ?? 'Head Teacher'),
               onEdit: () => Get.to(() => const SchoolProfileSubPage()),
             ),
-            const SizedBox(height: 22),
+            const SizedBox(height: 14),
 
-            // 2. Academic & Staff Configuration Group
-            const _HubSectionTitle('ACADEMIC & STAFF CONFIGURATION'),
+            // 2. Compact 3-Metric Governance Strip
+            Container(
+              padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 10),
+              decoration: BoxDecoration(
+                color: AppTheme.surface(context),
+                borderRadius: BorderRadius.circular(13),
+                border: Border.all(color: AppTheme.bentoBorder(context)),
+              ),
+              child: Row(
+                children: [
+                  Expanded(
+                    child: _adminStatCell('Holidays', '$holidaysCount', const Color(0xFFD97706), context),
+                  ),
+                  Container(width: 1, height: 24, color: AppTheme.bentoBorder(context)),
+                  Expanded(
+                    child: _adminStatCell(
+                      'Pending',
+                      '$pendingCorrections',
+                      pendingCorrections > 0 ? const Color(0xFFDC2626) : const Color(0xFF0F766E),
+                      context,
+                    ),
+                  ),
+                  Container(width: 1, height: 24, color: AppTheme.bentoBorder(context)),
+                  Expanded(
+                    child: _adminStatCell('Audit Logs', '$auditCount', const Color(0xFF1D4ED8), context),
+                  ),
+                ],
+              ),
+            ),
+            const SizedBox(height: 18),
+
+            // 3. Clean, Minimal Governance & Data Group
+            const _HubSectionTitle('GOVERNANCE & DATA'),
             const SizedBox(height: 8),
             Container(
-              decoration: _groupCardDecoration(),
+              decoration: _groupCardDecoration(context),
               child: Column(
                 children: [
-                  _SettingsHubTile(
-                    icon: Icons.domain_rounded,
-                    color: AppColors.primaryDark,
-                    title: 'School Profile & Bell Timings',
-                    subtitle: 'EMIS code, office details, and official school hours',
-                    badgeText: set?.schoolType ?? 'GPS',
-                    onTap: () => Get.to(() => const SchoolProfileSubPage()),
-                  ),
-                  const Divider(height: 1, indent: 64, color: AppColors.border),
-                  _SettingsHubTile(
-                    icon: Icons.class_outlined,
-                    color: const Color(0xFF0284C7),
-                    title: 'Primary Classes & Form Masters',
-                    subtitle: 'Manage classes and assign class in-charges',
-                    badgeText: '$classesCount Classes',
-                    onTap: () => Get.to(() => const ClassesManagementSubPage()),
-                  ),
-                  const Divider(height: 1, indent: 64, color: AppColors.border),
-                  _SettingsHubTile(
-                    icon: Icons.badge_outlined,
-                    color: const Color(0xFF7C3AED),
-                    title: 'Teachers & Staff Directory',
-                    subtitle: 'Head Teacher and faculty profile accounts',
-                    badgeText: '$teachersCount Staff',
-                    onTap: () => Get.to(() => const TeachersManagementSubPage()),
-                  ),
-                  const Divider(height: 1, indent: 64, color: AppColors.border),
                   _SettingsHubTile(
                     icon: Icons.event_note_rounded,
                     color: const Color(0xFFD97706),
-                    title: 'Gazetted Holidays & Calendar',
-                    subtitle: 'Scheduled non-instructional school holidays',
-                    badgeText: '$holidaysCount Dates',
+                    title: 'Holidays & Calendar',
+                    subtitle: 'Manage gazetted school holidays',
+                    badgeText: '$holidaysCount',
                     onTap: () => Get.to(() => const HolidaysManagementSubPage()),
                   ),
-                ],
-              ),
-            ),
-
-            const SizedBox(height: 20),
-
-            // 3. Governance, Audit & Cloud Sync Group
-            const _HubSectionTitle('GOVERNANCE & SYSTEM AUDIT'),
-            const SizedBox(height: 8),
-            Container(
-              decoration: _groupCardDecoration(),
-              child: Column(
-                children: [
+                  Divider(height: 1, indent: 64, color: AppTheme.bentoBorder(context)),
                   _SettingsHubTile(
                     icon: Icons.verified_user_outlined,
                     color: const Color(0xFF0F766E),
-                    title: 'Correction Approvals & Audit Trail',
-                    subtitle: 'Review edit requests and system activity logs',
-                    badgeText: pendingCorrections > 0
-                        ? '$pendingCorrections Pending'
-                        : '$auditCount Logs',
+                    title: 'Approvals & Audit Trail',
+                    subtitle: 'Correction requests & activity logs',
+                    badgeText: pendingCorrections > 0 ? '$pendingCorrections' : '$auditCount',
                     highlightBadge: pendingCorrections > 0,
                     onTap: () => Get.to(() => const ApprovalsAuditSubPage()),
                   ),
-                  const Divider(height: 1, indent: 64, color: AppColors.border),
+                  Divider(height: 1, indent: 64, color: AppTheme.bentoBorder(context)),
                   _SettingsHubTile(
-                    icon: Icons.cloud_sync_outlined,
-                    color: const Color(0xFF2563EB),
-                    title: 'Cloud Synchronization',
-                    subtitle: 'Offline queue status and server sync health',
-                    badgeText: pendingSync > 0 ? '$pendingSync Queued' : 'Synced',
-                    highlightBadge: pendingSync > 0,
-                    onTap: () => Get.to(() => const SyncDashboardView()),
-                  ),
-                  const Divider(height: 1, indent: 64, color: AppColors.border),
-                  _SettingsHubTile(
-                    icon: Icons.cloud_download_outlined,
-                    color: const Color(0xFF047857),
-                    title: 'Export All School Data (Takeout)',
-                    subtitle: 'Full 14-table JSON & Excel/CSV database takeout (0 server burst)',
-                    badgeText: 'Takeout',
-                    onTap: () => DatabaseBackupService.instance.showBackupRestoreModal(
-                      context,
-                      db: adminCtrl.studentRepository.db,
-                      schoolId: user?.schoolId,
-                      onRestored: () async {
-                        await adminCtrl.loadAllAdminData();
-                        await attCtrl.loadClasses();
-                      },
-                    ),
-                  ),
-                ],
-              ),
-            ),
-
-            const SizedBox(height: 20),
-
-            // 4. Multi-Tenant District Oversight Group
-            const _HubSectionTitle('SDEO / EDO DISTRICT OVERSIGHT'),
-            const SizedBox(height: 8),
-            Container(
-              decoration: _groupCardDecoration(),
-              child: Column(
-                children: [
-                  _SettingsHubTile(
-                    icon: Icons.account_balance_rounded,
-                    color: const Color(0xFF0F3D26),
-                    title: 'SDEO / EDO Executive Portal',
-                    subtitle: 'Circle & District stats, Male/Female parity & school inspection',
-                    badgeText: 'SDEO / EDO',
-                    onTap: () => Get.to(() => const DistrictSuperAdminView()),
+                    icon: Icons.workspace_premium_rounded,
+                    color: AppTheme.brand(context),
+                    title: 'Subscription & Plan',
+                    subtitle: 'View plan quotas, renewal date & activate code',
+                    badgeText: '${SubscriptionService.instance.daysRemaining}d',
+                    highlightBadge: SubscriptionService.instance.status != SubscriptionStatus.active,
+                    onTap: () => Get.to(() => const SchoolSubscriptionView()),
                   ),
                 ],
               ),
@@ -231,6 +183,31 @@ class AdminSetupView extends StatelessWidget {
           ],
         );
       }),
+    );
+  }
+
+  Widget _adminStatCell(String label, String value, Color color, BuildContext context) {
+    return Column(
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        Text(
+          value,
+          style: TextStyle(
+            fontSize: 15,
+            fontWeight: FontWeight.w800,
+            color: color,
+          ),
+        ),
+        const SizedBox(height: 1),
+        Text(
+          label,
+          style: TextStyle(
+            fontSize: 10.5,
+            fontWeight: FontWeight.w600,
+            color: AppTheme.muted(context),
+          ),
+        ),
+      ],
     );
   }
 }
@@ -270,128 +247,163 @@ class _SchoolOverviewCard extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final isWinter = climateZone == 'winter_zone';
+    final brand = AppTheme.brand(context);
     return Container(
-      padding: const EdgeInsets.all(16),
       decoration: BoxDecoration(
-        gradient: const LinearGradient(
-          colors: [Color(0xFF0B3B24), Color(0xFF14532D)],
+        gradient: LinearGradient(
+          colors: [AppColors.primaryDark, brand],
           begin: Alignment.topLeft,
           end: Alignment.bottomRight,
         ),
-        borderRadius: BorderRadius.circular(20),
+        borderRadius: BorderRadius.circular(16),
         boxShadow: [
           BoxShadow(
-            color: const Color(0xFF0B3B24).withValues(alpha: 0.16),
-            blurRadius: 16,
-            offset: const Offset(0, 6),
+            color: brand.withValues(alpha: 0.22),
+            blurRadius: 14,
+            offset: const Offset(0, 5),
           ),
         ],
       ),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          Row(
-            children: [
-              Container(
-                padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3.5),
-                decoration: BoxDecoration(
-                  color: Colors.amber.withValues(alpha: 0.22),
-                  borderRadius: BorderRadius.circular(6),
-                ),
-                child: Text(
-                  '$emisCode · $schoolType',
-                  style: const TextStyle(
-                    fontSize: 10.5,
-                    fontWeight: FontWeight.w800,
-                    color: Colors.amberAccent,
-                    letterSpacing: 0.4,
-                  ),
-                ),
-              ),
-              const SizedBox(width: 8),
-              Container(
-                padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3.5),
-                decoration: BoxDecoration(
-                  color: Colors.white.withValues(alpha: 0.14),
-                  borderRadius: BorderRadius.circular(6),
-                ),
-                child: Text(
-                  isWinter ? 'Winter Zone' : 'Summer Zone',
-                  style: const TextStyle(
-                    fontSize: 10.5,
-                    fontWeight: FontWeight.w700,
-                    color: Colors.white,
-                  ),
-                ),
-              ),
-              const Spacer(),
-              InkWell(
-                onTap: onEdit,
-                borderRadius: BorderRadius.circular(16),
-                child: Container(
-                  padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 5),
-                  decoration: BoxDecoration(
-                    color: Colors.white.withValues(alpha: 0.16),
-                    borderRadius: BorderRadius.circular(16),
-                  ),
-                  child: const Row(
-                    mainAxisSize: MainAxisSize.min,
-                    children: [
-                      Icon(Icons.edit_outlined, size: 13, color: Colors.white),
-                      SizedBox(width: 4),
-                      Text(
-                        'Edit',
-                        style: TextStyle(fontSize: 11, fontWeight: FontWeight.w800, color: Colors.white),
-                      ),
-                    ],
-                  ),
-                ),
-              ),
-            ],
-          ),
-          const SizedBox(height: 12),
-          Text(
-            name,
-            style: const TextStyle(
-              fontSize: 17.5,
-              fontWeight: FontWeight.w800,
-              color: Colors.white,
-            ),
-          ),
-          const SizedBox(height: 4),
-          Text(
-            '$district · $tehsil · $circleOffice',
-            style: TextStyle(
-              fontSize: 12,
-              color: Colors.white.withValues(alpha: 0.8),
-            ),
-          ),
-          const SizedBox(height: 14),
-          Container(
-            padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
-            decoration: BoxDecoration(
-              color: Colors.black.withValues(alpha: 0.2),
-              borderRadius: BorderRadius.circular(12),
-            ),
-            child: Row(
+          Padding(
+            padding: const EdgeInsets.fromLTRB(16, 14, 14, 14),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                const Icon(Icons.access_time_rounded, size: 16, color: Color(0xFF86EFAC)),
-                const SizedBox(width: 6),
-                Expanded(
-                  child: Text(
-                    'Bell: $openingTime – $closingTime  •  Late Cutoff: $cutoffTime',
-                    style: const TextStyle(
-                      fontSize: 11.5,
-                      fontWeight: FontWeight.w700,
-                      color: Colors.white,
+                Row(
+                  children: [
+                    Flexible(
+                      child: Container(
+                        padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
+                        decoration: BoxDecoration(
+                          color: const Color(0xFFFACC15).withValues(alpha: 0.20),
+                          borderRadius: BorderRadius.circular(6),
+                        ),
+                        child: Text(
+                          '$emisCode · $schoolType',
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: const TextStyle(
+                            fontSize: 10,
+                            fontWeight: FontWeight.w800,
+                            color: Color(0xFFFDE047),
+                            letterSpacing: 0.4,
+                          ),
+                        ),
+                      ),
                     ),
+                    const SizedBox(width: 6),
+                    Container(
+                      padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 3),
+                      decoration: BoxDecoration(
+                        color: Colors.white.withValues(alpha: 0.14),
+                        borderRadius: BorderRadius.circular(6),
+                      ),
+                      child: Text(
+                        isWinter ? 'Winter' : 'Summer',
+                        style: const TextStyle(
+                          fontSize: 10,
+                          fontWeight: FontWeight.w700,
+                          color: Colors.white,
+                        ),
+                      ),
+                    ),
+                    const Spacer(),
+                    InkWell(
+                      onTap: onEdit,
+                      borderRadius: BorderRadius.circular(10),
+                      child: Container(
+                        padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 5),
+                        decoration: BoxDecoration(
+                          color: Colors.white.withValues(alpha: 0.16),
+                          borderRadius: BorderRadius.circular(10),
+                        ),
+                        child: const Row(
+                          mainAxisSize: MainAxisSize.min,
+                          children: [
+                            Icon(Icons.edit_outlined, size: 13, color: Colors.white),
+                            SizedBox(width: 4),
+                            Text(
+                              'Edit',
+                              style: TextStyle(fontSize: 11, fontWeight: FontWeight.w700, color: Colors.white),
+                            ),
+                          ],
+                        ),
+                      ),
+                    ),
+                  ],
+                ),
+                const SizedBox(height: 11),
+                Text(
+                  name,
+                  maxLines: 2,
+                  overflow: TextOverflow.ellipsis,
+                  style: const TextStyle(
+                    fontSize: 17,
+                    fontWeight: FontWeight.w800,
+                    color: Colors.white,
+                    letterSpacing: -0.25,
+                  ),
+                ),
+                const SizedBox(height: 3),
+                Text(
+                  '$district · $tehsil · $circleOffice',
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: TextStyle(
+                    fontSize: 11.5,
+                    color: Colors.white.withValues(alpha: 0.78),
                   ),
                 ),
               ],
             ),
           ),
+          // Clean 3-Column Timing Bar
+          Container(
+            padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
+            decoration: BoxDecoration(
+              color: Colors.black.withValues(alpha: 0.18),
+              borderRadius: const BorderRadius.vertical(bottom: Radius.circular(16)),
+            ),
+            child: Row(
+              children: [
+                Expanded(child: _timeCell('Opens', openingTime)),
+                Container(width: 1, height: 22, color: Colors.white.withValues(alpha: 0.15)),
+                Expanded(child: _timeCell('Closes', closingTime)),
+                Container(width: 1, height: 22, color: Colors.white.withValues(alpha: 0.15)),
+                Expanded(child: _timeCell('Late Cutoff', cutoffTime)),
+              ],
+            ),
+          ),
         ],
       ),
+    );
+  }
+
+  Widget _timeCell(String label, String value) {
+    return Column(
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        Text(
+          value,
+          style: const TextStyle(
+            fontSize: 13,
+            fontWeight: FontWeight.w800,
+            color: Colors.white,
+          ),
+        ),
+        const SizedBox(height: 1),
+        Text(
+          label,
+          style: TextStyle(
+            fontSize: 9.5,
+            fontWeight: FontWeight.w600,
+            color: Colors.white.withValues(alpha: 0.72),
+          ),
+        ),
+      ],
     );
   }
 }
@@ -406,11 +418,11 @@ class _HubSectionTitle extends StatelessWidget {
       padding: const EdgeInsets.only(left: 4),
       child: Text(
         text,
-        style: const TextStyle(
+        style: TextStyle(
           fontSize: 11.5,
           fontWeight: FontWeight.w800,
           letterSpacing: 0.7,
-          color: AppColors.textSecondary,
+          color: AppTheme.muted(context),
         ),
       ),
     );
@@ -438,6 +450,7 @@ class _SettingsHubTile extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final isDark = AppTheme.isDark(context);
     return InkWell(
       onTap: onTap,
       borderRadius: BorderRadius.circular(18),
@@ -449,7 +462,7 @@ class _SettingsHubTile extends StatelessWidget {
               width: 40,
               height: 40,
               decoration: BoxDecoration(
-                color: color.withValues(alpha: 0.1),
+                color: color.withValues(alpha: isDark ? 0.2 : 0.1),
                 borderRadius: BorderRadius.circular(12),
               ),
               child: Icon(icon, size: 21, color: color),
@@ -461,10 +474,10 @@ class _SettingsHubTile extends StatelessWidget {
                 children: [
                   Text(
                     title,
-                    style: const TextStyle(
+                    style: TextStyle(
                       fontSize: 14,
                       fontWeight: FontWeight.w800,
-                      color: AppColors.textPrimary,
+                      color: AppTheme.headline(context),
                     ),
                   ),
                   const SizedBox(height: 2),
@@ -472,9 +485,9 @@ class _SettingsHubTile extends StatelessWidget {
                     subtitle,
                     maxLines: 1,
                     overflow: TextOverflow.ellipsis,
-                    style: const TextStyle(
+                    style: TextStyle(
                       fontSize: 11.5,
-                      color: AppColors.textSecondary,
+                      color: AppTheme.muted(context),
                     ),
                   ),
                 ],
@@ -485,8 +498,8 @@ class _SettingsHubTile extends StatelessWidget {
               padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3.5),
               decoration: BoxDecoration(
                 color: highlightBadge
-                    ? const Color(0xFFFEF3C7)
-                    : color.withValues(alpha: 0.08),
+                    ? (isDark ? const Color(0xFF78350F).withValues(alpha: 0.35) : const Color(0xFFFEF3C7))
+                    : color.withValues(alpha: isDark ? 0.18 : 0.08),
                 borderRadius: BorderRadius.circular(8),
               ),
               child: Text(
@@ -494,12 +507,14 @@ class _SettingsHubTile extends StatelessWidget {
                 style: TextStyle(
                   fontSize: 10.5,
                   fontWeight: FontWeight.w800,
-                  color: highlightBadge ? const Color(0xFF92400E) : color,
+                  color: highlightBadge
+                      ? (isDark ? const Color(0xFFFCD34D) : const Color(0xFF92400E))
+                      : color,
                 ),
               ),
             ),
             const SizedBox(width: 4),
-            const Icon(Icons.chevron_right_rounded, size: 20, color: AppColors.textMuted),
+            Icon(Icons.chevron_right_rounded, size: 20, color: AppTheme.muted(context)),
           ],
         ),
       ),
@@ -507,9 +522,16 @@ class _SettingsHubTile extends StatelessWidget {
   }
 }
 
-BoxDecoration _groupCardDecoration() {
+BoxDecoration _groupCardDecoration([BuildContext? context]) {
+  if (context != null) {
+    return BoxDecoration(
+      color: AppTheme.surface(context),
+      borderRadius: BorderRadius.circular(18),
+      border: Border.all(color: AppTheme.bentoBorder(context)),
+    );
+  }
   return BoxDecoration(
-    color: Colors.white,
+    color: AppColors.surface,
     borderRadius: BorderRadius.circular(18),
     border: Border.all(color: AppColors.border),
   );
@@ -595,16 +617,20 @@ class _SchoolProfileSubPageState extends State<SchoolProfileSubPage> {
 
   @override
   Widget build(BuildContext context) {
+    final textPrimary = AppTheme.headline(context);
+    final cardBg = AppTheme.surface(context);
+
     return Scaffold(
-      backgroundColor: AppColors.bgLight,
+      backgroundColor: AppTheme.canvas(context),
       appBar: AppBar(
-        title: const Text(
+        title: Text(
           'School Profile & Timings',
-          style: TextStyle(fontSize: 16.5, fontWeight: FontWeight.w800),
+          style: TextStyle(fontSize: 16.5, fontWeight: FontWeight.w800, color: textPrimary),
         ),
-        backgroundColor: AppColors.primaryDark,
-        foregroundColor: Colors.white,
-        elevation: 0.5,
+        backgroundColor: cardBg,
+        foregroundColor: textPrimary,
+        elevation: 0,
+        scrolledUnderElevation: 0,
       ),
       body: Column(
         children: [
@@ -650,7 +676,7 @@ class _SchoolProfileSubPageState extends State<SchoolProfileSubPage> {
 
                 // 2. Official KPK E&SED Identity
                 _formSectionCard(
-                  title: 'Official KPK E&SED Identity',
+                  title: 'School Identity',
                   icon: Icons.school_outlined,
                   children: [
                     TextField(
@@ -750,7 +776,7 @@ class _SchoolProfileSubPageState extends State<SchoolProfileSubPage> {
 
                 // 4. KPK Seasonal Climate Zone
                 _formSectionCard(
-                  title: 'KP E&SED Seasonal Climate Zone (Malakand & KPK)',
+                  title: 'Seasonal Climate Zone',
                   icon: Icons.thermostat_outlined,
                   children: [
                     Row(
@@ -827,7 +853,7 @@ class _SchoolProfileSubPageState extends State<SchoolProfileSubPage> {
                       style: const TextStyle(fontWeight: FontWeight.w700),
                       decoration: const InputDecoration(
                         labelText: 'Head Teacher / Incharge Name',
-                        hintText: 'For official KPK Monthly Register and SLC stamps',
+                        hintText: 'For Monthly Register and SLC headers',
                         prefixIcon: Icon(Icons.badge_outlined, size: 19),
                       ),
                     ),
@@ -864,24 +890,17 @@ class _SchoolProfileSubPageState extends State<SchoolProfileSubPage> {
               MediaQuery.of(context).padding.bottom + 12,
             ),
             decoration: BoxDecoration(
-              color: Colors.white,
-              border: const Border(top: BorderSide(color: AppColors.border)),
-              boxShadow: [
-                BoxShadow(
-                  color: Colors.black.withValues(alpha: 0.04),
-                  blurRadius: 10,
-                  offset: const Offset(0, -3),
-                ),
-              ],
+              color: cardBg,
+              border: Border(top: BorderSide(color: AppTheme.bentoBorder(context))),
             ),
             child: SizedBox(
               width: double.infinity,
               height: 48,
               child: ElevatedButton.icon(
                 style: ElevatedButton.styleFrom(
-                  backgroundColor: AppColors.primaryDark,
-                  foregroundColor: Colors.white,
-                  elevation: 1,
+                  backgroundColor: AppTheme.primaryCtaBg(context),
+                  foregroundColor: AppTheme.primaryCtaFg(context),
+                  elevation: 0,
                   shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
                 ),
                 icon: const Icon(Icons.check_circle_outline_rounded, size: 20),
@@ -938,23 +957,23 @@ class _SchoolProfileSubPageState extends State<SchoolProfileSubPage> {
           duration: const Duration(milliseconds: 140),
           padding: const EdgeInsets.symmetric(vertical: 10, horizontal: 8),
           decoration: BoxDecoration(
-            color: isSelected ? color.withValues(alpha: 0.1) : AppColors.bgLight,
+            color: isSelected ? color.withValues(alpha: 0.1) : AppTheme.iconTileBg(context),
             borderRadius: BorderRadius.circular(12),
             border: Border.all(
-              color: isSelected ? color : AppColors.border,
+              color: isSelected ? color : AppTheme.bentoBorder(context),
               width: isSelected ? 2 : 1,
             ),
           ),
           child: Column(
             children: [
-              Icon(icon, size: 24, color: isSelected ? color : AppColors.textSecondary),
+              Icon(icon, size: 24, color: isSelected ? color : AppTheme.muted(context)),
               const SizedBox(height: 4),
               Text(
                 title,
                 style: TextStyle(
                   fontSize: 13,
                   fontWeight: FontWeight.w800,
-                  color: isSelected ? color : AppColors.textPrimary,
+                  color: isSelected ? color : AppTheme.headline(context),
                 ),
               ),
               Text(
@@ -964,7 +983,7 @@ class _SchoolProfileSubPageState extends State<SchoolProfileSubPage> {
                 style: TextStyle(
                   fontSize: 9.5,
                   fontWeight: FontWeight.w500,
-                  color: isSelected ? color : AppColors.textSecondary,
+                  color: isSelected ? color : AppTheme.muted(context),
                 ),
               ),
             ],
@@ -1009,10 +1028,10 @@ class _SchoolProfileSubPageState extends State<SchoolProfileSubPage> {
                 title,
                 maxLines: 1,
                 overflow: TextOverflow.ellipsis,
-                style: const TextStyle(
+                style: TextStyle(
                   fontSize: 10.5,
                   fontWeight: FontWeight.w600,
-                  color: AppColors.textSecondary,
+                  color: AppTheme.muted(context),
                 ),
               ),
             ],
@@ -1038,10 +1057,10 @@ class _SchoolProfileSubPageState extends State<SchoolProfileSubPage> {
           duration: const Duration(milliseconds: 140),
           padding: const EdgeInsets.all(10),
           decoration: BoxDecoration(
-            color: isSelected ? color.withValues(alpha: 0.08) : AppColors.bgLight,
+            color: isSelected ? color.withValues(alpha: 0.08) : AppTheme.iconTileBg(context),
             borderRadius: BorderRadius.circular(12),
             border: Border.all(
-              color: isSelected ? color : AppColors.border,
+              color: isSelected ? color : AppTheme.bentoBorder(context),
               width: isSelected ? 2 : 1,
             ),
           ),
@@ -1050,7 +1069,7 @@ class _SchoolProfileSubPageState extends State<SchoolProfileSubPage> {
             children: [
               Row(
                 children: [
-                  Icon(icon, size: 18, color: isSelected ? color : AppColors.textSecondary),
+                  Icon(icon, size: 18, color: isSelected ? color : AppTheme.muted(context)),
                   const SizedBox(width: 6),
                   Expanded(
                     child: Text(
@@ -1058,7 +1077,7 @@ class _SchoolProfileSubPageState extends State<SchoolProfileSubPage> {
                       style: TextStyle(
                         fontSize: 12,
                         fontWeight: FontWeight.w800,
-                        color: isSelected ? color : AppColors.textPrimary,
+                        color: isSelected ? color : AppTheme.headline(context),
                       ),
                     ),
                   ),
@@ -1069,7 +1088,7 @@ class _SchoolProfileSubPageState extends State<SchoolProfileSubPage> {
                 desc,
                 maxLines: 2,
                 overflow: TextOverflow.ellipsis,
-                style: const TextStyle(fontSize: 9.5, color: AppColors.textSecondary, height: 1.2),
+                style: TextStyle(fontSize: 9.5, color: AppTheme.muted(context), height: 1.2),
               ),
             ],
           ),
@@ -1085,20 +1104,20 @@ class _SchoolProfileSubPageState extends State<SchoolProfileSubPage> {
   }) {
     return Container(
       padding: const EdgeInsets.all(14),
-      decoration: _groupCardDecoration(),
+      decoration: _groupCardDecoration(context),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
           Row(
             children: [
-              Icon(icon, size: 18, color: AppColors.primaryDark),
+              Icon(icon, size: 18, color: AppTheme.brand(context)),
               const SizedBox(width: 8),
               Text(
                 title,
-                style: const TextStyle(
+                style: TextStyle(
                   fontSize: 13.5,
                   fontWeight: FontWeight.w800,
-                  color: AppColors.textPrimary,
+                  color: AppTheme.headline(context),
                 ),
               ),
             ],
@@ -1123,16 +1142,24 @@ class ClassesManagementSubPage extends StatelessWidget {
     final adminCtrl = Get.find<AdminController>();
     final authCtrl = Get.find<AuthController>();
 
+    final isDark = AppTheme.isDark(context);
+    final textPrimary = AppTheme.headline(context);
+    final textSecondary = AppTheme.muted(context);
+    final cardBg = AppTheme.surface(context);
+    final borderColor = AppTheme.bentoBorder(context);
+    final brandColor = AppTheme.brand(context);
+
     return Scaffold(
-      backgroundColor: const Color(0xFFF8FAFC),
+      backgroundColor: AppTheme.canvas(context),
       appBar: AppBar(
-        title: const Text(
+        title: Text(
           'Classes & Form Masters',
-          style: TextStyle(fontSize: 16, fontWeight: FontWeight.w800),
+          style: TextStyle(fontSize: 16, fontWeight: FontWeight.w800, color: textPrimary),
         ),
-        backgroundColor: AppColors.primaryDark,
-        foregroundColor: Colors.white,
+        backgroundColor: cardBg,
+        foregroundColor: textPrimary,
         elevation: 0,
+        scrolledUnderElevation: 0,
         actions: [
           IconButton(
             tooltip: 'Import Classes CSV',
@@ -1159,18 +1186,27 @@ class ClassesManagementSubPage extends StatelessWidget {
 
         return Column(
           children: [
-            // Compact Top Summary Strip
+            // Samsung One UI 22px Inset Summary Card
             Container(
-              color: Colors.white,
-              padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
+              margin: EdgeInsets.fromLTRB(
+                Responsive.pagePadding(context),
+                4,
+                Responsive.pagePadding(context),
+                4,
+              ),
+              decoration: BoxDecoration(
+                color: cardBg,
+                borderRadius: BorderRadius.circular(22),
+              ),
+              padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
               child: Row(
                 children: [
                   _compactStatChip(
                     icon: Icons.class_rounded,
                     label: 'Classes',
                     value: '${classes.length}',
-                    color: AppColors.primaryDark,
-                    bg: const Color(0xFFF0FDF4),
+                    color: brandColor,
+                    bg: brandColor.withValues(alpha: isDark ? 0.2 : 0.08),
                   ),
                   const SizedBox(width: 8),
                   _compactStatChip(
@@ -1178,7 +1214,7 @@ class ClassesManagementSubPage extends StatelessWidget {
                     label: 'Total Roll',
                     value: '$totalStudents',
                     color: const Color(0xFF1D4ED8),
-                    bg: const Color(0xFFEFF6FF),
+                    bg: const Color(0xFF1D4ED8).withValues(alpha: isDark ? 0.2 : 0.08),
                   ),
                   const SizedBox(width: 8),
                   _compactStatChip(
@@ -1186,55 +1222,29 @@ class ClassesManagementSubPage extends StatelessWidget {
                     label: 'In-Charge',
                     value: '$assignedCount/${classes.length}',
                     color: assignedCount == classes.length ? const Color(0xFF15803D) : const Color(0xFFB45309),
-                    bg: assignedCount == classes.length ? const Color(0xFFF0FDF4) : const Color(0xFFFFFBEB),
+                    bg: (assignedCount == classes.length ? const Color(0xFF15803D) : const Color(0xFFB45309)).withValues(alpha: isDark ? 0.2 : 0.08),
                   ),
                 ],
               ),
             ),
-            const Divider(height: 1, color: Color(0xFFE2E8F0)),
+            Divider(height: 1, color: borderColor),
 
-            // Column Header Bar
-            Container(
-              padding: const EdgeInsets.fromLTRB(16, 8, 16, 6),
-              color: const Color(0xFFF1F5F9),
-              child: Row(
-                children: [
-                  const Expanded(
-                    flex: 5,
-                    child: Text(
-                      'CLASS & ENROLLMENT',
-                      style: TextStyle(
-                        fontSize: 10,
-                        fontWeight: FontWeight.w800,
-                        letterSpacing: 0.6,
-                        color: AppColors.textSecondary,
-                      ),
-                    ),
-                  ),
-                  Expanded(
-                    flex: 5,
-                    child: Text(
-                      isAdmin ? 'FORM MASTER (TAP TO ASSIGN)' : 'FORM MASTER',
-                      textAlign: TextAlign.right,
-                      style: const TextStyle(
-                        fontSize: 10,
-                        fontWeight: FontWeight.w800,
-                        letterSpacing: 0.6,
-                        color: AppColors.textSecondary,
-                      ),
-                    ),
-                  ),
-                ],
-              ),
-            ),
-            const Divider(height: 1, color: Color(0xFFE2E8F0)),
-
-            // Compact, Single-Row Institutional Class & Form Master Directory
+            // Clean, Executive 2-Column Class Grid
             Expanded(
-              child: ListView.separated(
-                padding: const EdgeInsets.fromLTRB(12, 10, 12, 20),
+              child: GridView.builder(
+                padding: EdgeInsets.fromLTRB(
+                  Responsive.pagePadding(context),
+                  14,
+                  Responsive.pagePadding(context),
+                  24,
+                ),
+                gridDelegate: SliverGridDelegateWithFixedCrossAxisCount(
+                  crossAxisCount: Responsive.gridColumns(context, compact: 2, medium: 3, expanded: 4),
+                  mainAxisSpacing: 12,
+                  crossAxisSpacing: 12,
+                  childAspectRatio: 1.06,
+                ),
                 itemCount: classes.length,
-                separatorBuilder: (_, _) => const SizedBox(height: 7),
                 itemBuilder: (ctx, i) {
                   final c = classes[i];
                   final isCurrent = c.id == activeClassId;
@@ -1242,156 +1252,200 @@ class ClassesManagementSubPage extends StatelessWidget {
                   final fmName = attCtrl.classFormMasterNameMap[c.id];
                   final hasFm = fmName != null && fmName.trim().isNotEmpty && fmName != 'Unassigned';
 
-                  return Material(
-                    color: Colors.white,
-                    borderRadius: BorderRadius.circular(12),
-                    child: InkWell(
-                      borderRadius: BorderRadius.circular(12),
-                      onTap: isAdmin
-                          ? () => showAssignFormMasterSheet(context, c)
-                          : () => attCtrl.switchClassById(c.id),
-                      child: Container(
-                        padding: const EdgeInsets.symmetric(horizontal: 11, vertical: 9),
-                        decoration: BoxDecoration(
-                          borderRadius: BorderRadius.circular(12),
-                          border: Border.all(
-                            color: isCurrent ? AppColors.primary : const Color(0xFFE2E8F0),
-                            width: isCurrent ? 1.5 : 1.0,
-                          ),
-                        ),
-                        child: Row(
+                  return Container(
+                    decoration: BoxDecoration(
+                      color: AppTheme.surface(context),
+                      borderRadius: BorderRadius.circular(22),
+                      border: isCurrent ? Border.all(color: brandColor, width: 1.8) : null,
+                    ),
+                    clipBehavior: Clip.antiAlias,
+                    child: Material(
+                      color: Colors.transparent,
+                      child: InkWell(
+                        onTap: isAdmin
+                            ? () => showAssignFormMasterSheet(context, c)
+                            : () => attCtrl.switchClassById(c.id),
+                        child: Padding(
+                          padding: const EdgeInsets.all(15),
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
                           children: [
-                            // Left: Grade Badge (tapping switches active class)
-                            InkWell(
-                              onTap: () => attCtrl.switchClassById(c.id),
-                              borderRadius: BorderRadius.circular(9),
-                              child: Container(
-                                width: 36,
-                                height: 36,
-                                alignment: Alignment.center,
-                                decoration: BoxDecoration(
-                                  color: isCurrent ? AppColors.primaryDark : const Color(0xFFF1F5F9),
-                                  borderRadius: BorderRadius.circular(9),
-                                ),
-                                child: Text(
-                                  c.numericLevel == 0 ? 'K' : '${c.numericLevel}',
-                                  style: TextStyle(
-                                    fontSize: 13.5,
-                                    fontWeight: FontWeight.w900,
-                                    color: isCurrent ? Colors.white : AppColors.textPrimary,
+                            // Top Row: Circular One UI Grade Badge + Active/Menu
+                            Row(
+                              mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                              children: [
+                                Container(
+                                  width: 40,
+                                  height: 40,
+                                  alignment: Alignment.center,
+                                  decoration: BoxDecoration(
+                                    color: isCurrent ? brandColor : brandColor.withValues(alpha: isDark ? 0.22 : 0.11),
+                                    shape: BoxShape.circle,
+                                  ),
+                                  child: Text(
+                                    c.numericLevel == 0 ? 'K' : '${c.numericLevel}',
+                                    style: TextStyle(
+                                      fontSize: 15.5,
+                                      fontWeight: FontWeight.w800,
+                                      color: isCurrent ? AppTheme.primaryCtaFg(context) : brandColor,
+                                    ),
                                   ),
                                 ),
-                              ),
-                            ),
-                            const SizedBox(width: 10),
-
-                            // Middle: Class Name + Enrollment + Active indicator
-                            Expanded(
-                              child: Column(
-                                crossAxisAlignment: CrossAxisAlignment.start,
-                                mainAxisSize: MainAxisSize.min,
-                                children: [
-                                  Row(
-                                    children: [
-                                      Flexible(
+                                Row(
+                                  mainAxisSize: MainAxisSize.min,
+                                  children: [
+                                    if (isCurrent)
+                                      Container(
+                                        padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2.5),
+                                        decoration: BoxDecoration(
+                                          color: isDark
+                                              ? const Color(0xFF064E3B).withValues(alpha: 0.4)
+                                              : const Color(0xFFDCFCE7),
+                                          borderRadius: BorderRadius.circular(6),
+                                        ),
                                         child: Text(
-                                          c.name,
-                                          maxLines: 1,
-                                          overflow: TextOverflow.ellipsis,
-                                          style: const TextStyle(
-                                            fontSize: 13.5,
-                                            fontWeight: FontWeight.w800,
-                                            color: AppColors.textPrimary,
+                                          'ACTIVE',
+                                          style: TextStyle(
+                                            fontSize: 8.5,
+                                            fontWeight: FontWeight.w900,
+                                            color: isDark ? const Color(0xFF86EFAC) : brandColor,
                                           ),
                                         ),
                                       ),
-                                      if (isCurrent) ...[
-                                        const SizedBox(width: 6),
-                                        Container(
-                                          padding: const EdgeInsets.symmetric(horizontal: 5.5, vertical: 1.5),
-                                          decoration: BoxDecoration(
-                                            color: const Color(0xFFDCFCE7),
-                                            borderRadius: BorderRadius.circular(5),
-                                          ),
-                                          child: const Text(
-                                            'ACTIVE',
-                                            style: TextStyle(
-                                              fontSize: 8.5,
-                                              fontWeight: FontWeight.w900,
-                                              color: AppColors.primaryDark,
-                                            ),
-                                          ),
-                                        ),
-                                      ],
-                                    ],
+                                    if (isAdmin)
+                                      PopupMenuButton<String>(
+                                        padding: EdgeInsets.zero,
+                                        icon: Icon(Icons.more_vert_rounded, size: 18, color: textSecondary),
+                                        color: cardBg,
+                                        onSelected: (action) {
+                                          if (action == 'assign') {
+                                            showAssignFormMasterSheet(context, c);
+                                          } else if (action == 'active') {
+                                            attCtrl.switchClassById(c.id);
+                                          } else if (action == 'rename') {
+                                            final nameCtrl = TextEditingController(text: c.name);
+                                            showDialog<void>(
+                                              context: context,
+                                              builder: (dCtx) => AlertDialog(
+                                                shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
+                                                title: const Text(
+                                                  'Rename Class',
+                                                  style: TextStyle(fontSize: 16, fontWeight: FontWeight.w800),
+                                                ),
+                                                content: TextField(
+                                                  controller: nameCtrl,
+                                                  autofocus: true,
+                                                  textCapitalization: TextCapitalization.words,
+                                                  decoration: InputDecoration(
+                                                    labelText: 'New Class Name',
+                                                    hintText: 'e.g. Grade 1 / Class 1',
+                                                    isDense: true,
+                                                    border: OutlineInputBorder(borderRadius: BorderRadius.circular(10)),
+                                                  ),
+                                                ),
+                                                actions: [
+                                                  TextButton(
+                                                    onPressed: () => Navigator.pop(dCtx),
+                                                    child: const Text('Cancel'),
+                                                  ),
+                                                  FilledButton(
+                                                    onPressed: () async {
+                                                      final val = nameCtrl.text.trim();
+                                                      if (val.isEmpty) return;
+                                                      Navigator.pop(dCtx);
+                                                      await adminCtrl.renameClass(classId: c.id, newName: val);
+                                                    },
+                                                    child: const Text('Save', style: TextStyle(fontWeight: FontWeight.w800)),
+                                                  ),
+                                                ],
+                                              ),
+                                            );
+                                          }
+                                        },
+                                        itemBuilder: (_) => const [
+                                          PopupMenuItem(value: 'assign', child: Text('Assign Form Master', style: TextStyle(fontSize: 13))),
+                                          PopupMenuItem(value: 'active', child: Text('Set Active Class', style: TextStyle(fontSize: 13))),
+                                          PopupMenuItem(value: 'rename', child: Text('Rename Class', style: TextStyle(fontSize: 13))),
+                                        ],
+                                      ),
+                                  ],
+                                ),
+                              ],
+                            ),
+
+                            const Spacer(),
+
+                            // Middle: Class Name & Enrollment
+                            Text(
+                              c.name,
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                              style: TextStyle(
+                                fontSize: 15,
+                                fontWeight: FontWeight.w800,
+                                color: textPrimary,
+                                letterSpacing: -0.2,
+                              ),
+                            ),
+                            const SizedBox(height: 2),
+                            Text(
+                              '$enrolled ${enrolled == 1 ? "Student" : "Students"}',
+                              style: TextStyle(
+                                fontSize: 12,
+                                fontWeight: FontWeight.w600,
+                                color: textSecondary,
+                              ),
+                            ),
+
+                            const SizedBox(height: 10),
+
+                            // Bottom: Clean Full-Width Form Master Pill
+                            Container(
+                              width: double.infinity,
+                              padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 6),
+                              decoration: BoxDecoration(
+                                color: hasFm
+                                    ? (isDark ? const Color(0xFF064E3B).withValues(alpha: 0.35) : const Color(0xFFF0FDF4))
+                                    : (isDark ? const Color(0xFF78350F).withValues(alpha: 0.35) : const Color(0xFFFFFBEB)),
+                                borderRadius: BorderRadius.circular(9),
+                                border: Border.all(
+                                  color: hasFm
+                                      ? (isDark ? const Color(0xFF064E3B) : const Color(0xFFBBF7D0))
+                                      : (isDark ? const Color(0xFF78350F) : const Color(0xFFFDE68A)),
+                                ),
+                              ),
+                              child: Row(
+                                children: [
+                                  Icon(
+                                    hasFm ? Icons.person_pin_rounded : Icons.person_add_alt_1_rounded,
+                                    size: 13.5,
+                                    color: hasFm
+                                        ? (isDark ? const Color(0xFF86EFAC) : brandColor)
+                                        : (isDark ? const Color(0xFFFCD34D) : const Color(0xFFB45309)),
                                   ),
-                                  const SizedBox(height: 2),
-                                  Text(
-                                    '$enrolled Students • Grade ${c.numericLevel == 0 ? "Kachi" : c.numericLevel}',
-                                    maxLines: 1,
-                                    overflow: TextOverflow.ellipsis,
-                                    style: const TextStyle(
-                                      fontSize: 11,
-                                      fontWeight: FontWeight.w500,
-                                      color: AppColors.textSecondary,
+                                  const SizedBox(width: 5),
+                                  Expanded(
+                                    child: Text(
+                                      hasFm ? fmName : 'Assign Teacher',
+                                      maxLines: 1,
+                                      overflow: TextOverflow.ellipsis,
+                                      style: TextStyle(
+                                        fontSize: 11,
+                                        fontWeight: FontWeight.w800,
+                                        color: hasFm
+                                            ? (isDark ? const Color(0xFF86EFAC) : brandColor)
+                                            : (isDark ? const Color(0xFFFCD34D) : const Color(0xFFB45309)),
+                                      ),
                                     ),
                                   ),
                                 ],
-                              ),
-                            ),
-                            const SizedBox(width: 8),
-
-                            // Right: Form Master Pill Button
-                            InkWell(
-                              onTap: isAdmin ? () => showAssignFormMasterSheet(context, c) : null,
-                              borderRadius: BorderRadius.circular(9),
-                              child: Container(
-                                constraints: const BoxConstraints(maxWidth: 165),
-                                padding: const EdgeInsets.symmetric(horizontal: 9, vertical: 6),
-                                decoration: BoxDecoration(
-                                  color: hasFm ? const Color(0xFFF0FDF4) : const Color(0xFFFFFBEB),
-                                  borderRadius: BorderRadius.circular(9),
-                                  border: Border.all(
-                                    color: hasFm ? const Color(0xFFBBF7D0) : const Color(0xFFFDE68A),
-                                  ),
-                                ),
-                                child: Row(
-                                  mainAxisSize: MainAxisSize.min,
-                                  children: [
-                                    Icon(
-                                      hasFm ? Icons.person_pin_rounded : Icons.person_add_alt_1_rounded,
-                                      size: 14,
-                                      color: hasFm ? AppColors.primaryDark : const Color(0xFFB45309),
-                                    ),
-                                    const SizedBox(width: 5),
-                                    Flexible(
-                                      child: Text(
-                                        hasFm ? fmName : 'Assign Teacher',
-                                        maxLines: 1,
-                                        overflow: TextOverflow.ellipsis,
-                                        style: TextStyle(
-                                          fontSize: 11.5,
-                                          fontWeight: FontWeight.w800,
-                                          color: hasFm ? AppColors.primaryDark : const Color(0xFFB45309),
-                                        ),
-                                      ),
-                                    ),
-                                    if (isAdmin) ...[
-                                      const SizedBox(width: 3),
-                                      Icon(
-                                        Icons.keyboard_arrow_down_rounded,
-                                        size: 15,
-                                        color: hasFm ? AppColors.primaryDark : const Color(0xFFB45309),
-                                      ),
-                                    ],
-                                  ],
-                                ),
                               ),
                             ),
                           ],
                         ),
                       ),
                     ),
+                  ),
                   );
                 },
               ),
@@ -1405,18 +1459,18 @@ class ClassesManagementSubPage extends StatelessWidget {
                   14,
                   MediaQuery.of(context).padding.bottom + 10,
                 ),
-                decoration: const BoxDecoration(
-                  color: Colors.white,
-                  border: Border(top: BorderSide(color: AppColors.border)),
+                decoration: BoxDecoration(
+                  color: cardBg,
+                  border: Border(top: BorderSide(color: borderColor)),
                 ),
                 child: SizedBox(
                   width: double.infinity,
-                  height: 44,
+                  height: 48,
                   child: ElevatedButton.icon(
                     style: ElevatedButton.styleFrom(
-                      backgroundColor: AppColors.primaryDark,
-                      foregroundColor: Colors.white,
-                      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(11)),
+                      backgroundColor: AppTheme.primaryCtaBg(context),
+                      foregroundColor: AppTheme.primaryCtaFg(context),
+                      shape: const StadiumBorder(),
                       elevation: 0,
                     ),
                     icon: const Icon(Icons.add_rounded, size: 19),
@@ -1603,15 +1657,23 @@ class TeachersManagementSubPage extends StatelessWidget {
     final authCtrl = Get.find<AuthController>();
     final isAdmin = authCtrl.currentUser.value?.isAdmin ?? false;
 
+    final isDark = AppTheme.isDark(context);
+    final textPrimary = AppTheme.headline(context);
+    final textSecondary = AppTheme.muted(context);
+    final cardBg = AppTheme.surface(context);
+    final borderColor = AppTheme.bentoBorder(context);
+
     return Scaffold(
-      backgroundColor: AppColors.bgLight,
+      backgroundColor: AppTheme.canvas(context),
       appBar: AppBar(
-        title: const Text(
+        title: Text(
           'School Faculty & Staff (اسٹاف)',
-          style: TextStyle(fontSize: 16.5, fontWeight: FontWeight.w800),
+          style: TextStyle(fontSize: 16.5, fontWeight: FontWeight.w800, color: textPrimary),
         ),
-        backgroundColor: AppColors.primaryDark,
-        foregroundColor: Colors.white,
+        backgroundColor: cardBg,
+        foregroundColor: textPrimary,
+        elevation: 0,
+        scrolledUnderElevation: 0,
         actions: [
           IconButton(
             tooltip: 'Import Staff CSV',
@@ -1632,8 +1694,8 @@ class TeachersManagementSubPage extends StatelessWidget {
             child: Obx(() {
               final staff = adminCtrl.teachers;
               if (staff.isEmpty) {
-                return const Center(
-                  child: Text('No teaching or support staff registered yet.', style: TextStyle(color: AppColors.textSecondary)),
+                return Center(
+                  child: Text('No teaching or support staff registered yet.', style: TextStyle(color: textSecondary)),
                 );
               }
               return ListView.separated(
@@ -1645,12 +1707,14 @@ class TeachersManagementSubPage extends StatelessWidget {
                   final isHT = u.role == 'admin';
                   final designation = u.designation ?? (isHT ? 'Head Teacher' : 'Teacher');
 
-                  // Find assigned class name
+                  // Find assigned class name & id
                   String? assignedClassName;
+                  String? assignedClassId;
                   for (final entry in attCtrl.classFormMasterIdMap.entries) {
                     if (entry.value == u.id) {
                       final cls = attCtrl.classesList.firstWhereOrNull((c) => c.id == entry.key);
                       assignedClassName = cls?.name;
+                      assignedClassId = entry.key;
                       break;
                     }
                   }
@@ -1662,7 +1726,7 @@ class TeachersManagementSubPage extends StatelessWidget {
                       designation.contains('Sweeper');
 
                   return Container(
-                    decoration: _groupCardDecoration(),
+                    decoration: _groupCardDecoration(context),
                     child: ListTile(
                       contentPadding: const EdgeInsets.symmetric(horizontal: 14, vertical: 8),
                       leading: _buildTeacherAvatar(u),
@@ -1671,17 +1735,17 @@ class TeachersManagementSubPage extends StatelessWidget {
                           Expanded(
                             child: Text(
                               u.name,
-                              style: const TextStyle(fontSize: 14.5, fontWeight: FontWeight.w800),
+                              style: TextStyle(fontSize: 14.5, fontWeight: FontWeight.w800, color: textPrimary),
                             ),
                           ),
                           Container(
                             padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 3),
                             decoration: BoxDecoration(
                               color: isHT
-                                  ? const Color(0xFFFEF3C7)
+                                  ? (isDark ? const Color(0xFF78350F).withValues(alpha: 0.35) : const Color(0xFFFEF3C7))
                                   : isSupport
-                                      ? const Color(0xFFF3E8FF)
-                                      : AppColors.primaryLight,
+                                      ? (isDark ? const Color(0xFF581C87).withValues(alpha: 0.35) : const Color(0xFFF3E8FF))
+                                      : AppTheme.brandSoftBg(context),
                               borderRadius: BorderRadius.circular(6),
                             ),
                             child: Text(
@@ -1694,10 +1758,10 @@ class TeachersManagementSubPage extends StatelessWidget {
                                 fontSize: 9.5,
                                 fontWeight: FontWeight.w800,
                                 color: isHT
-                                    ? const Color(0xFF92400E)
+                                    ? (isDark ? const Color(0xFFFCD34D) : const Color(0xFF92400E))
                                     : isSupport
-                                        ? const Color(0xFF6B21A8)
-                                        : AppColors.primaryDark,
+                                        ? (isDark ? const Color(0xFFD8B4FE) : const Color(0xFF6B21A8))
+                                        : AppTheme.onBrandSoftBg(context),
                               ),
                             ),
                           ),
@@ -1709,7 +1773,7 @@ class TeachersManagementSubPage extends StatelessWidget {
                           const SizedBox(height: 2),
                           Text(
                             designation,
-                            style: const TextStyle(fontSize: 12, fontWeight: FontWeight.w600, color: AppColors.textSecondary),
+                            style: TextStyle(fontSize: 12, fontWeight: FontWeight.w600, color: textSecondary),
                           ),
                           const SizedBox(height: 3),
                           Row(
@@ -1717,7 +1781,9 @@ class TeachersManagementSubPage extends StatelessWidget {
                               Icon(
                                 assignedClassName != null ? Icons.verified_rounded : Icons.radio_button_unchecked_rounded,
                                 size: 13,
-                                color: assignedClassName != null ? const Color(0xFF166534) : AppColors.textMuted,
+                                color: assignedClassName != null
+                                    ? (isDark ? const Color(0xFF86EFAC) : const Color(0xFF166534))
+                                    : textSecondary,
                               ),
                               const SizedBox(width: 4),
                               Expanded(
@@ -1728,7 +1794,9 @@ class TeachersManagementSubPage extends StatelessWidget {
                                   style: TextStyle(
                                     fontSize: 11,
                                     fontWeight: assignedClassName != null ? FontWeight.w700 : FontWeight.w500,
-                                    color: assignedClassName != null ? const Color(0xFF166534) : AppColors.textMuted,
+                                    color: assignedClassName != null
+                                        ? (isDark ? const Color(0xFF86EFAC) : const Color(0xFF166534))
+                                        : textSecondary,
                                   ),
                                 ),
                               ),
@@ -1736,8 +1804,98 @@ class TeachersManagementSubPage extends StatelessWidget {
                           ),
                         ],
                       ),
-                      trailing: const Icon(Icons.chevron_right_rounded, size: 22, color: AppColors.textSecondary),
-                      onTap: () => Get.to(() => TeacherDetailsView(teacher: u)),
+                      trailing: Row(
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          if (isAdmin && u.id != authCtrl.currentUser.value?.id)
+                            IconButton(
+                              tooltip: 'Remove Staff Member',
+                              visualDensity: VisualDensity.compact,
+                              padding: const EdgeInsets.all(4),
+                              constraints: const BoxConstraints(),
+                              icon: Icon(Icons.delete_outline_rounded, size: 19, color: context.colorScheme.error),
+                              onPressed: () {
+                                final confirmCtrl = TextEditingController();
+                                showDialog<void>(
+                                  context: context,
+                                  barrierDismissible: false,
+                                  builder: (dCtx) => StatefulBuilder(
+                                    builder: (context, setModal) {
+                                      final ok = confirmCtrl.text.trim() == 'DELETE';
+                                      return AlertDialog(
+                                        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
+                                        title: Text(
+                                          'Remove ${u.name}?',
+                                          style: const TextStyle(fontSize: 16, fontWeight: FontWeight.w800),
+                                        ),
+                                        content: Column(
+                                          mainAxisSize: MainAxisSize.min,
+                                          crossAxisAlignment: CrossAxisAlignment.start,
+                                          children: [
+                                            Text(
+                                              'This will deactivate ${u.name} from school staff and unassign any Form Master class. Historical attendance records remain preserved.',
+                                              style: TextStyle(fontSize: 12.5, color: textSecondary, height: 1.35),
+                                            ),
+                                            const SizedBox(height: 12),
+                                            const Text(
+                                              'Type DELETE below to confirm:',
+                                              style: TextStyle(fontSize: 12, fontWeight: FontWeight.w700),
+                                            ),
+                                            const SizedBox(height: 6),
+                                            TextField(
+                                              controller: confirmCtrl,
+                                              autofocus: true,
+                                              textCapitalization: TextCapitalization.characters,
+                                              onChanged: (_) => setModal(() {}),
+                                              decoration: InputDecoration(
+                                                hintText: 'DELETE',
+                                                isDense: true,
+                                                border: OutlineInputBorder(borderRadius: BorderRadius.circular(10)),
+                                              ),
+                                            ),
+                                          ],
+                                        ),
+                                        actions: [
+                                          TextButton(
+                                            onPressed: () => Navigator.pop(dCtx),
+                                            child: const Text('Cancel'),
+                                          ),
+                                          FilledButton(
+                                            style: FilledButton.styleFrom(
+                                              backgroundColor: context.colorScheme.error,
+                                              foregroundColor: context.colorScheme.onError,
+                                            ),
+                                            onPressed: ok
+                                                ? () async {
+                                                    Navigator.pop(dCtx);
+                                                    await adminCtrl.deleteTeacher(
+                                                      teacher: u,
+                                                      confirmationText: confirmCtrl.text,
+                                                    );
+                                                  }
+                                                : null,
+                                            child: const Text('Remove Staff', style: TextStyle(fontWeight: FontWeight.w800)),
+                                          ),
+                                        ],
+                                      );
+                                    },
+                                  ),
+                                );
+                              },
+                            ),
+                          Icon(Icons.chevron_right_rounded, size: 22, color: textSecondary),
+                        ],
+                      ),
+                      onTap: () {
+                        final currentId = authCtrl.currentUser.value?.id;
+                        if (currentId != null && u.id == currentId) {
+                          Get.to(() => const EditProfileView());
+                        } else if (isAdmin) {
+                          _showEditStaffSheet(context, u, assignedClassId);
+                        } else {
+                          _showStaffBasicInfoSheet(context, u, assignedClassName);
+                        }
+                      },
                     ),
                   );
                 },
@@ -1752,17 +1910,17 @@ class TeachersManagementSubPage extends StatelessWidget {
                 16,
                 MediaQuery.of(context).padding.bottom + 12,
               ),
-              decoration: const BoxDecoration(
-                color: Colors.white,
-                border: Border(top: BorderSide(color: AppColors.border)),
+              decoration: BoxDecoration(
+                color: cardBg,
+                border: Border(top: BorderSide(color: borderColor)),
               ),
               child: SizedBox(
                 width: double.infinity,
                 height: 48,
                 child: ElevatedButton.icon(
                   style: ElevatedButton.styleFrom(
-                    backgroundColor: AppColors.primaryDark,
-                    foregroundColor: Colors.white,
+                    backgroundColor: AppTheme.primaryCtaBg(context),
+                    foregroundColor: AppTheme.primaryCtaFg(context),
                     shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
                   ),
                   icon: const Icon(Icons.person_add_alt_1_rounded, size: 20),
@@ -1779,56 +1937,156 @@ class TeachersManagementSubPage extends StatelessWidget {
     );
   }
 
-  Widget _buildTeacherAvatar(User u) {
-    final avatar = u.avatarUrl;
-    if (avatar != null && avatar.isNotEmpty) {
-      if (avatar.startsWith('preset_')) {
-        Color bg = const Color(0xFFDCFCE7);
-        IconData ic = Icons.face_rounded;
-        if (avatar.contains('female')) {
-          bg = const Color(0xFFFCE7F3);
-          ic = Icons.face_3_rounded;
-        } else if (avatar.contains('senior')) {
-          bg = const Color(0xFFFEF3C7);
-          ic = Icons.account_circle_rounded;
-        } else if (avatar.contains('scholar')) {
-          bg = const Color(0xFFE0E7FF);
-          ic = Icons.school_rounded;
-        }
-        return Container(
-          width: 44,
-          height: 44,
-          decoration: BoxDecoration(color: bg, shape: BoxShape.circle),
-          child: Icon(ic, color: AppColors.primaryDark, size: 26),
-        );
-      } else if (File(avatar).existsSync()) {
-        return ClipOval(
-          child: Image.file(
-            File(avatar),
-            width: 44,
-            height: 44,
-            fit: BoxFit.cover,
-            errorBuilder: (c, e, s) => _fallbackAvatar(u),
+  void _showStaffBasicInfoSheet(BuildContext context, User u, String? assignedClassName) {
+    final isAdminRole = u.role == 'admin' || u.role == 'head_teacher';
+    showModalBottomSheet(
+      context: context,
+      backgroundColor: AppTheme.surface(context),
+      showDragHandle: true,
+      shape: const RoundedRectangleBorder(
+        borderRadius: BorderRadius.vertical(top: Radius.circular(20)),
+      ),
+      builder: (ctx) => SafeArea(
+        top: false,
+        child: Padding(
+          padding: const EdgeInsets.fromLTRB(18, 0, 18, 20),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Row(
+                children: [
+                  _buildTeacherAvatar(u),
+                  const SizedBox(width: 12),
+                  Expanded(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Row(
+                          children: [
+                            Flexible(
+                              child: Text(
+                                u.name,
+                                maxLines: 1,
+                                overflow: TextOverflow.ellipsis,
+                                style: const TextStyle(
+                                  fontSize: 15.5,
+                                  fontWeight: FontWeight.w800,
+                                  color: AppColors.textPrimary,
+                                ),
+                              ),
+                            ),
+                            const SizedBox(width: 6),
+                            Container(
+                              padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
+                              decoration: BoxDecoration(
+                                color: isAdminRole ? const Color(0xFFFEF3C7) : const Color(0xFFDCFCE7),
+                                borderRadius: BorderRadius.circular(5),
+                              ),
+                              child: Text(
+                                isAdminRole ? 'ADMIN' : 'FACULTY',
+                                style: TextStyle(
+                                  fontSize: 9,
+                                  fontWeight: FontWeight.w800,
+                                  color: isAdminRole ? const Color(0xFF92400E) : const Color(0xFF166534),
+                                ),
+                              ),
+                            ),
+                          ],
+                        ),
+                        const SizedBox(height: 2),
+                        Text(
+                          (u.designation ?? '').isNotEmpty ? u.designation! : 'Faculty Member',
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: const TextStyle(
+                            fontSize: 12,
+                            fontWeight: FontWeight.w600,
+                            color: AppColors.textSecondary,
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                ],
+              ),
+              const SizedBox(height: 14),
+              Container(
+                padding: const EdgeInsets.all(12),
+                decoration: BoxDecoration(
+                  color: const Color(0xFFF8FAFC),
+                  borderRadius: BorderRadius.circular(12),
+                  border: Border.all(color: const Color(0xFFE2E8F0)),
+                ),
+                child: Column(
+                  children: [
+                    _staffInfoRow(
+                      Icons.class_outlined,
+                      'Assigned Class',
+                      assignedClassName ?? 'Not Assigned',
+                    ),
+                    if ((u.phone ?? '').isNotEmpty) ...[
+                      const Divider(height: 14, color: Color(0xFFE2E8F0)),
+                      _staffInfoRow(Icons.phone_outlined, 'Phone', u.phone!),
+                    ],
+                    if ((u.email ?? '').isNotEmpty) ...[
+                      const Divider(height: 14, color: Color(0xFFE2E8F0)),
+                      _staffInfoRow(Icons.mail_outline_rounded, 'Email', u.email!),
+                    ],
+                    if ((u.cnic ?? '').isNotEmpty) ...[
+                      const Divider(height: 14, color: Color(0xFFE2E8F0)),
+                      _staffInfoRow(Icons.credit_card_outlined, 'CNIC', u.cnic!),
+                    ],
+                  ],
+                ),
+              ),
+            ],
           ),
-        );
-      }
-    }
-    return _fallbackAvatar(u);
-  }
-
-  Widget _fallbackAvatar(User u) {
-    final isHT = u.role == 'admin';
-    return CircleAvatar(
-      radius: 22,
-      backgroundColor: isHT ? Colors.amber.withValues(alpha: 0.2) : AppColors.primaryLight,
-      child: Text(
-        u.name.isNotEmpty ? u.name[0].toUpperCase() : 'T',
-        style: TextStyle(
-          fontSize: 16,
-          fontWeight: FontWeight.w900,
-          color: isHT ? Colors.amber.shade900 : AppColors.primaryDark,
         ),
       ),
+    );
+  }
+
+  Widget _staffInfoRow(IconData icon, String label, String value) {
+    return Row(
+      children: [
+        Icon(icon, size: 16, color: AppColors.primaryDark),
+        const SizedBox(width: 8),
+        Text(
+          label,
+          style: const TextStyle(
+            fontSize: 12,
+            fontWeight: FontWeight.w600,
+            color: AppColors.textSecondary,
+          ),
+        ),
+        const SizedBox(width: 10),
+        Expanded(
+          child: Text(
+            value,
+            textAlign: TextAlign.right,
+            maxLines: 1,
+            overflow: TextOverflow.ellipsis,
+            style: const TextStyle(
+              fontSize: 12.5,
+              fontWeight: FontWeight.w700,
+              color: AppColors.textPrimary,
+            ),
+          ),
+        ),
+      ],
+    );
+  }
+
+  Widget _buildTeacherAvatar(User u) {
+    final isHT = u.role == 'admin';
+    return StaffAvatar(
+      name: u.name,
+      avatarUrl: u.avatarUrl,
+      size: 44,
+      borderRadius: 22,
+      fallbackBgColor: isHT ? const Color(0xFFFEF3C7) : AppColors.primaryLight,
+      fallbackTextColor: isHT ? const Color(0xFF92400E) : AppColors.primaryDark,
     );
   }
 }
@@ -1845,15 +2103,24 @@ class HolidaysManagementSubPage extends StatelessWidget {
     final authCtrl = Get.find<AuthController>();
     final isAdmin = authCtrl.currentUser.value?.isAdmin ?? false;
 
+    final isDark = AppTheme.isDark(context);
+    final textPrimary = AppTheme.headline(context);
+    final textSecondary = AppTheme.muted(context);
+    final cardBg = AppTheme.surface(context);
+    final borderColor = AppTheme.bentoBorder(context);
+    final brandColor = AppTheme.brand(context);
+
     return Scaffold(
-      backgroundColor: AppColors.bgLight,
+      backgroundColor: AppTheme.canvas(context),
       appBar: AppBar(
-        title: const Text(
+        title: Text(
           'School Calendar & Holidays',
-          style: TextStyle(fontSize: 16.5, fontWeight: FontWeight.w800),
+          style: TextStyle(fontSize: 16.5, fontWeight: FontWeight.w800, color: textPrimary),
         ),
-        backgroundColor: AppColors.primaryDark,
-        foregroundColor: Colors.white,
+        backgroundColor: cardBg,
+        foregroundColor: textPrimary,
+        elevation: 0,
+        scrolledUnderElevation: 0,
         actions: [
           if (isAdmin)
             IconButton(
@@ -1869,22 +2136,22 @@ class HolidaysManagementSubPage extends StatelessWidget {
           if (isAdmin)
             Container(
               width: double.infinity,
-              color: Colors.white,
+              color: cardBg,
               padding: const EdgeInsets.fromLTRB(16, 12, 16, 12),
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
-                  const Row(
+                  Row(
                     children: [
-                      Icon(Icons.verified_outlined, size: 15, color: AppColors.primaryDark),
-                      SizedBox(width: 6),
+                      Icon(Icons.verified_outlined, size: 15, color: brandColor),
+                      const SizedBox(width: 6),
                       Expanded(
                         child: Text(
                           'Gazetted Calendar & Break Presets',
                           style: TextStyle(
                             fontSize: 12,
                             fontWeight: FontWeight.w800,
-                            color: AppColors.primaryDark,
+                            color: brandColor,
                           ),
                         ),
                       ),
@@ -1898,7 +2165,7 @@ class HolidaysManagementSubPage extends StatelessWidget {
                         _presetChip(
                           icon: Icons.event_available_rounded,
                           label: 'Sync 2026 Gazetted Holidays (15d)',
-                          color: AppColors.primaryDark,
+                          color: brandColor,
                           onTap: () => adminCtrl.syncOfficialKpkGazettedHolidays(),
                         ),
                         const SizedBox(width: 8),
@@ -1929,7 +2196,7 @@ class HolidaysManagementSubPage extends StatelessWidget {
                 ],
               ),
             ),
-          if (isAdmin) const Divider(height: 1, color: AppColors.border),
+          if (isAdmin) Divider(height: 1, color: borderColor),
           Expanded(
             child: Obx(() {
               final holidays = adminCtrl.holidays;
@@ -1942,7 +2209,7 @@ class HolidaysManagementSubPage extends StatelessWidget {
                           ? 'No gazetted holidays configured yet. Tap "Sync 2026 Gazetted Holidays" above or add dates below.'
                           : 'No holidays scheduled yet in the academic calendar.',
                       textAlign: TextAlign.center,
-                      style: const TextStyle(color: AppColors.textSecondary),
+                      style: TextStyle(color: textSecondary),
                     ),
                   ),
                 );
@@ -1959,25 +2226,25 @@ class HolidaysManagementSubPage extends StatelessWidget {
                       : h.date;
 
                   return Container(
-                    decoration: _groupCardDecoration(),
+                    decoration: _groupCardDecoration(context),
                     child: ListTile(
                       contentPadding: const EdgeInsets.symmetric(horizontal: 14, vertical: 6),
                       leading: Container(
                         width: 42,
                         height: 42,
                         decoration: BoxDecoration(
-                          color: const Color(0xFFFEF3C7),
+                          color: isDark ? const Color(0xFF78350F).withValues(alpha: 0.35) : const Color(0xFFFEF3C7),
                           borderRadius: BorderRadius.circular(12),
                         ),
                         child: const Icon(Icons.event_busy_rounded, color: Color(0xFFD97706)),
                       ),
                       title: Text(
                         h.description,
-                        style: const TextStyle(fontSize: 13.5, fontWeight: FontWeight.w800),
+                        style: TextStyle(fontSize: 13.5, fontWeight: FontWeight.w800, color: textPrimary),
                       ),
                       subtitle: Text(
                         '$formattedDate (${h.date})  •  Excluded from Working Days',
-                        style: const TextStyle(fontSize: 11.5, color: AppColors.textSecondary),
+                        style: TextStyle(fontSize: 11.5, color: textSecondary),
                       ),
                       trailing: isAdmin
                           ? IconButton(
@@ -2000,9 +2267,9 @@ class HolidaysManagementSubPage extends StatelessWidget {
                 16,
                 MediaQuery.of(context).padding.bottom + 12,
               ),
-              decoration: const BoxDecoration(
-                color: Colors.white,
-                border: Border(top: BorderSide(color: AppColors.border)),
+              decoration: BoxDecoration(
+                color: cardBg,
+                border: Border(top: BorderSide(color: borderColor)),
               ),
               child: Row(
                 children: [
@@ -2011,8 +2278,8 @@ class HolidaysManagementSubPage extends StatelessWidget {
                       height: 46,
                       child: OutlinedButton.icon(
                         style: OutlinedButton.styleFrom(
-                          foregroundColor: AppColors.primaryDark,
-                          side: const BorderSide(color: AppColors.primaryDark, width: 1.2),
+                          foregroundColor: brandColor,
+                          side: BorderSide(color: brandColor, width: 1.2),
                           shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
                         ),
                         icon: const Icon(Icons.date_range_rounded, size: 18),
@@ -2033,8 +2300,8 @@ class HolidaysManagementSubPage extends StatelessWidget {
                       height: 46,
                       child: ElevatedButton.icon(
                         style: ElevatedButton.styleFrom(
-                          backgroundColor: AppColors.primaryDark,
-                          foregroundColor: Colors.white,
+                          backgroundColor: AppTheme.primaryCtaBg(context),
+                          foregroundColor: AppTheme.primaryCtaFg(context),
                           shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
                         ),
                         icon: const Icon(Icons.add_circle_outline_rounded, size: 18),
@@ -2201,7 +2468,7 @@ class HolidaysManagementSubPage extends StatelessWidget {
   }
 
   void _showAddHolidayRangeSheet(BuildContext context, AdminController adminCtrl) {
-    final descCtrl = TextEditingController(text: 'KP E&SED Vacation / Closure');
+    final descCtrl = TextEditingController(text: 'School Vacation / Closure');
     DateTime startDate = DateTime.now();
     DateTime endDate = DateTime(startDate.year, startDate.month, startDate.day + 4);
 
@@ -2338,56 +2605,69 @@ class _ApprovalsAuditSubPageState extends State<ApprovalsAuditSubPage> {
     final adminCtrl = Get.find<AdminController>();
     final authCtrl = Get.find<AuthController>();
 
-    return Scaffold(
-      backgroundColor: AppColors.bgLight,
-      appBar: AppBar(
-        title: const Text(
-          'Approvals & Audit Trail',
-          style: TextStyle(fontSize: 16.5, fontWeight: FontWeight.w800),
-        ),
-        backgroundColor: AppColors.primaryDark,
-        foregroundColor: Colors.white,
-      ),
-      body: Obx(() {
-        final requests = adminCtrl.correctionRequests;
-        final logs = adminCtrl.auditLogs;
-        final isAdmin = authCtrl.currentUser.value?.isAdmin ?? false;
+    final textPrimary = AppTheme.headline(context);
+    final cardBg = AppTheme.surface(context);
 
-        return Column(
-          children: [
-            // Top Segmented Switcher
-            Container(
-              color: Colors.white,
-              padding: const EdgeInsets.fromLTRB(16, 12, 16, 12),
-              child: Row(
-                children: [
-                  Expanded(
-                    child: _segmentPill(
-                      index: 0,
-                      label: 'Correction Requests (${requests.length})',
-                      icon: Icons.rule_rounded,
+    return Scaffold(
+      backgroundColor: AppTheme.canvas(context),
+      appBar: AppBar(
+        title: Text(
+          'Approvals & Audit Trail',
+          style: TextStyle(fontSize: 17.5, fontWeight: FontWeight.w700, letterSpacing: -0.35, color: textPrimary),
+        ),
+        backgroundColor: AppTheme.canvas(context),
+        foregroundColor: textPrimary,
+        elevation: 0,
+        scrolledUnderElevation: 0,
+      ),
+      body: AdaptiveContentContainer(
+        maxWidth: 960,
+        child: Obx(() {
+          final requests = adminCtrl.correctionRequests;
+          final logs = adminCtrl.auditLogs;
+          final isAdmin = authCtrl.currentUser.value?.isAdmin ?? false;
+
+          return Column(
+            children: [
+              // Samsung One UI 22px Inset Segmented Pill Switcher
+              Container(
+                margin: const EdgeInsets.fromLTRB(16, 4, 16, 8),
+                decoration: BoxDecoration(
+                  color: cardBg,
+                  borderRadius: BorderRadius.circular(22),
+                ),
+                padding: const EdgeInsets.all(6),
+                child: Row(
+                  children: [
+                    Expanded(
+                      child: _segmentPill(
+                        index: 0,
+                        label: 'Requests (${requests.length})',
+                        icon: Icons.rule_rounded,
+                        context: context,
+                      ),
                     ),
-                  ),
-                  const SizedBox(width: 8),
-                  Expanded(
-                    child: _segmentPill(
-                      index: 1,
-                      label: 'Audit Trail (${logs.length})',
-                      icon: Icons.history_edu_rounded,
+                    const SizedBox(width: 6),
+                    Expanded(
+                      child: _segmentPill(
+                        index: 1,
+                        label: 'Audit Trail (${logs.length})',
+                        icon: Icons.history_edu_rounded,
+                        context: context,
+                      ),
                     ),
-                  ),
-                ],
+                  ],
+                ),
               ),
-            ),
-            const Divider(height: 1, color: AppColors.border),
-            Expanded(
-              child: _selectedSegment == 0
-                  ? _buildRequestsList(requests, isAdmin, adminCtrl)
-                  : _buildAuditLogsList(logs),
-            ),
-          ],
-        );
-      }),
+              Expanded(
+                child: _selectedSegment == 0
+                    ? _buildRequestsList(requests, isAdmin, adminCtrl, context)
+                    : _buildAuditLogsList(logs, context),
+              ),
+            ],
+          );
+        }),
+      ),
     );
   }
 
@@ -2395,42 +2675,43 @@ class _ApprovalsAuditSubPageState extends State<ApprovalsAuditSubPage> {
     required int index,
     required String label,
     required IconData icon,
+    required BuildContext context,
   }) {
     final selected = _selectedSegment == index;
-    return InkWell(
-      onTap: () => setState(() => _selectedSegment = index),
-      borderRadius: BorderRadius.circular(12),
-      child: Container(
-        padding: const EdgeInsets.symmetric(vertical: 10, horizontal: 10),
-        decoration: BoxDecoration(
-          color: selected ? AppColors.primaryDark : AppColors.bgLight,
-          borderRadius: BorderRadius.circular(12),
-          border: Border.all(
-            color: selected ? AppColors.primaryDark : AppColors.border,
-          ),
-        ),
-        child: Row(
-          mainAxisAlignment: MainAxisAlignment.center,
-          children: [
-            Icon(
-              icon,
-              size: 16,
-              color: selected ? Colors.white : AppColors.textSecondary,
-            ),
-            const SizedBox(width: 6),
-            Flexible(
-              child: Text(
-                label,
-                maxLines: 1,
-                overflow: TextOverflow.ellipsis,
-                style: TextStyle(
-                  fontSize: 12,
-                  fontWeight: FontWeight.w800,
-                  color: selected ? Colors.white : AppColors.textSecondary,
+    final brandColor = AppTheme.brand(context);
+    final textSecondary = AppTheme.muted(context);
+
+    return Material(
+      color: selected ? brandColor : Colors.transparent,
+      shape: const StadiumBorder(),
+      clipBehavior: Clip.antiAlias,
+      child: InkWell(
+        onTap: () => setState(() => _selectedSegment = index),
+        child: Padding(
+          padding: const EdgeInsets.symmetric(vertical: 10, horizontal: 12),
+          child: Row(
+            mainAxisAlignment: MainAxisAlignment.center,
+            children: [
+              Icon(
+                icon,
+                size: 16,
+                color: selected ? AppTheme.primaryCtaFg(context) : textSecondary,
+              ),
+              const SizedBox(width: 6),
+              Flexible(
+                child: Text(
+                  label,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: TextStyle(
+                    fontSize: 12.5,
+                    fontWeight: FontWeight.w700,
+                    color: selected ? AppTheme.primaryCtaFg(context) : textSecondary,
+                  ),
                 ),
               ),
-            ),
-          ],
+            ],
+          ),
         ),
       ),
     );
@@ -2440,15 +2721,21 @@ class _ApprovalsAuditSubPageState extends State<ApprovalsAuditSubPage> {
     List<dynamic> requests,
     bool isAdmin,
     AdminController controller,
+    BuildContext context,
   ) {
+    final isDark = AppTheme.isDark(context);
+    final textPrimary = AppTheme.headline(context);
+    final textSecondary = AppTheme.muted(context);
+    final brandColor = AppTheme.brand(context);
+
     if (requests.isEmpty) {
-      return const Center(
+      return Center(
         child: Padding(
-          padding: EdgeInsets.all(24),
+          padding: const EdgeInsets.all(24),
           child: Text(
             'No correction requests submitted. Edits to locked attendance registers appear here for Head Teacher review.',
             textAlign: TextAlign.center,
-            style: TextStyle(color: AppColors.textSecondary),
+            style: TextStyle(color: textSecondary),
           ),
         ),
       );
@@ -2463,7 +2750,7 @@ class _ApprovalsAuditSubPageState extends State<ApprovalsAuditSubPage> {
         final isPending = r.status == 'pending';
         return Container(
           padding: const EdgeInsets.all(14),
-          decoration: _groupCardDecoration(),
+          decoration: _groupCardDecoration(context),
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
@@ -2472,17 +2759,17 @@ class _ApprovalsAuditSubPageState extends State<ApprovalsAuditSubPage> {
                   Expanded(
                     child: Text(
                       '${r.studentName}  •  ${r.date}',
-                      style: const TextStyle(fontSize: 14, fontWeight: FontWeight.w800),
+                      style: TextStyle(fontSize: 14, fontWeight: FontWeight.w800, color: textPrimary),
                     ),
                   ),
                   Container(
                     padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
                     decoration: BoxDecoration(
                       color: isPending
-                          ? const Color(0xFFFEF3C7)
+                          ? (isDark ? const Color(0xFF78350F).withValues(alpha: 0.35) : const Color(0xFFFEF3C7))
                           : r.status == 'approved'
-                              ? const Color(0xFFDCFCE7)
-                              : const Color(0xFFFEE2E2),
+                              ? (isDark ? const Color(0xFF064E3B).withValues(alpha: 0.35) : const Color(0xFFDCFCE7))
+                              : (isDark ? const Color(0xFF7F1D1D).withValues(alpha: 0.35) : const Color(0xFFFEE2E2)),
                       borderRadius: BorderRadius.circular(6),
                     ),
                     child: Text(
@@ -2491,10 +2778,10 @@ class _ApprovalsAuditSubPageState extends State<ApprovalsAuditSubPage> {
                         fontSize: 10,
                         fontWeight: FontWeight.w800,
                         color: isPending
-                            ? const Color(0xFF92400E)
+                            ? (isDark ? const Color(0xFFFCD34D) : const Color(0xFF92400E))
                             : r.status == 'approved'
-                                ? const Color(0xFF166534)
-                                : const Color(0xFF991B1B),
+                                ? (isDark ? const Color(0xFF86EFAC) : const Color(0xFF166534))
+                                : (isDark ? const Color(0xFFFCA5A5) : const Color(0xFF991B1B)),
                       ),
                     ),
                   ),
@@ -2502,17 +2789,19 @@ class _ApprovalsAuditSubPageState extends State<ApprovalsAuditSubPage> {
               ),
               const SizedBox(height: 6),
               Text(
-                'Change: ${r.oldStatus.toUpperCase()} → ${r.proposedStatus.toUpperCase()}',
-                style: const TextStyle(
+                (r.proposedStatus == 'reopen_register' || r.studentId == '__reopen_register__')
+                    ? 'Action: Reopen Locked Attendance Register'
+                    : 'Change: ${r.oldStatus.toUpperCase()} → ${r.proposedStatus.toUpperCase()}',
+                style: TextStyle(
                   fontSize: 12.5,
                   fontWeight: FontWeight.w700,
-                  color: AppColors.primaryDark,
+                  color: brandColor,
                 ),
               ),
               const SizedBox(height: 2),
               Text(
                 'Reason: ${r.reason} (Requested by ${r.requestedByName})',
-                style: const TextStyle(fontSize: 12, color: AppColors.textSecondary),
+                style: TextStyle(fontSize: 12, color: textSecondary),
               ),
               if (isPending && isAdmin) ...[
                 const SizedBox(height: 12),
@@ -2551,14 +2840,19 @@ class _ApprovalsAuditSubPageState extends State<ApprovalsAuditSubPage> {
     );
   }
 
-  Widget _buildAuditLogsList(List<dynamic> logs) {
+  Widget _buildAuditLogsList(List<dynamic> logs, BuildContext context) {
+    final isDark = AppTheme.isDark(context);
+    final textPrimary = AppTheme.headline(context);
+    final textSecondary = AppTheme.muted(context);
+    final brandColor = AppTheme.brand(context);
+
     if (logs.isEmpty) {
-      return const Center(
+      return Center(
         child: Padding(
-          padding: EdgeInsets.all(24),
+          padding: const EdgeInsets.all(24),
           child: Text(
             'No attendance audit logs recorded yet.',
-            style: TextStyle(color: AppColors.textSecondary),
+            style: TextStyle(color: textSecondary),
           ),
         ),
       );
@@ -2573,25 +2867,25 @@ class _ApprovalsAuditSubPageState extends State<ApprovalsAuditSubPage> {
         final dt = DateFormat('dd MMM yyyy, hh:mm a')
             .format(DateTime.fromMillisecondsSinceEpoch(l.createdAt));
         return Container(
-          decoration: _groupCardDecoration(),
+          decoration: _groupCardDecoration(context),
           child: ListTile(
             dense: true,
             leading: Container(
               width: 36,
               height: 36,
               decoration: BoxDecoration(
-                color: AppColors.primaryLight,
+                color: brandColor.withValues(alpha: isDark ? 0.2 : 0.08),
                 borderRadius: BorderRadius.circular(10),
               ),
-              child: const Icon(Icons.history_edu_rounded, size: 19, color: AppColors.primaryDark),
+              child: Icon(Icons.history_edu_rounded, size: 19, color: brandColor),
             ),
             title: Text(
               '${(l.oldStatus ?? "none").toUpperCase()} → ${l.newStatus.toUpperCase()}  (${l.attendanceRecordId})',
-              style: const TextStyle(fontWeight: FontWeight.w800, fontSize: 12.5),
+              style: TextStyle(fontWeight: FontWeight.w800, fontSize: 12.5, color: textPrimary),
             ),
             subtitle: Text(
               'Reason: ${l.reason}\nBy ${l.changedByUserId}  •  $dt',
-              style: const TextStyle(fontSize: 11, color: AppColors.textSecondary),
+              style: TextStyle(fontSize: 11, color: textSecondary),
             ),
           ),
         );
@@ -2731,6 +3025,330 @@ void _showAdminCsvImportSheet({
           ),
         ),
       ),
+    ),
+  );
+}
+
+Future<void> _showEditStaffSheet(
+  BuildContext context,
+  User u,
+  String? currentClassId,
+) async {
+  final adminCtrl = Get.find<AdminController>();
+  final goshwaraProf = await adminCtrl.studentRepository.getTeacherGoshwaraProfile(u.id);
+  if (!context.mounted) return;
+
+  final nameCtrl = TextEditingController(text: u.name);
+  final emailCtrl = TextEditingController(text: u.email ?? '');
+  final phoneCtrl = TextEditingController(text: u.phone ?? '');
+  final cnicCtrl = TextEditingController(text: u.cnic ?? '');
+  final desigCtrl = TextEditingController(text: u.designation ?? '');
+  final passwordCtrl = TextEditingController();
+
+  String selectedRole = u.role.toLowerCase() == 'admin' ? 'admin' : 'teacher';
+  bool isTeaching = goshwaraProf.isTeaching;
+  String? selectedClassId = isTeaching ? currentClassId : null;
+  bool changePassword = false;
+  bool obscurePwd = true;
+  bool isSaving = false;
+
+  await showModalBottomSheet<void>(
+    context: context,
+    isScrollControlled: true,
+    backgroundColor: Colors.transparent,
+    builder: (ctx) => StatefulBuilder(
+      builder: (modalCtx, setModalState) {
+        final surface = AppTheme.surface(modalCtx);
+        final border = AppTheme.bentoBorder(modalCtx);
+        final brand = AppTheme.brand(modalCtx);
+
+        return Container(
+          height: MediaQuery.of(modalCtx).size.height * 0.88,
+          decoration: BoxDecoration(
+            color: surface,
+            borderRadius: const BorderRadius.vertical(top: Radius.circular(20)),
+          ),
+          child: Column(
+            children: [
+              Container(
+                padding: const EdgeInsets.fromLTRB(16, 12, 8, 12),
+                decoration: BoxDecoration(
+                  border: Border(bottom: BorderSide(color: border)),
+                ),
+                child: Row(
+                  children: [
+                    Icon(Icons.manage_accounts_rounded, color: brand, size: 22),
+                    const SizedBox(width: 10),
+                    Expanded(
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Text(
+                            u.name,
+                            style: const TextStyle(fontSize: 15, fontWeight: FontWeight.w800),
+                            overflow: TextOverflow.ellipsis,
+                          ),
+                          const Text(
+                            'Edit Staff Profile, Role, Class & Password',
+                            style: TextStyle(fontSize: 11, color: AppColors.textSecondary),
+                          ),
+                        ],
+                      ),
+                    ),
+                    IconButton(
+                      icon: const Icon(Icons.close_rounded),
+                      onPressed: () => Navigator.pop(ctx),
+                    ),
+                  ],
+                ),
+              ),
+              Expanded(
+                child: ListView(
+                  padding: const EdgeInsets.all(16),
+                  children: [
+                    Container(
+                      margin: const EdgeInsets.only(bottom: 12),
+                      decoration: BoxDecoration(
+                        color: !isTeaching
+                            ? const Color(0xFFFFF7ED)
+                            : const Color(0xFFF0FDF4),
+                        borderRadius: BorderRadius.circular(11),
+                        border: Border.all(
+                          color: !isTeaching
+                              ? const Color(0xFFFDBA74)
+                              : const Color(0xFF86EFAC),
+                        ),
+                      ),
+                      child: SwitchListTile.adaptive(
+                        dense: true,
+                        title: Text(
+                          isTeaching
+                              ? 'Teaching Staff (تدریسی عملہ)'
+                              : 'Non-Teaching Staff (Class-IV / Chowkidar)',
+                          style: const TextStyle(fontSize: 12.5, fontWeight: FontWeight.w800),
+                        ),
+                        subtitle: Text(
+                          isTeaching
+                              ? 'Can be assigned as Form Master to a class'
+                              : 'Cannot be assigned to teach a class',
+                          style: const TextStyle(fontSize: 11, color: AppColors.textSecondary),
+                        ),
+                        value: isTeaching,
+                        onChanged: (val) {
+                          setModalState(() {
+                            isTeaching = val;
+                            if (!val) {
+                              selectedClassId = null;
+                            }
+                          });
+                        },
+                      ),
+                    ),
+                    TextField(
+                      controller: nameCtrl,
+                      decoration: const InputDecoration(labelText: 'Full Name', isDense: true, border: OutlineInputBorder()),
+                    ),
+                    const SizedBox(height: 10),
+                    TextField(
+                      controller: desigCtrl,
+                      decoration: const InputDecoration(
+                        labelText: 'Designation (e.g. PSHT, SPST, PST, Chowkidar, Class-IV)',
+                        isDense: true,
+                        border: OutlineInputBorder(),
+                      ),
+                    ),
+                    const SizedBox(height: 10),
+                    Row(
+                      children: [
+                        Expanded(
+                          child: TextField(
+                            controller: phoneCtrl,
+                            keyboardType: TextInputType.phone,
+                            decoration: const InputDecoration(labelText: 'Phone', isDense: true, border: OutlineInputBorder()),
+                          ),
+                        ),
+                        const SizedBox(width: 10),
+                        Expanded(
+                          child: TextField(
+                            controller: cnicCtrl,
+                            decoration: const InputDecoration(labelText: 'CNIC', isDense: true, border: OutlineInputBorder()),
+                          ),
+                        ),
+                      ],
+                    ),
+                    const SizedBox(height: 10),
+                    TextField(
+                      controller: emailCtrl,
+                      keyboardType: TextInputType.emailAddress,
+                      decoration: const InputDecoration(labelText: 'Email (Optional)', isDense: true, border: OutlineInputBorder()),
+                    ),
+                    const SizedBox(height: 10),
+                    DropdownButtonFormField<String>(
+                      initialValue: selectedRole,
+                      decoration: const InputDecoration(labelText: 'Account Role', isDense: true, border: OutlineInputBorder()),
+                      items: const [
+                        DropdownMenuItem(value: 'teacher', child: Text('Staff / Teacher')),
+                        DropdownMenuItem(value: 'admin', child: Text('Head Teacher / Admin')),
+                      ],
+                      onChanged: (val) {
+                        if (val != null) setModalState(() => selectedRole = val);
+                      },
+                    ),
+                    const SizedBox(height: 10),
+                    if (isTeaching) ...[
+                      Builder(
+                        builder: (_) {
+                          final attCtrl = Get.find<AttendanceController>();
+                          return DropdownButtonFormField<String?>(
+                            key: ValueKey('cls_${selectedClassId ?? 'none'}'),
+                            initialValue: attCtrl.classesList.any((c) => c.id == selectedClassId) ? selectedClassId : null,
+                            decoration: const InputDecoration(
+                              labelText: 'Assign Form Master Class',
+                              isDense: true,
+                              border: OutlineInputBorder(),
+                            ),
+                            items: [
+                              const DropdownMenuItem<String?>(value: null, child: Text('No Class Assigned')),
+                              ...attCtrl.classesList.map(
+                                (c) => DropdownMenuItem<String?>(value: c.id, child: Text(c.name)),
+                              ),
+                            ],
+                            onChanged: (val) => setModalState(() => selectedClassId = val),
+                          );
+                        },
+                      ),
+                    ]
+                    else
+                      Container(
+                        padding: const EdgeInsets.all(10),
+                        decoration: BoxDecoration(
+                          color: Colors.grey.withValues(alpha: 0.08),
+                          borderRadius: BorderRadius.circular(8),
+                          border: Border.all(color: border),
+                        ),
+                        child: const Row(
+                          children: [
+                            Icon(Icons.info_outline_rounded, size: 16, color: AppColors.textSecondary),
+                            SizedBox(width: 8),
+                            Expanded(
+                              child: Text(
+                                'Class assignment is disabled for Non-Teaching staff.',
+                                style: TextStyle(fontSize: 11.5, color: AppColors.textSecondary),
+                              ),
+                            ),
+                          ],
+                        ),
+                      ),
+                    const SizedBox(height: 10),
+                    Container(
+                      decoration: BoxDecoration(
+                        color: AppTheme.canvas(modalCtx),
+                        borderRadius: BorderRadius.circular(14),
+                      ),
+                      child: Column(
+                        children: [
+                          SwitchListTile.adaptive(
+                            dense: true,
+                            title: const Text(
+                              'Change Login Password',
+                              style: TextStyle(fontSize: 12.5, fontWeight: FontWeight.w700),
+                            ),
+                            subtitle: Text(
+                              changePassword
+                                  ? 'Enter a new password below'
+                                  : 'Off • Existing password will remain unchanged',
+                              style: const TextStyle(fontSize: 11, color: AppColors.textSecondary),
+                            ),
+                            value: changePassword,
+                            onChanged: (val) {
+                              setModalState(() {
+                                changePassword = val;
+                                if (!val) passwordCtrl.clear();
+                              });
+                            },
+                          ),
+                          if (changePassword)
+                            Padding(
+                              padding: const EdgeInsets.fromLTRB(12, 0, 12, 12),
+                              child: TextField(
+                                controller: passwordCtrl,
+                                obscureText: obscurePwd,
+                                enableSuggestions: false,
+                                autocorrect: false,
+                                autofillHints: null,
+                                decoration: InputDecoration(
+                                  labelText: 'New Password',
+                                  isDense: true,
+                                  border: const OutlineInputBorder(),
+                                  suffixIcon: IconButton(
+                                    icon: Icon(
+                                      obscurePwd ? Icons.visibility_off_outlined : Icons.visibility_outlined,
+                                      size: 18,
+                                    ),
+                                    onPressed: () => setModalState(() => obscurePwd = !obscurePwd),
+                                  ),
+                                ),
+                              ),
+                            ),
+                        ],
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+              SafeArea(
+                child: Padding(
+                  padding: const EdgeInsets.fromLTRB(16, 8, 16, 12),
+                  child: SizedBox(
+                    width: double.infinity,
+                    height: 44,
+                    child: ElevatedButton.icon(
+                      style: ElevatedButton.styleFrom(
+                        backgroundColor: brand,
+                        foregroundColor: Colors.white,
+                        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
+                      ),
+                      icon: const Icon(Icons.save_rounded, size: 18),
+                      label: Text(
+                        isSaving ? 'Saving...' : 'Save Changes',
+                        style: const TextStyle(fontWeight: FontWeight.w800),
+                      ),
+                      onPressed: isSaving
+                          ? null
+                          : () async {
+                              if (nameCtrl.text.trim().isEmpty) {
+                                Get.snackbar('Required', 'Staff name cannot be empty.');
+                                return;
+                              }
+                              setModalState(() => isSaving = true);
+                              try {
+                                await adminCtrl.updateTeacherProfile(
+                                  teacherId: u.id,
+                                  name: nameCtrl.text.trim(),
+                                  email: emailCtrl.text.trim(),
+                                  phone: phoneCtrl.text.trim(),
+                                  cnic: cnicCtrl.text.trim(),
+                                  designation: desigCtrl.text.trim(),
+                                  role: selectedRole,
+                                  password: (changePassword && passwordCtrl.text.trim().isNotEmpty)
+                                      ? passwordCtrl.text.trim()
+                                      : null,
+                                  isTeaching: isTeaching,
+                                  assignedClassId: isTeaching ? (selectedClassId ?? '') : '',
+                                );
+                                if (ctx.mounted) Navigator.pop(ctx);
+                              } finally {
+                                if (ctx.mounted) setModalState(() => isSaving = false);
+                              }
+                            },
+                    ),
+                  ),
+                ),
+              ),
+            ],
+          ),
+        );
+      },
     ),
   );
 }

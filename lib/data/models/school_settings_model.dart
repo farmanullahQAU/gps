@@ -30,12 +30,16 @@ class SchoolSettingsModel {
   final String establishmentYear; // سالِ تعمیر / تاریخ اجراء
   final String constructionYear; // سالِ تعمیر
   final bool facilityElectricity; // بجلی
-  final bool facilityWaterPipe; // پانی نلکا / پائپ
-  final bool facilityWaterWell; // پانی کنواں / چشمہ
+  final bool facilityElectricityMeter; // بجلی میٹر
+  final bool facilityElectricityFitting; // بجلی فٹنگ
+  final bool facilityWaterPipe; // پانی چشمہ / پائپ
+  final bool facilityWaterBore; // پانی بور
+  final bool facilityWaterWell; // پانی کنواں
   final bool facilitySolar; // سولر پلانٹ
   final bool facilityBoundaryWall; // چاردیواری
   final bool facilityPlayArea; // پلے ایریا
   final bool facilityOffice; // دفتر
+  final bool facilityStore; // اسٹور
   final int facilityToiletCount; // تعداد گروپ لیٹرین
   final String ptcChairmanName; // چیئرمین کا نام
   final String ptcBankName; // بینک کا نام (e.g. HBL Akhagram)
@@ -43,6 +47,11 @@ class SchoolSettingsModel {
   final String ptcSanctionDate; // تاریخ اجراء PTC
   final double fundTotalBudget; // اکاؤنٹ بیلنس (In PKR)
   final double fundTotalSpent; // خرچ شدہ رقم
+  final String constructionFundRoom; // تعمیراتی فنڈ برائے کمرہ
+  final String constructionFundBoundaryWall; // تعمیراتی فنڈ برائے چاردیواری
+  final String constructionFundGroupLatrine; // تعمیراتی فنڈ برائے گروپ لیٹرین
+  final String constructionFundWaterSupply; // تعمیراتی فنڈ برائے واٹر سپلائی
+  final String constructionFundElectricity; // تعمیراتی فنڈ برائے بجلی
   final String workingDaysCsv; // '1,2,3,4,5,6' (Mon-Sat)
   final int updatedAt;
   final int revision;
@@ -76,12 +85,16 @@ class SchoolSettingsModel {
     this.establishmentYear = '1976',
     this.constructionYear = '1987',
     this.facilityElectricity = true,
+    this.facilityElectricityMeter = true,
+    this.facilityElectricityFitting = true,
     this.facilityWaterPipe = true,
+    this.facilityWaterBore = false,
     this.facilityWaterWell = false,
     this.facilitySolar = true,
     this.facilityBoundaryWall = true,
     this.facilityPlayArea = false,
     this.facilityOffice = true,
+    this.facilityStore = false,
     this.facilityToiletCount = 2,
     this.ptcChairmanName = '',
     this.ptcBankName = 'HBL',
@@ -89,6 +102,11 @@ class SchoolSettingsModel {
     this.ptcSanctionDate = '',
     this.fundTotalBudget = 0.0,
     this.fundTotalSpent = 0.0,
+    this.constructionFundRoom = '',
+    this.constructionFundBoundaryWall = '',
+    this.constructionFundGroupLatrine = '',
+    this.constructionFundWaterSupply = '',
+    this.constructionFundElectricity = '',
     this.workingDaysCsv = '1,2,3,4,5,6',
     this.updatedAt = 0,
     this.revision = 1,
@@ -222,12 +240,16 @@ class SchoolSettingsModel {
     String? establishmentYear,
     String? constructionYear,
     bool? facilityElectricity,
+    bool? facilityElectricityMeter,
+    bool? facilityElectricityFitting,
     bool? facilityWaterPipe,
+    bool? facilityWaterBore,
     bool? facilityWaterWell,
     bool? facilitySolar,
     bool? facilityBoundaryWall,
     bool? facilityPlayArea,
     bool? facilityOffice,
+    bool? facilityStore,
     int? facilityToiletCount,
     String? ptcChairmanName,
     String? ptcBankName,
@@ -235,6 +257,11 @@ class SchoolSettingsModel {
     String? ptcSanctionDate,
     double? fundTotalBudget,
     double? fundTotalSpent,
+    String? constructionFundRoom,
+    String? constructionFundBoundaryWall,
+    String? constructionFundGroupLatrine,
+    String? constructionFundWaterSupply,
+    String? constructionFundElectricity,
     String? workingDaysCsv,
     int? updatedAt,
     int? revision,
@@ -268,12 +295,16 @@ class SchoolSettingsModel {
       establishmentYear: establishmentYear ?? this.establishmentYear,
       constructionYear: constructionYear ?? this.constructionYear,
       facilityElectricity: facilityElectricity ?? this.facilityElectricity,
+      facilityElectricityMeter: facilityElectricityMeter ?? this.facilityElectricityMeter,
+      facilityElectricityFitting: facilityElectricityFitting ?? this.facilityElectricityFitting,
       facilityWaterPipe: facilityWaterPipe ?? this.facilityWaterPipe,
+      facilityWaterBore: facilityWaterBore ?? this.facilityWaterBore,
       facilityWaterWell: facilityWaterWell ?? this.facilityWaterWell,
       facilitySolar: facilitySolar ?? this.facilitySolar,
       facilityBoundaryWall: facilityBoundaryWall ?? this.facilityBoundaryWall,
       facilityPlayArea: facilityPlayArea ?? this.facilityPlayArea,
       facilityOffice: facilityOffice ?? this.facilityOffice,
+      facilityStore: facilityStore ?? this.facilityStore,
       facilityToiletCount: facilityToiletCount ?? this.facilityToiletCount,
       ptcChairmanName: ptcChairmanName ?? this.ptcChairmanName,
       ptcBankName: ptcBankName ?? this.ptcBankName,
@@ -281,6 +312,11 @@ class SchoolSettingsModel {
       ptcSanctionDate: ptcSanctionDate ?? this.ptcSanctionDate,
       fundTotalBudget: fundTotalBudget ?? this.fundTotalBudget,
       fundTotalSpent: fundTotalSpent ?? this.fundTotalSpent,
+      constructionFundRoom: constructionFundRoom ?? this.constructionFundRoom,
+      constructionFundBoundaryWall: constructionFundBoundaryWall ?? this.constructionFundBoundaryWall,
+      constructionFundGroupLatrine: constructionFundGroupLatrine ?? this.constructionFundGroupLatrine,
+      constructionFundWaterSupply: constructionFundWaterSupply ?? this.constructionFundWaterSupply,
+      constructionFundElectricity: constructionFundElectricity ?? this.constructionFundElectricity,
       workingDaysCsv: workingDaysCsv ?? this.workingDaysCsv,
       updatedAt: updatedAt ?? this.updatedAt,
       revision: revision ?? this.revision,

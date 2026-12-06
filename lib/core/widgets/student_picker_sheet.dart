@@ -48,13 +48,19 @@ class StudentSelectorCard extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final surface = AppTheme.surface(context);
+    final border = AppTheme.bentoBorder(context);
+    final headline = AppTheme.headline(context);
+    final muted = AppTheme.muted(context);
+    final brand = AppTheme.brand(context);
+
     if (students.isEmpty) {
       return Container(
         padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
         decoration: BoxDecoration(
-          color: Colors.white,
+          color: surface,
           borderRadius: BorderRadius.circular(13),
-          border: Border.all(color: AppColors.border),
+          border: Border.all(color: border),
         ),
         child: Row(
           children: [
@@ -62,23 +68,23 @@ class StudentSelectorCard extends StatelessWidget {
               width: 38,
               height: 38,
               decoration: BoxDecoration(
-                color: const Color(0xFFF1F5F9),
+                color: AppTheme.iconTileBg(context),
                 borderRadius: BorderRadius.circular(10),
               ),
-              child: const Icon(Icons.person_off_outlined, size: 20, color: AppColors.textMuted),
+              child: Icon(Icons.person_off_outlined, size: 20, color: muted),
             ),
             const SizedBox(width: 12),
-            const Expanded(
+            Expanded(
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
                   Text(
                     'No Enrolled Students in Class',
-                    style: TextStyle(fontSize: 13, fontWeight: FontWeight.w800, color: AppColors.textPrimary),
+                    style: TextStyle(fontSize: 13, fontWeight: FontWeight.w800, color: headline),
                   ),
                   Text(
                     'Select a class with enrolled students to proceed',
-                    style: TextStyle(fontSize: 11, color: AppColors.textSecondary),
+                    style: TextStyle(fontSize: 11, color: muted),
                   ),
                 ],
               ),
@@ -106,12 +112,12 @@ class StudentSelectorCard extends StatelessWidget {
 
     return Container(
       decoration: BoxDecoration(
-        color: Colors.white,
+        color: surface,
         borderRadius: BorderRadius.circular(14),
-        border: Border.all(color: const Color(0xFFBBF7D0), width: 1.3),
+        border: Border.all(color: brand.withValues(alpha: 0.35), width: 1.3),
         boxShadow: [
           BoxShadow(
-            color: AppColors.primaryDark.withValues(alpha: 0.04),
+            color: brand.withValues(alpha: 0.05),
             blurRadius: 8,
             offset: const Offset(0, 2),
           ),
@@ -592,113 +598,130 @@ Future<Student?> showStudentPickerSheet({
                               final isGirl = st.gender.trim().toLowerCase() == 'female' ||
                                   st.gender.trim().toLowerCase() == 'f';
 
-                              return Material(
-                                color: isSelected ? const Color(0xFFF0FDF4) : Colors.white,
-                                borderRadius: BorderRadius.circular(11),
-                                child: InkWell(
-                                  onTap: () {
-                                    Navigator.pop(ctx, st);
-                                    onSelected?.call(st);
-                                  },
+                                return Material(
+                                  color: isSelected ? const Color(0xFFF0FDF4) : Colors.white,
                                   borderRadius: BorderRadius.circular(11),
-                                  child: Container(
-                                    padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
-                                    decoration: BoxDecoration(
-                                      borderRadius: BorderRadius.circular(11),
-                                      border: Border.all(
-                                        color: isSelected ? AppColors.primary : const Color(0xFFE2E8F0),
-                                        width: isSelected ? 1.5 : 1.0,
+                                  child: InkWell(
+                                    onTap: () {
+                                      Navigator.pop(ctx, st);
+                                      onSelected?.call(st);
+                                    },
+                                    borderRadius: BorderRadius.circular(11),
+                                    child: Container(
+                                      decoration: BoxDecoration(
+                                        borderRadius: BorderRadius.circular(11),
+                                        border: Border.all(
+                                          color: isSelected ? AppColors.primary : const Color(0xFFE2E8F0),
+                                          width: isSelected ? 1.5 : 1.0,
+                                        ),
                                       ),
-                                    ),
-                                    child: Row(
-                                      children: [
-                                        // Roll Number Pill
-                                        Container(
-                                          width: 34,
-                                          height: 34,
-                                          alignment: Alignment.center,
-                                          decoration: BoxDecoration(
-                                            color: isSelected
-                                                ? AppColors.primaryDark
-                                                : const Color(0xFFF1F5F9),
-                                            borderRadius: BorderRadius.circular(8),
-                                          ),
-                                          child: Text(
-                                            roll.isEmpty ? '-' : roll,
-                                            style: TextStyle(
-                                              fontSize: 12.5,
-                                              fontWeight: FontWeight.w900,
-                                              color: isSelected ? Colors.white : AppColors.textPrimary,
-                                            ),
-                                          ),
-                                        ),
-                                        const SizedBox(width: 10),
-                                        StudentAvatar(
-                                          name: st.fullName,
-                                          photoUrl: st.photoUrl,
-                                          gender: st.gender,
-                                          radius: 17,
-                                        ),
-                                        const SizedBox(width: 10),
-                                        Expanded(
-                                          child: Column(
-                                            crossAxisAlignment: CrossAxisAlignment.start,
-                                            children: [
-                                              Row(
-                                                children: [
-                                                  Flexible(
-                                                    child: Text(
-                                                      st.fullName,
-                                                      maxLines: 1,
-                                                      overflow: TextOverflow.ellipsis,
-                                                      style: TextStyle(
-                                                        fontSize: 13,
-                                                        fontWeight: isSelected ? FontWeight.w900 : FontWeight.w700,
-                                                        color: isSelected ? AppColors.primaryDark : AppColors.textPrimary,
-                                                      ),
-                                                    ),
-                                                  ),
-                                                  const SizedBox(width: 6),
-                                                  Container(
-                                                    padding: const EdgeInsets.symmetric(horizontal: 5, vertical: 1),
-                                                    decoration: BoxDecoration(
-                                                      color: isGirl ? const Color(0xFFFCE7F3) : const Color(0xFFE0F2FE),
-                                                      borderRadius: BorderRadius.circular(4),
-                                                    ),
-                                                    child: Text(
-                                                      isGirl ? 'F' : 'M',
-                                                      style: TextStyle(
-                                                        fontSize: 9,
-                                                        fontWeight: FontWeight.w800,
-                                                        color: isGirl ? const Color(0xFFBE185D) : const Color(0xFF0369A1),
-                                                      ),
-                                                    ),
-                                                  ),
-                                                ],
+                                      child: IntrinsicHeight(
+                                        child: Row(
+                                          children: [
+                                            // Left status indicator strip
+                                            Container(
+                                              width: 4,
+                                              decoration: BoxDecoration(
+                                                color: isSelected ? AppColors.primary : const Color(0xFFE2E8F0),
+                                                borderRadius: const BorderRadius.horizontal(left: Radius.circular(10)),
                                               ),
-                                              const SizedBox(height: 1.5),
-                                              Text(
-                                                'S/O ${st.fatherOrGuardianName} • Adm #${st.admissionNumber}',
-                                                maxLines: 1,
-                                                overflow: TextOverflow.ellipsis,
-                                                style: const TextStyle(
-                                                  fontSize: 11,
-                                                  color: AppColors.textSecondary,
+                                            ),
+                                            const SizedBox(width: 8),
+                                            // Student Avatar with Photo/Initial & Roll number badge exactly like Attendance page
+                                            StudentAvatar(
+                                              name: st.fullName,
+                                              photoUrl: st.photoUrl,
+                                              gender: st.gender,
+                                              radius: 17,
+                                              badgeText: roll.isEmpty ? '-' : roll,
+                                              badgeColor: isSelected ? AppColors.primaryDark : AppColors.textSecondary,
+                                            ),
+                                            const SizedBox(width: 10),
+                                            Expanded(
+                                              child: Padding(
+                                                padding: const EdgeInsets.symmetric(vertical: 8),
+                                                child: Column(
+                                                  mainAxisAlignment: MainAxisAlignment.center,
+                                                  crossAxisAlignment: CrossAxisAlignment.start,
+                                                  children: [
+                                                    Row(
+                                                      children: [
+                                                        Flexible(
+                                                          child: Text(
+                                                            st.fullName,
+                                                            maxLines: 1,
+                                                            overflow: TextOverflow.ellipsis,
+                                                            style: TextStyle(
+                                                              fontSize: 13.5,
+                                                              fontWeight: isSelected ? FontWeight.w800 : FontWeight.w700,
+                                                              color: isSelected ? AppColors.primaryDark : AppColors.textPrimary,
+                                                            ),
+                                                          ),
+                                                        ),
+                                                        const SizedBox(width: 6),
+                                                        Container(
+                                                          padding: const EdgeInsets.symmetric(horizontal: 5, vertical: 1),
+                                                          decoration: BoxDecoration(
+                                                            color: isGirl ? const Color(0xFFFCE7F3) : const Color(0xFFE0F2FE),
+                                                            borderRadius: BorderRadius.circular(4),
+                                                          ),
+                                                          child: Text(
+                                                            isGirl ? 'F' : 'M',
+                                                            style: TextStyle(
+                                                              fontSize: 9,
+                                                              fontWeight: FontWeight.w800,
+                                                              color: isGirl ? const Color(0xFFBE185D) : const Color(0xFF0369A1),
+                                                            ),
+                                                          ),
+                                                        ),
+                                                      ],
+                                                    ),
+                                                    const SizedBox(height: 1.5),
+                                                    Row(
+                                                      children: [
+                                                        Flexible(
+                                                          child: Text(
+                                                            'S/O ${st.fatherOrGuardianName}',
+                                                            maxLines: 1,
+                                                            overflow: TextOverflow.ellipsis,
+                                                            style: const TextStyle(
+                                                              fontSize: 11,
+                                                              fontWeight: FontWeight.w500,
+                                                              color: AppColors.textSecondary,
+                                                            ),
+                                                          ),
+                                                        ),
+                                                        const SizedBox(width: 6),
+                                                        Text(
+                                                          '• Adm #${st.admissionNumber}',
+                                                          style: const TextStyle(
+                                                            fontSize: 10.5,
+                                                            color: AppColors.textMuted,
+                                                          ),
+                                                        ),
+                                                      ],
+                                                    ),
+                                                  ],
                                                 ),
                                               ),
-                                            ],
-                                          ),
+                                            ),
+                                            const SizedBox(width: 8),
+                                            if (isSelected)
+                                              const Padding(
+                                                padding: EdgeInsets.only(right: 10),
+                                                child: Icon(Icons.check_circle_rounded, color: AppColors.primaryDark, size: 20),
+                                              )
+                                            else
+                                              const Padding(
+                                                padding: EdgeInsets.only(right: 10),
+                                                child: Icon(Icons.chevron_right_rounded, color: AppColors.textMuted, size: 18),
+                                              ),
+                                          ],
                                         ),
-                                        const SizedBox(width: 6),
-                                        if (isSelected)
-                                          const Icon(Icons.check_circle_rounded, color: AppColors.primaryDark, size: 20)
-                                        else
-                                          const Icon(Icons.chevron_right_rounded, color: AppColors.textMuted, size: 18),
-                                      ],
+                                      ),
                                     ),
                                   ),
-                                ),
-                              );
+                                );
                             },
                           ),
                   ),

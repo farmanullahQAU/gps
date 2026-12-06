@@ -7342,6 +7342,30 @@ class $SchoolSettingsTable extends SchoolSettings
     requiredDuringInsert: false,
     defaultValue: const Constant(1),
   );
+  static const VerificationMeta _facilityElectricityMeterMeta =
+      const VerificationMeta('facilityElectricityMeter');
+  @override
+  late final GeneratedColumn<int> facilityElectricityMeter =
+      GeneratedColumn<int>(
+        'facility_electricity_meter',
+        aliasedName,
+        false,
+        type: DriftSqlType.int,
+        requiredDuringInsert: false,
+        defaultValue: const Constant(1),
+      );
+  static const VerificationMeta _facilityElectricityFittingMeta =
+      const VerificationMeta('facilityElectricityFitting');
+  @override
+  late final GeneratedColumn<int> facilityElectricityFitting =
+      GeneratedColumn<int>(
+        'facility_electricity_fitting',
+        aliasedName,
+        false,
+        type: DriftSqlType.int,
+        requiredDuringInsert: false,
+        defaultValue: const Constant(1),
+      );
   static const VerificationMeta _facilityWaterPipeMeta = const VerificationMeta(
     'facilityWaterPipe',
   );
@@ -7353,6 +7377,18 @@ class $SchoolSettingsTable extends SchoolSettings
     type: DriftSqlType.int,
     requiredDuringInsert: false,
     defaultValue: const Constant(1),
+  );
+  static const VerificationMeta _facilityWaterBoreMeta = const VerificationMeta(
+    'facilityWaterBore',
+  );
+  @override
+  late final GeneratedColumn<int> facilityWaterBore = GeneratedColumn<int>(
+    'facility_water_bore',
+    aliasedName,
+    false,
+    type: DriftSqlType.int,
+    requiredDuringInsert: false,
+    defaultValue: const Constant(0),
   );
   static const VerificationMeta _facilityWaterWellMeta = const VerificationMeta(
     'facilityWaterWell',
@@ -7412,6 +7448,18 @@ class $SchoolSettingsTable extends SchoolSettings
     type: DriftSqlType.int,
     requiredDuringInsert: false,
     defaultValue: const Constant(1),
+  );
+  static const VerificationMeta _facilityStoreMeta = const VerificationMeta(
+    'facilityStore',
+  );
+  @override
+  late final GeneratedColumn<int> facilityStore = GeneratedColumn<int>(
+    'facility_store',
+    aliasedName,
+    false,
+    type: DriftSqlType.int,
+    requiredDuringInsert: false,
+    defaultValue: const Constant(0),
   );
   static const VerificationMeta _facilityToiletCountMeta =
       const VerificationMeta('facilityToiletCount');
@@ -7496,6 +7544,66 @@ class $SchoolSettingsTable extends SchoolSettings
     requiredDuringInsert: false,
     defaultValue: const Constant(0.0),
   );
+  static const VerificationMeta _constructionFundRoomMeta =
+      const VerificationMeta('constructionFundRoom');
+  @override
+  late final GeneratedColumn<String> constructionFundRoom =
+      GeneratedColumn<String>(
+        'construction_fund_room',
+        aliasedName,
+        false,
+        type: DriftSqlType.string,
+        requiredDuringInsert: false,
+        defaultValue: const Constant(''),
+      );
+  static const VerificationMeta _constructionFundBoundaryWallMeta =
+      const VerificationMeta('constructionFundBoundaryWall');
+  @override
+  late final GeneratedColumn<String> constructionFundBoundaryWall =
+      GeneratedColumn<String>(
+        'construction_fund_boundary_wall',
+        aliasedName,
+        false,
+        type: DriftSqlType.string,
+        requiredDuringInsert: false,
+        defaultValue: const Constant(''),
+      );
+  static const VerificationMeta _constructionFundGroupLatrineMeta =
+      const VerificationMeta('constructionFundGroupLatrine');
+  @override
+  late final GeneratedColumn<String> constructionFundGroupLatrine =
+      GeneratedColumn<String>(
+        'construction_fund_group_latrine',
+        aliasedName,
+        false,
+        type: DriftSqlType.string,
+        requiredDuringInsert: false,
+        defaultValue: const Constant(''),
+      );
+  static const VerificationMeta _constructionFundWaterSupplyMeta =
+      const VerificationMeta('constructionFundWaterSupply');
+  @override
+  late final GeneratedColumn<String> constructionFundWaterSupply =
+      GeneratedColumn<String>(
+        'construction_fund_water_supply',
+        aliasedName,
+        false,
+        type: DriftSqlType.string,
+        requiredDuringInsert: false,
+        defaultValue: const Constant(''),
+      );
+  static const VerificationMeta _constructionFundElectricityMeta =
+      const VerificationMeta('constructionFundElectricity');
+  @override
+  late final GeneratedColumn<String> constructionFundElectricity =
+      GeneratedColumn<String>(
+        'construction_fund_electricity',
+        aliasedName,
+        false,
+        type: DriftSqlType.string,
+        requiredDuringInsert: false,
+        defaultValue: const Constant(''),
+      );
   static const VerificationMeta _workingDaysCsvMeta = const VerificationMeta(
     'workingDaysCsv',
   );
@@ -7562,12 +7670,16 @@ class $SchoolSettingsTable extends SchoolSettings
     establishmentYear,
     constructionYear,
     facilityElectricity,
+    facilityElectricityMeter,
+    facilityElectricityFitting,
     facilityWaterPipe,
+    facilityWaterBore,
     facilityWaterWell,
     facilitySolar,
     facilityBoundaryWall,
     facilityPlayArea,
     facilityOffice,
+    facilityStore,
     facilityToiletCount,
     ptcChairmanName,
     ptcBankName,
@@ -7575,6 +7687,11 @@ class $SchoolSettingsTable extends SchoolSettings
     ptcSanctionDate,
     fundTotalBudget,
     fundTotalSpent,
+    constructionFundRoom,
+    constructionFundBoundaryWall,
+    constructionFundGroupLatrine,
+    constructionFundWaterSupply,
+    constructionFundElectricity,
     workingDaysCsv,
     updatedAt,
     revision,
@@ -7824,12 +7941,39 @@ class $SchoolSettingsTable extends SchoolSettings
         ),
       );
     }
+    if (data.containsKey('facility_electricity_meter')) {
+      context.handle(
+        _facilityElectricityMeterMeta,
+        facilityElectricityMeter.isAcceptableOrUnknown(
+          data['facility_electricity_meter']!,
+          _facilityElectricityMeterMeta,
+        ),
+      );
+    }
+    if (data.containsKey('facility_electricity_fitting')) {
+      context.handle(
+        _facilityElectricityFittingMeta,
+        facilityElectricityFitting.isAcceptableOrUnknown(
+          data['facility_electricity_fitting']!,
+          _facilityElectricityFittingMeta,
+        ),
+      );
+    }
     if (data.containsKey('facility_water_pipe')) {
       context.handle(
         _facilityWaterPipeMeta,
         facilityWaterPipe.isAcceptableOrUnknown(
           data['facility_water_pipe']!,
           _facilityWaterPipeMeta,
+        ),
+      );
+    }
+    if (data.containsKey('facility_water_bore')) {
+      context.handle(
+        _facilityWaterBoreMeta,
+        facilityWaterBore.isAcceptableOrUnknown(
+          data['facility_water_bore']!,
+          _facilityWaterBoreMeta,
         ),
       );
     }
@@ -7875,6 +8019,15 @@ class $SchoolSettingsTable extends SchoolSettings
         facilityOffice.isAcceptableOrUnknown(
           data['facility_office']!,
           _facilityOfficeMeta,
+        ),
+      );
+    }
+    if (data.containsKey('facility_store')) {
+      context.handle(
+        _facilityStoreMeta,
+        facilityStore.isAcceptableOrUnknown(
+          data['facility_store']!,
+          _facilityStoreMeta,
         ),
       );
     }
@@ -7938,6 +8091,51 @@ class $SchoolSettingsTable extends SchoolSettings
         fundTotalSpent.isAcceptableOrUnknown(
           data['fund_total_spent']!,
           _fundTotalSpentMeta,
+        ),
+      );
+    }
+    if (data.containsKey('construction_fund_room')) {
+      context.handle(
+        _constructionFundRoomMeta,
+        constructionFundRoom.isAcceptableOrUnknown(
+          data['construction_fund_room']!,
+          _constructionFundRoomMeta,
+        ),
+      );
+    }
+    if (data.containsKey('construction_fund_boundary_wall')) {
+      context.handle(
+        _constructionFundBoundaryWallMeta,
+        constructionFundBoundaryWall.isAcceptableOrUnknown(
+          data['construction_fund_boundary_wall']!,
+          _constructionFundBoundaryWallMeta,
+        ),
+      );
+    }
+    if (data.containsKey('construction_fund_group_latrine')) {
+      context.handle(
+        _constructionFundGroupLatrineMeta,
+        constructionFundGroupLatrine.isAcceptableOrUnknown(
+          data['construction_fund_group_latrine']!,
+          _constructionFundGroupLatrineMeta,
+        ),
+      );
+    }
+    if (data.containsKey('construction_fund_water_supply')) {
+      context.handle(
+        _constructionFundWaterSupplyMeta,
+        constructionFundWaterSupply.isAcceptableOrUnknown(
+          data['construction_fund_water_supply']!,
+          _constructionFundWaterSupplyMeta,
+        ),
+      );
+    }
+    if (data.containsKey('construction_fund_electricity')) {
+      context.handle(
+        _constructionFundElectricityMeta,
+        constructionFundElectricity.isAcceptableOrUnknown(
+          data['construction_fund_electricity']!,
+          _constructionFundElectricityMeta,
         ),
       );
     }
@@ -8083,9 +8281,21 @@ class $SchoolSettingsTable extends SchoolSettings
         DriftSqlType.int,
         data['${effectivePrefix}facility_electricity'],
       )!,
+      facilityElectricityMeter: attachedDatabase.typeMapping.read(
+        DriftSqlType.int,
+        data['${effectivePrefix}facility_electricity_meter'],
+      )!,
+      facilityElectricityFitting: attachedDatabase.typeMapping.read(
+        DriftSqlType.int,
+        data['${effectivePrefix}facility_electricity_fitting'],
+      )!,
       facilityWaterPipe: attachedDatabase.typeMapping.read(
         DriftSqlType.int,
         data['${effectivePrefix}facility_water_pipe'],
+      )!,
+      facilityWaterBore: attachedDatabase.typeMapping.read(
+        DriftSqlType.int,
+        data['${effectivePrefix}facility_water_bore'],
       )!,
       facilityWaterWell: attachedDatabase.typeMapping.read(
         DriftSqlType.int,
@@ -8106,6 +8316,10 @@ class $SchoolSettingsTable extends SchoolSettings
       facilityOffice: attachedDatabase.typeMapping.read(
         DriftSqlType.int,
         data['${effectivePrefix}facility_office'],
+      )!,
+      facilityStore: attachedDatabase.typeMapping.read(
+        DriftSqlType.int,
+        data['${effectivePrefix}facility_store'],
       )!,
       facilityToiletCount: attachedDatabase.typeMapping.read(
         DriftSqlType.int,
@@ -8134,6 +8348,26 @@ class $SchoolSettingsTable extends SchoolSettings
       fundTotalSpent: attachedDatabase.typeMapping.read(
         DriftSqlType.double,
         data['${effectivePrefix}fund_total_spent'],
+      )!,
+      constructionFundRoom: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}construction_fund_room'],
+      )!,
+      constructionFundBoundaryWall: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}construction_fund_boundary_wall'],
+      )!,
+      constructionFundGroupLatrine: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}construction_fund_group_latrine'],
+      )!,
+      constructionFundWaterSupply: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}construction_fund_water_supply'],
+      )!,
+      constructionFundElectricity: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}construction_fund_electricity'],
       )!,
       workingDaysCsv: attachedDatabase.typeMapping.read(
         DriftSqlType.string,
@@ -8186,12 +8420,16 @@ class SchoolSettingsEntry extends DataClass
   final String establishmentYear;
   final String constructionYear;
   final int facilityElectricity;
+  final int facilityElectricityMeter;
+  final int facilityElectricityFitting;
   final int facilityWaterPipe;
+  final int facilityWaterBore;
   final int facilityWaterWell;
   final int facilitySolar;
   final int facilityBoundaryWall;
   final int facilityPlayArea;
   final int facilityOffice;
+  final int facilityStore;
   final int facilityToiletCount;
   final String ptcChairmanName;
   final String ptcBankName;
@@ -8199,6 +8437,11 @@ class SchoolSettingsEntry extends DataClass
   final String ptcSanctionDate;
   final double fundTotalBudget;
   final double fundTotalSpent;
+  final String constructionFundRoom;
+  final String constructionFundBoundaryWall;
+  final String constructionFundGroupLatrine;
+  final String constructionFundWaterSupply;
+  final String constructionFundElectricity;
   final String workingDaysCsv;
   final int updatedAt;
   final int revision;
@@ -8231,12 +8474,16 @@ class SchoolSettingsEntry extends DataClass
     required this.establishmentYear,
     required this.constructionYear,
     required this.facilityElectricity,
+    required this.facilityElectricityMeter,
+    required this.facilityElectricityFitting,
     required this.facilityWaterPipe,
+    required this.facilityWaterBore,
     required this.facilityWaterWell,
     required this.facilitySolar,
     required this.facilityBoundaryWall,
     required this.facilityPlayArea,
     required this.facilityOffice,
+    required this.facilityStore,
     required this.facilityToiletCount,
     required this.ptcChairmanName,
     required this.ptcBankName,
@@ -8244,6 +8491,11 @@ class SchoolSettingsEntry extends DataClass
     required this.ptcSanctionDate,
     required this.fundTotalBudget,
     required this.fundTotalSpent,
+    required this.constructionFundRoom,
+    required this.constructionFundBoundaryWall,
+    required this.constructionFundGroupLatrine,
+    required this.constructionFundWaterSupply,
+    required this.constructionFundElectricity,
     required this.workingDaysCsv,
     required this.updatedAt,
     required this.revision,
@@ -8281,12 +8533,18 @@ class SchoolSettingsEntry extends DataClass
     map['establishment_year'] = Variable<String>(establishmentYear);
     map['construction_year'] = Variable<String>(constructionYear);
     map['facility_electricity'] = Variable<int>(facilityElectricity);
+    map['facility_electricity_meter'] = Variable<int>(facilityElectricityMeter);
+    map['facility_electricity_fitting'] = Variable<int>(
+      facilityElectricityFitting,
+    );
     map['facility_water_pipe'] = Variable<int>(facilityWaterPipe);
+    map['facility_water_bore'] = Variable<int>(facilityWaterBore);
     map['facility_water_well'] = Variable<int>(facilityWaterWell);
     map['facility_solar'] = Variable<int>(facilitySolar);
     map['facility_boundary_wall'] = Variable<int>(facilityBoundaryWall);
     map['facility_play_area'] = Variable<int>(facilityPlayArea);
     map['facility_office'] = Variable<int>(facilityOffice);
+    map['facility_store'] = Variable<int>(facilityStore);
     map['facility_toilet_count'] = Variable<int>(facilityToiletCount);
     map['ptc_chairman_name'] = Variable<String>(ptcChairmanName);
     map['ptc_bank_name'] = Variable<String>(ptcBankName);
@@ -8294,6 +8552,19 @@ class SchoolSettingsEntry extends DataClass
     map['ptc_sanction_date'] = Variable<String>(ptcSanctionDate);
     map['fund_total_budget'] = Variable<double>(fundTotalBudget);
     map['fund_total_spent'] = Variable<double>(fundTotalSpent);
+    map['construction_fund_room'] = Variable<String>(constructionFundRoom);
+    map['construction_fund_boundary_wall'] = Variable<String>(
+      constructionFundBoundaryWall,
+    );
+    map['construction_fund_group_latrine'] = Variable<String>(
+      constructionFundGroupLatrine,
+    );
+    map['construction_fund_water_supply'] = Variable<String>(
+      constructionFundWaterSupply,
+    );
+    map['construction_fund_electricity'] = Variable<String>(
+      constructionFundElectricity,
+    );
     map['working_days_csv'] = Variable<String>(workingDaysCsv);
     map['updated_at'] = Variable<int>(updatedAt);
     map['revision'] = Variable<int>(revision);
@@ -8330,12 +8601,16 @@ class SchoolSettingsEntry extends DataClass
       establishmentYear: Value(establishmentYear),
       constructionYear: Value(constructionYear),
       facilityElectricity: Value(facilityElectricity),
+      facilityElectricityMeter: Value(facilityElectricityMeter),
+      facilityElectricityFitting: Value(facilityElectricityFitting),
       facilityWaterPipe: Value(facilityWaterPipe),
+      facilityWaterBore: Value(facilityWaterBore),
       facilityWaterWell: Value(facilityWaterWell),
       facilitySolar: Value(facilitySolar),
       facilityBoundaryWall: Value(facilityBoundaryWall),
       facilityPlayArea: Value(facilityPlayArea),
       facilityOffice: Value(facilityOffice),
+      facilityStore: Value(facilityStore),
       facilityToiletCount: Value(facilityToiletCount),
       ptcChairmanName: Value(ptcChairmanName),
       ptcBankName: Value(ptcBankName),
@@ -8343,6 +8618,11 @@ class SchoolSettingsEntry extends DataClass
       ptcSanctionDate: Value(ptcSanctionDate),
       fundTotalBudget: Value(fundTotalBudget),
       fundTotalSpent: Value(fundTotalSpent),
+      constructionFundRoom: Value(constructionFundRoom),
+      constructionFundBoundaryWall: Value(constructionFundBoundaryWall),
+      constructionFundGroupLatrine: Value(constructionFundGroupLatrine),
+      constructionFundWaterSupply: Value(constructionFundWaterSupply),
+      constructionFundElectricity: Value(constructionFundElectricity),
       workingDaysCsv: Value(workingDaysCsv),
       updatedAt: Value(updatedAt),
       revision: Value(revision),
@@ -8397,7 +8677,14 @@ class SchoolSettingsEntry extends DataClass
       facilityElectricity: serializer.fromJson<int>(
         json['facilityElectricity'],
       ),
+      facilityElectricityMeter: serializer.fromJson<int>(
+        json['facilityElectricityMeter'],
+      ),
+      facilityElectricityFitting: serializer.fromJson<int>(
+        json['facilityElectricityFitting'],
+      ),
       facilityWaterPipe: serializer.fromJson<int>(json['facilityWaterPipe']),
+      facilityWaterBore: serializer.fromJson<int>(json['facilityWaterBore']),
       facilityWaterWell: serializer.fromJson<int>(json['facilityWaterWell']),
       facilitySolar: serializer.fromJson<int>(json['facilitySolar']),
       facilityBoundaryWall: serializer.fromJson<int>(
@@ -8405,6 +8692,7 @@ class SchoolSettingsEntry extends DataClass
       ),
       facilityPlayArea: serializer.fromJson<int>(json['facilityPlayArea']),
       facilityOffice: serializer.fromJson<int>(json['facilityOffice']),
+      facilityStore: serializer.fromJson<int>(json['facilityStore']),
       facilityToiletCount: serializer.fromJson<int>(
         json['facilityToiletCount'],
       ),
@@ -8414,6 +8702,21 @@ class SchoolSettingsEntry extends DataClass
       ptcSanctionDate: serializer.fromJson<String>(json['ptcSanctionDate']),
       fundTotalBudget: serializer.fromJson<double>(json['fundTotalBudget']),
       fundTotalSpent: serializer.fromJson<double>(json['fundTotalSpent']),
+      constructionFundRoom: serializer.fromJson<String>(
+        json['constructionFundRoom'],
+      ),
+      constructionFundBoundaryWall: serializer.fromJson<String>(
+        json['constructionFundBoundaryWall'],
+      ),
+      constructionFundGroupLatrine: serializer.fromJson<String>(
+        json['constructionFundGroupLatrine'],
+      ),
+      constructionFundWaterSupply: serializer.fromJson<String>(
+        json['constructionFundWaterSupply'],
+      ),
+      constructionFundElectricity: serializer.fromJson<String>(
+        json['constructionFundElectricity'],
+      ),
       workingDaysCsv: serializer.fromJson<String>(json['workingDaysCsv']),
       updatedAt: serializer.fromJson<int>(json['updatedAt']),
       revision: serializer.fromJson<int>(json['revision']),
@@ -8455,12 +8758,20 @@ class SchoolSettingsEntry extends DataClass
       'establishmentYear': serializer.toJson<String>(establishmentYear),
       'constructionYear': serializer.toJson<String>(constructionYear),
       'facilityElectricity': serializer.toJson<int>(facilityElectricity),
+      'facilityElectricityMeter': serializer.toJson<int>(
+        facilityElectricityMeter,
+      ),
+      'facilityElectricityFitting': serializer.toJson<int>(
+        facilityElectricityFitting,
+      ),
       'facilityWaterPipe': serializer.toJson<int>(facilityWaterPipe),
+      'facilityWaterBore': serializer.toJson<int>(facilityWaterBore),
       'facilityWaterWell': serializer.toJson<int>(facilityWaterWell),
       'facilitySolar': serializer.toJson<int>(facilitySolar),
       'facilityBoundaryWall': serializer.toJson<int>(facilityBoundaryWall),
       'facilityPlayArea': serializer.toJson<int>(facilityPlayArea),
       'facilityOffice': serializer.toJson<int>(facilityOffice),
+      'facilityStore': serializer.toJson<int>(facilityStore),
       'facilityToiletCount': serializer.toJson<int>(facilityToiletCount),
       'ptcChairmanName': serializer.toJson<String>(ptcChairmanName),
       'ptcBankName': serializer.toJson<String>(ptcBankName),
@@ -8468,6 +8779,19 @@ class SchoolSettingsEntry extends DataClass
       'ptcSanctionDate': serializer.toJson<String>(ptcSanctionDate),
       'fundTotalBudget': serializer.toJson<double>(fundTotalBudget),
       'fundTotalSpent': serializer.toJson<double>(fundTotalSpent),
+      'constructionFundRoom': serializer.toJson<String>(constructionFundRoom),
+      'constructionFundBoundaryWall': serializer.toJson<String>(
+        constructionFundBoundaryWall,
+      ),
+      'constructionFundGroupLatrine': serializer.toJson<String>(
+        constructionFundGroupLatrine,
+      ),
+      'constructionFundWaterSupply': serializer.toJson<String>(
+        constructionFundWaterSupply,
+      ),
+      'constructionFundElectricity': serializer.toJson<String>(
+        constructionFundElectricity,
+      ),
       'workingDaysCsv': serializer.toJson<String>(workingDaysCsv),
       'updatedAt': serializer.toJson<int>(updatedAt),
       'revision': serializer.toJson<int>(revision),
@@ -8503,12 +8827,16 @@ class SchoolSettingsEntry extends DataClass
     String? establishmentYear,
     String? constructionYear,
     int? facilityElectricity,
+    int? facilityElectricityMeter,
+    int? facilityElectricityFitting,
     int? facilityWaterPipe,
+    int? facilityWaterBore,
     int? facilityWaterWell,
     int? facilitySolar,
     int? facilityBoundaryWall,
     int? facilityPlayArea,
     int? facilityOffice,
+    int? facilityStore,
     int? facilityToiletCount,
     String? ptcChairmanName,
     String? ptcBankName,
@@ -8516,6 +8844,11 @@ class SchoolSettingsEntry extends DataClass
     String? ptcSanctionDate,
     double? fundTotalBudget,
     double? fundTotalSpent,
+    String? constructionFundRoom,
+    String? constructionFundBoundaryWall,
+    String? constructionFundGroupLatrine,
+    String? constructionFundWaterSupply,
+    String? constructionFundElectricity,
     String? workingDaysCsv,
     int? updatedAt,
     int? revision,
@@ -8550,12 +8883,18 @@ class SchoolSettingsEntry extends DataClass
     establishmentYear: establishmentYear ?? this.establishmentYear,
     constructionYear: constructionYear ?? this.constructionYear,
     facilityElectricity: facilityElectricity ?? this.facilityElectricity,
+    facilityElectricityMeter:
+        facilityElectricityMeter ?? this.facilityElectricityMeter,
+    facilityElectricityFitting:
+        facilityElectricityFitting ?? this.facilityElectricityFitting,
     facilityWaterPipe: facilityWaterPipe ?? this.facilityWaterPipe,
+    facilityWaterBore: facilityWaterBore ?? this.facilityWaterBore,
     facilityWaterWell: facilityWaterWell ?? this.facilityWaterWell,
     facilitySolar: facilitySolar ?? this.facilitySolar,
     facilityBoundaryWall: facilityBoundaryWall ?? this.facilityBoundaryWall,
     facilityPlayArea: facilityPlayArea ?? this.facilityPlayArea,
     facilityOffice: facilityOffice ?? this.facilityOffice,
+    facilityStore: facilityStore ?? this.facilityStore,
     facilityToiletCount: facilityToiletCount ?? this.facilityToiletCount,
     ptcChairmanName: ptcChairmanName ?? this.ptcChairmanName,
     ptcBankName: ptcBankName ?? this.ptcBankName,
@@ -8563,6 +8902,15 @@ class SchoolSettingsEntry extends DataClass
     ptcSanctionDate: ptcSanctionDate ?? this.ptcSanctionDate,
     fundTotalBudget: fundTotalBudget ?? this.fundTotalBudget,
     fundTotalSpent: fundTotalSpent ?? this.fundTotalSpent,
+    constructionFundRoom: constructionFundRoom ?? this.constructionFundRoom,
+    constructionFundBoundaryWall:
+        constructionFundBoundaryWall ?? this.constructionFundBoundaryWall,
+    constructionFundGroupLatrine:
+        constructionFundGroupLatrine ?? this.constructionFundGroupLatrine,
+    constructionFundWaterSupply:
+        constructionFundWaterSupply ?? this.constructionFundWaterSupply,
+    constructionFundElectricity:
+        constructionFundElectricity ?? this.constructionFundElectricity,
     workingDaysCsv: workingDaysCsv ?? this.workingDaysCsv,
     updatedAt: updatedAt ?? this.updatedAt,
     revision: revision ?? this.revision,
@@ -8645,9 +8993,18 @@ class SchoolSettingsEntry extends DataClass
       facilityElectricity: data.facilityElectricity.present
           ? data.facilityElectricity.value
           : this.facilityElectricity,
+      facilityElectricityMeter: data.facilityElectricityMeter.present
+          ? data.facilityElectricityMeter.value
+          : this.facilityElectricityMeter,
+      facilityElectricityFitting: data.facilityElectricityFitting.present
+          ? data.facilityElectricityFitting.value
+          : this.facilityElectricityFitting,
       facilityWaterPipe: data.facilityWaterPipe.present
           ? data.facilityWaterPipe.value
           : this.facilityWaterPipe,
+      facilityWaterBore: data.facilityWaterBore.present
+          ? data.facilityWaterBore.value
+          : this.facilityWaterBore,
       facilityWaterWell: data.facilityWaterWell.present
           ? data.facilityWaterWell.value
           : this.facilityWaterWell,
@@ -8663,6 +9020,9 @@ class SchoolSettingsEntry extends DataClass
       facilityOffice: data.facilityOffice.present
           ? data.facilityOffice.value
           : this.facilityOffice,
+      facilityStore: data.facilityStore.present
+          ? data.facilityStore.value
+          : this.facilityStore,
       facilityToiletCount: data.facilityToiletCount.present
           ? data.facilityToiletCount.value
           : this.facilityToiletCount,
@@ -8684,6 +9044,21 @@ class SchoolSettingsEntry extends DataClass
       fundTotalSpent: data.fundTotalSpent.present
           ? data.fundTotalSpent.value
           : this.fundTotalSpent,
+      constructionFundRoom: data.constructionFundRoom.present
+          ? data.constructionFundRoom.value
+          : this.constructionFundRoom,
+      constructionFundBoundaryWall: data.constructionFundBoundaryWall.present
+          ? data.constructionFundBoundaryWall.value
+          : this.constructionFundBoundaryWall,
+      constructionFundGroupLatrine: data.constructionFundGroupLatrine.present
+          ? data.constructionFundGroupLatrine.value
+          : this.constructionFundGroupLatrine,
+      constructionFundWaterSupply: data.constructionFundWaterSupply.present
+          ? data.constructionFundWaterSupply.value
+          : this.constructionFundWaterSupply,
+      constructionFundElectricity: data.constructionFundElectricity.present
+          ? data.constructionFundElectricity.value
+          : this.constructionFundElectricity,
       workingDaysCsv: data.workingDaysCsv.present
           ? data.workingDaysCsv.value
           : this.workingDaysCsv,
@@ -8723,12 +9098,16 @@ class SchoolSettingsEntry extends DataClass
           ..write('establishmentYear: $establishmentYear, ')
           ..write('constructionYear: $constructionYear, ')
           ..write('facilityElectricity: $facilityElectricity, ')
+          ..write('facilityElectricityMeter: $facilityElectricityMeter, ')
+          ..write('facilityElectricityFitting: $facilityElectricityFitting, ')
           ..write('facilityWaterPipe: $facilityWaterPipe, ')
+          ..write('facilityWaterBore: $facilityWaterBore, ')
           ..write('facilityWaterWell: $facilityWaterWell, ')
           ..write('facilitySolar: $facilitySolar, ')
           ..write('facilityBoundaryWall: $facilityBoundaryWall, ')
           ..write('facilityPlayArea: $facilityPlayArea, ')
           ..write('facilityOffice: $facilityOffice, ')
+          ..write('facilityStore: $facilityStore, ')
           ..write('facilityToiletCount: $facilityToiletCount, ')
           ..write('ptcChairmanName: $ptcChairmanName, ')
           ..write('ptcBankName: $ptcBankName, ')
@@ -8736,6 +9115,15 @@ class SchoolSettingsEntry extends DataClass
           ..write('ptcSanctionDate: $ptcSanctionDate, ')
           ..write('fundTotalBudget: $fundTotalBudget, ')
           ..write('fundTotalSpent: $fundTotalSpent, ')
+          ..write('constructionFundRoom: $constructionFundRoom, ')
+          ..write(
+            'constructionFundBoundaryWall: $constructionFundBoundaryWall, ',
+          )
+          ..write(
+            'constructionFundGroupLatrine: $constructionFundGroupLatrine, ',
+          )
+          ..write('constructionFundWaterSupply: $constructionFundWaterSupply, ')
+          ..write('constructionFundElectricity: $constructionFundElectricity, ')
           ..write('workingDaysCsv: $workingDaysCsv, ')
           ..write('updatedAt: $updatedAt, ')
           ..write('revision: $revision')
@@ -8773,12 +9161,16 @@ class SchoolSettingsEntry extends DataClass
     establishmentYear,
     constructionYear,
     facilityElectricity,
+    facilityElectricityMeter,
+    facilityElectricityFitting,
     facilityWaterPipe,
+    facilityWaterBore,
     facilityWaterWell,
     facilitySolar,
     facilityBoundaryWall,
     facilityPlayArea,
     facilityOffice,
+    facilityStore,
     facilityToiletCount,
     ptcChairmanName,
     ptcBankName,
@@ -8786,6 +9178,11 @@ class SchoolSettingsEntry extends DataClass
     ptcSanctionDate,
     fundTotalBudget,
     fundTotalSpent,
+    constructionFundRoom,
+    constructionFundBoundaryWall,
+    constructionFundGroupLatrine,
+    constructionFundWaterSupply,
+    constructionFundElectricity,
     workingDaysCsv,
     updatedAt,
     revision,
@@ -8822,12 +9219,16 @@ class SchoolSettingsEntry extends DataClass
           other.establishmentYear == this.establishmentYear &&
           other.constructionYear == this.constructionYear &&
           other.facilityElectricity == this.facilityElectricity &&
+          other.facilityElectricityMeter == this.facilityElectricityMeter &&
+          other.facilityElectricityFitting == this.facilityElectricityFitting &&
           other.facilityWaterPipe == this.facilityWaterPipe &&
+          other.facilityWaterBore == this.facilityWaterBore &&
           other.facilityWaterWell == this.facilityWaterWell &&
           other.facilitySolar == this.facilitySolar &&
           other.facilityBoundaryWall == this.facilityBoundaryWall &&
           other.facilityPlayArea == this.facilityPlayArea &&
           other.facilityOffice == this.facilityOffice &&
+          other.facilityStore == this.facilityStore &&
           other.facilityToiletCount == this.facilityToiletCount &&
           other.ptcChairmanName == this.ptcChairmanName &&
           other.ptcBankName == this.ptcBankName &&
@@ -8835,6 +9236,15 @@ class SchoolSettingsEntry extends DataClass
           other.ptcSanctionDate == this.ptcSanctionDate &&
           other.fundTotalBudget == this.fundTotalBudget &&
           other.fundTotalSpent == this.fundTotalSpent &&
+          other.constructionFundRoom == this.constructionFundRoom &&
+          other.constructionFundBoundaryWall ==
+              this.constructionFundBoundaryWall &&
+          other.constructionFundGroupLatrine ==
+              this.constructionFundGroupLatrine &&
+          other.constructionFundWaterSupply ==
+              this.constructionFundWaterSupply &&
+          other.constructionFundElectricity ==
+              this.constructionFundElectricity &&
           other.workingDaysCsv == this.workingDaysCsv &&
           other.updatedAt == this.updatedAt &&
           other.revision == this.revision);
@@ -8869,12 +9279,16 @@ class SchoolSettingsCompanion extends UpdateCompanion<SchoolSettingsEntry> {
   final Value<String> establishmentYear;
   final Value<String> constructionYear;
   final Value<int> facilityElectricity;
+  final Value<int> facilityElectricityMeter;
+  final Value<int> facilityElectricityFitting;
   final Value<int> facilityWaterPipe;
+  final Value<int> facilityWaterBore;
   final Value<int> facilityWaterWell;
   final Value<int> facilitySolar;
   final Value<int> facilityBoundaryWall;
   final Value<int> facilityPlayArea;
   final Value<int> facilityOffice;
+  final Value<int> facilityStore;
   final Value<int> facilityToiletCount;
   final Value<String> ptcChairmanName;
   final Value<String> ptcBankName;
@@ -8882,6 +9296,11 @@ class SchoolSettingsCompanion extends UpdateCompanion<SchoolSettingsEntry> {
   final Value<String> ptcSanctionDate;
   final Value<double> fundTotalBudget;
   final Value<double> fundTotalSpent;
+  final Value<String> constructionFundRoom;
+  final Value<String> constructionFundBoundaryWall;
+  final Value<String> constructionFundGroupLatrine;
+  final Value<String> constructionFundWaterSupply;
+  final Value<String> constructionFundElectricity;
   final Value<String> workingDaysCsv;
   final Value<int> updatedAt;
   final Value<int> revision;
@@ -8915,12 +9334,16 @@ class SchoolSettingsCompanion extends UpdateCompanion<SchoolSettingsEntry> {
     this.establishmentYear = const Value.absent(),
     this.constructionYear = const Value.absent(),
     this.facilityElectricity = const Value.absent(),
+    this.facilityElectricityMeter = const Value.absent(),
+    this.facilityElectricityFitting = const Value.absent(),
     this.facilityWaterPipe = const Value.absent(),
+    this.facilityWaterBore = const Value.absent(),
     this.facilityWaterWell = const Value.absent(),
     this.facilitySolar = const Value.absent(),
     this.facilityBoundaryWall = const Value.absent(),
     this.facilityPlayArea = const Value.absent(),
     this.facilityOffice = const Value.absent(),
+    this.facilityStore = const Value.absent(),
     this.facilityToiletCount = const Value.absent(),
     this.ptcChairmanName = const Value.absent(),
     this.ptcBankName = const Value.absent(),
@@ -8928,6 +9351,11 @@ class SchoolSettingsCompanion extends UpdateCompanion<SchoolSettingsEntry> {
     this.ptcSanctionDate = const Value.absent(),
     this.fundTotalBudget = const Value.absent(),
     this.fundTotalSpent = const Value.absent(),
+    this.constructionFundRoom = const Value.absent(),
+    this.constructionFundBoundaryWall = const Value.absent(),
+    this.constructionFundGroupLatrine = const Value.absent(),
+    this.constructionFundWaterSupply = const Value.absent(),
+    this.constructionFundElectricity = const Value.absent(),
     this.workingDaysCsv = const Value.absent(),
     this.updatedAt = const Value.absent(),
     this.revision = const Value.absent(),
@@ -8962,12 +9390,16 @@ class SchoolSettingsCompanion extends UpdateCompanion<SchoolSettingsEntry> {
     this.establishmentYear = const Value.absent(),
     this.constructionYear = const Value.absent(),
     this.facilityElectricity = const Value.absent(),
+    this.facilityElectricityMeter = const Value.absent(),
+    this.facilityElectricityFitting = const Value.absent(),
     this.facilityWaterPipe = const Value.absent(),
+    this.facilityWaterBore = const Value.absent(),
     this.facilityWaterWell = const Value.absent(),
     this.facilitySolar = const Value.absent(),
     this.facilityBoundaryWall = const Value.absent(),
     this.facilityPlayArea = const Value.absent(),
     this.facilityOffice = const Value.absent(),
+    this.facilityStore = const Value.absent(),
     this.facilityToiletCount = const Value.absent(),
     this.ptcChairmanName = const Value.absent(),
     this.ptcBankName = const Value.absent(),
@@ -8975,6 +9407,11 @@ class SchoolSettingsCompanion extends UpdateCompanion<SchoolSettingsEntry> {
     this.ptcSanctionDate = const Value.absent(),
     this.fundTotalBudget = const Value.absent(),
     this.fundTotalSpent = const Value.absent(),
+    this.constructionFundRoom = const Value.absent(),
+    this.constructionFundBoundaryWall = const Value.absent(),
+    this.constructionFundGroupLatrine = const Value.absent(),
+    this.constructionFundWaterSupply = const Value.absent(),
+    this.constructionFundElectricity = const Value.absent(),
     this.workingDaysCsv = const Value.absent(),
     this.updatedAt = const Value.absent(),
     this.revision = const Value.absent(),
@@ -9009,12 +9446,16 @@ class SchoolSettingsCompanion extends UpdateCompanion<SchoolSettingsEntry> {
     Expression<String>? establishmentYear,
     Expression<String>? constructionYear,
     Expression<int>? facilityElectricity,
+    Expression<int>? facilityElectricityMeter,
+    Expression<int>? facilityElectricityFitting,
     Expression<int>? facilityWaterPipe,
+    Expression<int>? facilityWaterBore,
     Expression<int>? facilityWaterWell,
     Expression<int>? facilitySolar,
     Expression<int>? facilityBoundaryWall,
     Expression<int>? facilityPlayArea,
     Expression<int>? facilityOffice,
+    Expression<int>? facilityStore,
     Expression<int>? facilityToiletCount,
     Expression<String>? ptcChairmanName,
     Expression<String>? ptcBankName,
@@ -9022,6 +9463,11 @@ class SchoolSettingsCompanion extends UpdateCompanion<SchoolSettingsEntry> {
     Expression<String>? ptcSanctionDate,
     Expression<double>? fundTotalBudget,
     Expression<double>? fundTotalSpent,
+    Expression<String>? constructionFundRoom,
+    Expression<String>? constructionFundBoundaryWall,
+    Expression<String>? constructionFundGroupLatrine,
+    Expression<String>? constructionFundWaterSupply,
+    Expression<String>? constructionFundElectricity,
     Expression<String>? workingDaysCsv,
     Expression<int>? updatedAt,
     Expression<int>? revision,
@@ -9064,13 +9510,19 @@ class SchoolSettingsCompanion extends UpdateCompanion<SchoolSettingsEntry> {
       if (constructionYear != null) 'construction_year': constructionYear,
       if (facilityElectricity != null)
         'facility_electricity': facilityElectricity,
+      if (facilityElectricityMeter != null)
+        'facility_electricity_meter': facilityElectricityMeter,
+      if (facilityElectricityFitting != null)
+        'facility_electricity_fitting': facilityElectricityFitting,
       if (facilityWaterPipe != null) 'facility_water_pipe': facilityWaterPipe,
+      if (facilityWaterBore != null) 'facility_water_bore': facilityWaterBore,
       if (facilityWaterWell != null) 'facility_water_well': facilityWaterWell,
       if (facilitySolar != null) 'facility_solar': facilitySolar,
       if (facilityBoundaryWall != null)
         'facility_boundary_wall': facilityBoundaryWall,
       if (facilityPlayArea != null) 'facility_play_area': facilityPlayArea,
       if (facilityOffice != null) 'facility_office': facilityOffice,
+      if (facilityStore != null) 'facility_store': facilityStore,
       if (facilityToiletCount != null)
         'facility_toilet_count': facilityToiletCount,
       if (ptcChairmanName != null) 'ptc_chairman_name': ptcChairmanName,
@@ -9079,6 +9531,16 @@ class SchoolSettingsCompanion extends UpdateCompanion<SchoolSettingsEntry> {
       if (ptcSanctionDate != null) 'ptc_sanction_date': ptcSanctionDate,
       if (fundTotalBudget != null) 'fund_total_budget': fundTotalBudget,
       if (fundTotalSpent != null) 'fund_total_spent': fundTotalSpent,
+      if (constructionFundRoom != null)
+        'construction_fund_room': constructionFundRoom,
+      if (constructionFundBoundaryWall != null)
+        'construction_fund_boundary_wall': constructionFundBoundaryWall,
+      if (constructionFundGroupLatrine != null)
+        'construction_fund_group_latrine': constructionFundGroupLatrine,
+      if (constructionFundWaterSupply != null)
+        'construction_fund_water_supply': constructionFundWaterSupply,
+      if (constructionFundElectricity != null)
+        'construction_fund_electricity': constructionFundElectricity,
       if (workingDaysCsv != null) 'working_days_csv': workingDaysCsv,
       if (updatedAt != null) 'updated_at': updatedAt,
       if (revision != null) 'revision': revision,
@@ -9115,12 +9577,16 @@ class SchoolSettingsCompanion extends UpdateCompanion<SchoolSettingsEntry> {
     Value<String>? establishmentYear,
     Value<String>? constructionYear,
     Value<int>? facilityElectricity,
+    Value<int>? facilityElectricityMeter,
+    Value<int>? facilityElectricityFitting,
     Value<int>? facilityWaterPipe,
+    Value<int>? facilityWaterBore,
     Value<int>? facilityWaterWell,
     Value<int>? facilitySolar,
     Value<int>? facilityBoundaryWall,
     Value<int>? facilityPlayArea,
     Value<int>? facilityOffice,
+    Value<int>? facilityStore,
     Value<int>? facilityToiletCount,
     Value<String>? ptcChairmanName,
     Value<String>? ptcBankName,
@@ -9128,6 +9594,11 @@ class SchoolSettingsCompanion extends UpdateCompanion<SchoolSettingsEntry> {
     Value<String>? ptcSanctionDate,
     Value<double>? fundTotalBudget,
     Value<double>? fundTotalSpent,
+    Value<String>? constructionFundRoom,
+    Value<String>? constructionFundBoundaryWall,
+    Value<String>? constructionFundGroupLatrine,
+    Value<String>? constructionFundWaterSupply,
+    Value<String>? constructionFundElectricity,
     Value<String>? workingDaysCsv,
     Value<int>? updatedAt,
     Value<int>? revision,
@@ -9164,12 +9635,18 @@ class SchoolSettingsCompanion extends UpdateCompanion<SchoolSettingsEntry> {
       establishmentYear: establishmentYear ?? this.establishmentYear,
       constructionYear: constructionYear ?? this.constructionYear,
       facilityElectricity: facilityElectricity ?? this.facilityElectricity,
+      facilityElectricityMeter:
+          facilityElectricityMeter ?? this.facilityElectricityMeter,
+      facilityElectricityFitting:
+          facilityElectricityFitting ?? this.facilityElectricityFitting,
       facilityWaterPipe: facilityWaterPipe ?? this.facilityWaterPipe,
+      facilityWaterBore: facilityWaterBore ?? this.facilityWaterBore,
       facilityWaterWell: facilityWaterWell ?? this.facilityWaterWell,
       facilitySolar: facilitySolar ?? this.facilitySolar,
       facilityBoundaryWall: facilityBoundaryWall ?? this.facilityBoundaryWall,
       facilityPlayArea: facilityPlayArea ?? this.facilityPlayArea,
       facilityOffice: facilityOffice ?? this.facilityOffice,
+      facilityStore: facilityStore ?? this.facilityStore,
       facilityToiletCount: facilityToiletCount ?? this.facilityToiletCount,
       ptcChairmanName: ptcChairmanName ?? this.ptcChairmanName,
       ptcBankName: ptcBankName ?? this.ptcBankName,
@@ -9177,6 +9654,15 @@ class SchoolSettingsCompanion extends UpdateCompanion<SchoolSettingsEntry> {
       ptcSanctionDate: ptcSanctionDate ?? this.ptcSanctionDate,
       fundTotalBudget: fundTotalBudget ?? this.fundTotalBudget,
       fundTotalSpent: fundTotalSpent ?? this.fundTotalSpent,
+      constructionFundRoom: constructionFundRoom ?? this.constructionFundRoom,
+      constructionFundBoundaryWall:
+          constructionFundBoundaryWall ?? this.constructionFundBoundaryWall,
+      constructionFundGroupLatrine:
+          constructionFundGroupLatrine ?? this.constructionFundGroupLatrine,
+      constructionFundWaterSupply:
+          constructionFundWaterSupply ?? this.constructionFundWaterSupply,
+      constructionFundElectricity:
+          constructionFundElectricity ?? this.constructionFundElectricity,
       workingDaysCsv: workingDaysCsv ?? this.workingDaysCsv,
       updatedAt: updatedAt ?? this.updatedAt,
       revision: revision ?? this.revision,
@@ -9275,8 +9761,21 @@ class SchoolSettingsCompanion extends UpdateCompanion<SchoolSettingsEntry> {
     if (facilityElectricity.present) {
       map['facility_electricity'] = Variable<int>(facilityElectricity.value);
     }
+    if (facilityElectricityMeter.present) {
+      map['facility_electricity_meter'] = Variable<int>(
+        facilityElectricityMeter.value,
+      );
+    }
+    if (facilityElectricityFitting.present) {
+      map['facility_electricity_fitting'] = Variable<int>(
+        facilityElectricityFitting.value,
+      );
+    }
     if (facilityWaterPipe.present) {
       map['facility_water_pipe'] = Variable<int>(facilityWaterPipe.value);
+    }
+    if (facilityWaterBore.present) {
+      map['facility_water_bore'] = Variable<int>(facilityWaterBore.value);
     }
     if (facilityWaterWell.present) {
       map['facility_water_well'] = Variable<int>(facilityWaterWell.value);
@@ -9292,6 +9791,9 @@ class SchoolSettingsCompanion extends UpdateCompanion<SchoolSettingsEntry> {
     }
     if (facilityOffice.present) {
       map['facility_office'] = Variable<int>(facilityOffice.value);
+    }
+    if (facilityStore.present) {
+      map['facility_store'] = Variable<int>(facilityStore.value);
     }
     if (facilityToiletCount.present) {
       map['facility_toilet_count'] = Variable<int>(facilityToiletCount.value);
@@ -9313,6 +9815,31 @@ class SchoolSettingsCompanion extends UpdateCompanion<SchoolSettingsEntry> {
     }
     if (fundTotalSpent.present) {
       map['fund_total_spent'] = Variable<double>(fundTotalSpent.value);
+    }
+    if (constructionFundRoom.present) {
+      map['construction_fund_room'] = Variable<String>(
+        constructionFundRoom.value,
+      );
+    }
+    if (constructionFundBoundaryWall.present) {
+      map['construction_fund_boundary_wall'] = Variable<String>(
+        constructionFundBoundaryWall.value,
+      );
+    }
+    if (constructionFundGroupLatrine.present) {
+      map['construction_fund_group_latrine'] = Variable<String>(
+        constructionFundGroupLatrine.value,
+      );
+    }
+    if (constructionFundWaterSupply.present) {
+      map['construction_fund_water_supply'] = Variable<String>(
+        constructionFundWaterSupply.value,
+      );
+    }
+    if (constructionFundElectricity.present) {
+      map['construction_fund_electricity'] = Variable<String>(
+        constructionFundElectricity.value,
+      );
     }
     if (workingDaysCsv.present) {
       map['working_days_csv'] = Variable<String>(workingDaysCsv.value);
@@ -9360,12 +9887,16 @@ class SchoolSettingsCompanion extends UpdateCompanion<SchoolSettingsEntry> {
           ..write('establishmentYear: $establishmentYear, ')
           ..write('constructionYear: $constructionYear, ')
           ..write('facilityElectricity: $facilityElectricity, ')
+          ..write('facilityElectricityMeter: $facilityElectricityMeter, ')
+          ..write('facilityElectricityFitting: $facilityElectricityFitting, ')
           ..write('facilityWaterPipe: $facilityWaterPipe, ')
+          ..write('facilityWaterBore: $facilityWaterBore, ')
           ..write('facilityWaterWell: $facilityWaterWell, ')
           ..write('facilitySolar: $facilitySolar, ')
           ..write('facilityBoundaryWall: $facilityBoundaryWall, ')
           ..write('facilityPlayArea: $facilityPlayArea, ')
           ..write('facilityOffice: $facilityOffice, ')
+          ..write('facilityStore: $facilityStore, ')
           ..write('facilityToiletCount: $facilityToiletCount, ')
           ..write('ptcChairmanName: $ptcChairmanName, ')
           ..write('ptcBankName: $ptcBankName, ')
@@ -9373,6 +9904,15 @@ class SchoolSettingsCompanion extends UpdateCompanion<SchoolSettingsEntry> {
           ..write('ptcSanctionDate: $ptcSanctionDate, ')
           ..write('fundTotalBudget: $fundTotalBudget, ')
           ..write('fundTotalSpent: $fundTotalSpent, ')
+          ..write('constructionFundRoom: $constructionFundRoom, ')
+          ..write(
+            'constructionFundBoundaryWall: $constructionFundBoundaryWall, ',
+          )
+          ..write(
+            'constructionFundGroupLatrine: $constructionFundGroupLatrine, ',
+          )
+          ..write('constructionFundWaterSupply: $constructionFundWaterSupply, ')
+          ..write('constructionFundElectricity: $constructionFundElectricity, ')
           ..write('workingDaysCsv: $workingDaysCsv, ')
           ..write('updatedAt: $updatedAt, ')
           ..write('revision: $revision, ')
@@ -17235,12 +17775,16 @@ typedef $$SchoolSettingsTableCreateCompanionBuilder =
       Value<String> establishmentYear,
       Value<String> constructionYear,
       Value<int> facilityElectricity,
+      Value<int> facilityElectricityMeter,
+      Value<int> facilityElectricityFitting,
       Value<int> facilityWaterPipe,
+      Value<int> facilityWaterBore,
       Value<int> facilityWaterWell,
       Value<int> facilitySolar,
       Value<int> facilityBoundaryWall,
       Value<int> facilityPlayArea,
       Value<int> facilityOffice,
+      Value<int> facilityStore,
       Value<int> facilityToiletCount,
       Value<String> ptcChairmanName,
       Value<String> ptcBankName,
@@ -17248,6 +17792,11 @@ typedef $$SchoolSettingsTableCreateCompanionBuilder =
       Value<String> ptcSanctionDate,
       Value<double> fundTotalBudget,
       Value<double> fundTotalSpent,
+      Value<String> constructionFundRoom,
+      Value<String> constructionFundBoundaryWall,
+      Value<String> constructionFundGroupLatrine,
+      Value<String> constructionFundWaterSupply,
+      Value<String> constructionFundElectricity,
       Value<String> workingDaysCsv,
       Value<int> updatedAt,
       Value<int> revision,
@@ -17283,12 +17832,16 @@ typedef $$SchoolSettingsTableUpdateCompanionBuilder =
       Value<String> establishmentYear,
       Value<String> constructionYear,
       Value<int> facilityElectricity,
+      Value<int> facilityElectricityMeter,
+      Value<int> facilityElectricityFitting,
       Value<int> facilityWaterPipe,
+      Value<int> facilityWaterBore,
       Value<int> facilityWaterWell,
       Value<int> facilitySolar,
       Value<int> facilityBoundaryWall,
       Value<int> facilityPlayArea,
       Value<int> facilityOffice,
+      Value<int> facilityStore,
       Value<int> facilityToiletCount,
       Value<String> ptcChairmanName,
       Value<String> ptcBankName,
@@ -17296,6 +17849,11 @@ typedef $$SchoolSettingsTableUpdateCompanionBuilder =
       Value<String> ptcSanctionDate,
       Value<double> fundTotalBudget,
       Value<double> fundTotalSpent,
+      Value<String> constructionFundRoom,
+      Value<String> constructionFundBoundaryWall,
+      Value<String> constructionFundGroupLatrine,
+      Value<String> constructionFundWaterSupply,
+      Value<String> constructionFundElectricity,
       Value<String> workingDaysCsv,
       Value<int> updatedAt,
       Value<int> revision,
@@ -17451,8 +18009,23 @@ class $$SchoolSettingsTableFilterComposer
     builder: (column) => ColumnFilters(column),
   );
 
+  ColumnFilters<int> get facilityElectricityMeter => $composableBuilder(
+    column: $table.facilityElectricityMeter,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<int> get facilityElectricityFitting => $composableBuilder(
+    column: $table.facilityElectricityFitting,
+    builder: (column) => ColumnFilters(column),
+  );
+
   ColumnFilters<int> get facilityWaterPipe => $composableBuilder(
     column: $table.facilityWaterPipe,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<int> get facilityWaterBore => $composableBuilder(
+    column: $table.facilityWaterBore,
     builder: (column) => ColumnFilters(column),
   );
 
@@ -17478,6 +18051,11 @@ class $$SchoolSettingsTableFilterComposer
 
   ColumnFilters<int> get facilityOffice => $composableBuilder(
     column: $table.facilityOffice,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<int> get facilityStore => $composableBuilder(
+    column: $table.facilityStore,
     builder: (column) => ColumnFilters(column),
   );
 
@@ -17513,6 +18091,31 @@ class $$SchoolSettingsTableFilterComposer
 
   ColumnFilters<double> get fundTotalSpent => $composableBuilder(
     column: $table.fundTotalSpent,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<String> get constructionFundRoom => $composableBuilder(
+    column: $table.constructionFundRoom,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<String> get constructionFundBoundaryWall => $composableBuilder(
+    column: $table.constructionFundBoundaryWall,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<String> get constructionFundGroupLatrine => $composableBuilder(
+    column: $table.constructionFundGroupLatrine,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<String> get constructionFundWaterSupply => $composableBuilder(
+    column: $table.constructionFundWaterSupply,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<String> get constructionFundElectricity => $composableBuilder(
+    column: $table.constructionFundElectricity,
     builder: (column) => ColumnFilters(column),
   );
 
@@ -17681,8 +18284,23 @@ class $$SchoolSettingsTableOrderingComposer
     builder: (column) => ColumnOrderings(column),
   );
 
+  ColumnOrderings<int> get facilityElectricityMeter => $composableBuilder(
+    column: $table.facilityElectricityMeter,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<int> get facilityElectricityFitting => $composableBuilder(
+    column: $table.facilityElectricityFitting,
+    builder: (column) => ColumnOrderings(column),
+  );
+
   ColumnOrderings<int> get facilityWaterPipe => $composableBuilder(
     column: $table.facilityWaterPipe,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<int> get facilityWaterBore => $composableBuilder(
+    column: $table.facilityWaterBore,
     builder: (column) => ColumnOrderings(column),
   );
 
@@ -17708,6 +18326,11 @@ class $$SchoolSettingsTableOrderingComposer
 
   ColumnOrderings<int> get facilityOffice => $composableBuilder(
     column: $table.facilityOffice,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<int> get facilityStore => $composableBuilder(
+    column: $table.facilityStore,
     builder: (column) => ColumnOrderings(column),
   );
 
@@ -17743,6 +18366,33 @@ class $$SchoolSettingsTableOrderingComposer
 
   ColumnOrderings<double> get fundTotalSpent => $composableBuilder(
     column: $table.fundTotalSpent,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<String> get constructionFundRoom => $composableBuilder(
+    column: $table.constructionFundRoom,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<String> get constructionFundBoundaryWall =>
+      $composableBuilder(
+        column: $table.constructionFundBoundaryWall,
+        builder: (column) => ColumnOrderings(column),
+      );
+
+  ColumnOrderings<String> get constructionFundGroupLatrine =>
+      $composableBuilder(
+        column: $table.constructionFundGroupLatrine,
+        builder: (column) => ColumnOrderings(column),
+      );
+
+  ColumnOrderings<String> get constructionFundWaterSupply => $composableBuilder(
+    column: $table.constructionFundWaterSupply,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<String> get constructionFundElectricity => $composableBuilder(
+    column: $table.constructionFundElectricity,
     builder: (column) => ColumnOrderings(column),
   );
 
@@ -17903,8 +18553,23 @@ class $$SchoolSettingsTableAnnotationComposer
     builder: (column) => column,
   );
 
+  GeneratedColumn<int> get facilityElectricityMeter => $composableBuilder(
+    column: $table.facilityElectricityMeter,
+    builder: (column) => column,
+  );
+
+  GeneratedColumn<int> get facilityElectricityFitting => $composableBuilder(
+    column: $table.facilityElectricityFitting,
+    builder: (column) => column,
+  );
+
   GeneratedColumn<int> get facilityWaterPipe => $composableBuilder(
     column: $table.facilityWaterPipe,
+    builder: (column) => column,
+  );
+
+  GeneratedColumn<int> get facilityWaterBore => $composableBuilder(
+    column: $table.facilityWaterBore,
     builder: (column) => column,
   );
 
@@ -17930,6 +18595,11 @@ class $$SchoolSettingsTableAnnotationComposer
 
   GeneratedColumn<int> get facilityOffice => $composableBuilder(
     column: $table.facilityOffice,
+    builder: (column) => column,
+  );
+
+  GeneratedColumn<int> get facilityStore => $composableBuilder(
+    column: $table.facilityStore,
     builder: (column) => column,
   );
 
@@ -17965,6 +18635,33 @@ class $$SchoolSettingsTableAnnotationComposer
 
   GeneratedColumn<double> get fundTotalSpent => $composableBuilder(
     column: $table.fundTotalSpent,
+    builder: (column) => column,
+  );
+
+  GeneratedColumn<String> get constructionFundRoom => $composableBuilder(
+    column: $table.constructionFundRoom,
+    builder: (column) => column,
+  );
+
+  GeneratedColumn<String> get constructionFundBoundaryWall =>
+      $composableBuilder(
+        column: $table.constructionFundBoundaryWall,
+        builder: (column) => column,
+      );
+
+  GeneratedColumn<String> get constructionFundGroupLatrine =>
+      $composableBuilder(
+        column: $table.constructionFundGroupLatrine,
+        builder: (column) => column,
+      );
+
+  GeneratedColumn<String> get constructionFundWaterSupply => $composableBuilder(
+    column: $table.constructionFundWaterSupply,
+    builder: (column) => column,
+  );
+
+  GeneratedColumn<String> get constructionFundElectricity => $composableBuilder(
+    column: $table.constructionFundElectricity,
     builder: (column) => column,
   );
 
@@ -18045,12 +18742,16 @@ class $$SchoolSettingsTableTableManager
                 Value<String> establishmentYear = const Value.absent(),
                 Value<String> constructionYear = const Value.absent(),
                 Value<int> facilityElectricity = const Value.absent(),
+                Value<int> facilityElectricityMeter = const Value.absent(),
+                Value<int> facilityElectricityFitting = const Value.absent(),
                 Value<int> facilityWaterPipe = const Value.absent(),
+                Value<int> facilityWaterBore = const Value.absent(),
                 Value<int> facilityWaterWell = const Value.absent(),
                 Value<int> facilitySolar = const Value.absent(),
                 Value<int> facilityBoundaryWall = const Value.absent(),
                 Value<int> facilityPlayArea = const Value.absent(),
                 Value<int> facilityOffice = const Value.absent(),
+                Value<int> facilityStore = const Value.absent(),
                 Value<int> facilityToiletCount = const Value.absent(),
                 Value<String> ptcChairmanName = const Value.absent(),
                 Value<String> ptcBankName = const Value.absent(),
@@ -18058,6 +18759,15 @@ class $$SchoolSettingsTableTableManager
                 Value<String> ptcSanctionDate = const Value.absent(),
                 Value<double> fundTotalBudget = const Value.absent(),
                 Value<double> fundTotalSpent = const Value.absent(),
+                Value<String> constructionFundRoom = const Value.absent(),
+                Value<String> constructionFundBoundaryWall =
+                    const Value.absent(),
+                Value<String> constructionFundGroupLatrine =
+                    const Value.absent(),
+                Value<String> constructionFundWaterSupply =
+                    const Value.absent(),
+                Value<String> constructionFundElectricity =
+                    const Value.absent(),
                 Value<String> workingDaysCsv = const Value.absent(),
                 Value<int> updatedAt = const Value.absent(),
                 Value<int> revision = const Value.absent(),
@@ -18091,12 +18801,16 @@ class $$SchoolSettingsTableTableManager
                 establishmentYear: establishmentYear,
                 constructionYear: constructionYear,
                 facilityElectricity: facilityElectricity,
+                facilityElectricityMeter: facilityElectricityMeter,
+                facilityElectricityFitting: facilityElectricityFitting,
                 facilityWaterPipe: facilityWaterPipe,
+                facilityWaterBore: facilityWaterBore,
                 facilityWaterWell: facilityWaterWell,
                 facilitySolar: facilitySolar,
                 facilityBoundaryWall: facilityBoundaryWall,
                 facilityPlayArea: facilityPlayArea,
                 facilityOffice: facilityOffice,
+                facilityStore: facilityStore,
                 facilityToiletCount: facilityToiletCount,
                 ptcChairmanName: ptcChairmanName,
                 ptcBankName: ptcBankName,
@@ -18104,6 +18818,11 @@ class $$SchoolSettingsTableTableManager
                 ptcSanctionDate: ptcSanctionDate,
                 fundTotalBudget: fundTotalBudget,
                 fundTotalSpent: fundTotalSpent,
+                constructionFundRoom: constructionFundRoom,
+                constructionFundBoundaryWall: constructionFundBoundaryWall,
+                constructionFundGroupLatrine: constructionFundGroupLatrine,
+                constructionFundWaterSupply: constructionFundWaterSupply,
+                constructionFundElectricity: constructionFundElectricity,
                 workingDaysCsv: workingDaysCsv,
                 updatedAt: updatedAt,
                 revision: revision,
@@ -18139,12 +18858,16 @@ class $$SchoolSettingsTableTableManager
                 Value<String> establishmentYear = const Value.absent(),
                 Value<String> constructionYear = const Value.absent(),
                 Value<int> facilityElectricity = const Value.absent(),
+                Value<int> facilityElectricityMeter = const Value.absent(),
+                Value<int> facilityElectricityFitting = const Value.absent(),
                 Value<int> facilityWaterPipe = const Value.absent(),
+                Value<int> facilityWaterBore = const Value.absent(),
                 Value<int> facilityWaterWell = const Value.absent(),
                 Value<int> facilitySolar = const Value.absent(),
                 Value<int> facilityBoundaryWall = const Value.absent(),
                 Value<int> facilityPlayArea = const Value.absent(),
                 Value<int> facilityOffice = const Value.absent(),
+                Value<int> facilityStore = const Value.absent(),
                 Value<int> facilityToiletCount = const Value.absent(),
                 Value<String> ptcChairmanName = const Value.absent(),
                 Value<String> ptcBankName = const Value.absent(),
@@ -18152,6 +18875,15 @@ class $$SchoolSettingsTableTableManager
                 Value<String> ptcSanctionDate = const Value.absent(),
                 Value<double> fundTotalBudget = const Value.absent(),
                 Value<double> fundTotalSpent = const Value.absent(),
+                Value<String> constructionFundRoom = const Value.absent(),
+                Value<String> constructionFundBoundaryWall =
+                    const Value.absent(),
+                Value<String> constructionFundGroupLatrine =
+                    const Value.absent(),
+                Value<String> constructionFundWaterSupply =
+                    const Value.absent(),
+                Value<String> constructionFundElectricity =
+                    const Value.absent(),
                 Value<String> workingDaysCsv = const Value.absent(),
                 Value<int> updatedAt = const Value.absent(),
                 Value<int> revision = const Value.absent(),
@@ -18185,12 +18917,16 @@ class $$SchoolSettingsTableTableManager
                 establishmentYear: establishmentYear,
                 constructionYear: constructionYear,
                 facilityElectricity: facilityElectricity,
+                facilityElectricityMeter: facilityElectricityMeter,
+                facilityElectricityFitting: facilityElectricityFitting,
                 facilityWaterPipe: facilityWaterPipe,
+                facilityWaterBore: facilityWaterBore,
                 facilityWaterWell: facilityWaterWell,
                 facilitySolar: facilitySolar,
                 facilityBoundaryWall: facilityBoundaryWall,
                 facilityPlayArea: facilityPlayArea,
                 facilityOffice: facilityOffice,
+                facilityStore: facilityStore,
                 facilityToiletCount: facilityToiletCount,
                 ptcChairmanName: ptcChairmanName,
                 ptcBankName: ptcBankName,
@@ -18198,6 +18934,11 @@ class $$SchoolSettingsTableTableManager
                 ptcSanctionDate: ptcSanctionDate,
                 fundTotalBudget: fundTotalBudget,
                 fundTotalSpent: fundTotalSpent,
+                constructionFundRoom: constructionFundRoom,
+                constructionFundBoundaryWall: constructionFundBoundaryWall,
+                constructionFundGroupLatrine: constructionFundGroupLatrine,
+                constructionFundWaterSupply: constructionFundWaterSupply,
+                constructionFundElectricity: constructionFundElectricity,
                 workingDaysCsv: workingDaysCsv,
                 updatedAt: updatedAt,
                 revision: revision,

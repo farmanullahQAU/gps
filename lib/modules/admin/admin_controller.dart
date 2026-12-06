@@ -162,8 +162,8 @@ class AdminController extends GetxController {
     await loadAllAdminData();
     await _refreshDependentControllers();
     Get.snackbar(
-      'Official KP E&SED Holidays Synced',
-      'Loaded $count official 2026 KPK & Federal Gazetted Holidays.',
+      'School Holidays Synced',
+      'Loaded $count school holidays for 2026.',
     );
   }
 
@@ -191,6 +191,68 @@ class AdminController extends GetxController {
       await Get.find<AttendanceController>().loadClasses();
     }
     Get.snackbar('Class Created', 'Added $className ($sectionName) to school structure.');
+  }
+
+  Future<bool> renameClass({
+    required String classId,
+    required String newName,
+  }) async {
+    final isAdmin = Get.find<AuthController>().currentUser.value?.isAdmin ?? false;
+    if (!isAdmin) {
+      Get.snackbar('Access Denied', 'Only Head Teacher / Admin can rename classes.');
+      return false;
+    }
+    try {
+      await studentRepository.renameClass(
+        classId: classId,
+        schoolId: currentSchoolId,
+        newName: newName,
+      );
+      await loadAllAdminData();
+      if (Get.isRegistered<AttendanceController>()) {
+        await Get.find<AttendanceController>().loadClasses();
+      }
+      Get.snackbar('Class Renamed', 'Updated class name to "${newName.trim()}".');
+      return true;
+    } catch (e) {
+      Get.snackbar('Rename Failed', e.toString().replaceAll('Exception: ', ''));
+      return false;
+    }
+  }
+
+  /// Ensures the 7 default primary classes (NURSERY, KG, Grade 1..Grade 5) exist for this school.
+  Future<int> seedDefaultClasses() async {
+    const defaults = [
+      (name: 'NURSERY', level: 0),
+      (name: 'KG', level: 1),
+      (name: 'Grade 1', level: 2),
+      (name: 'Grade 2', level: 3),
+      (name: 'Grade 3', level: 4),
+      (name: 'Grade 4', level: 5),
+      (name: 'Grade 5', level: 6),
+    ];
+    final existing = await studentRepository.getClasses(currentSchoolId);
+    final existingNames = existing.map((c) => c.name.trim().toLowerCase()).toSet();
+    int added = 0;
+    for (final d in defaults) {
+      if (!existingNames.contains(d.name.toLowerCase())) {
+        await studentRepository.createClassWithSection(
+          schoolId: currentSchoolId,
+          className: d.name,
+          numericLevel: d.level,
+          sectionName: 'Section A',
+        );
+        added++;
+      }
+    }
+    if (added > 0) {
+      await loadAllAdminData();
+      if (Get.isRegistered<AttendanceController>()) {
+        await Get.find<AttendanceController>().loadClasses();
+      }
+      Get.snackbar('Default Classes Added', 'Added $added default class${added == 1 ? '' : 'es'}.');
+    }
+    return added;
   }
 
   Future<void> assignClassFormMaster({
@@ -300,8 +362,24 @@ class AdminController extends GetxController {
 
   /// Bulk import staff/teachers from CSV (Format: Full Name, Email, Phone, Role, Designation, CNIC, PIN)
   Future<int> importStaffFromCsv(String csvContent) async {
+    final isAdmin = Get.find<AuthController>().currentUser.value?.isAdmin ?? false;
+    if (!isAdmin) {
+      Get.snackbar('Access Denied', 'Only School Administrators can import staff.');
+      return 0;
+    }
+
     final sid = currentSchoolId;
     if (sid.isEmpty) return 0;
+
+    final existingTeachers = await studentRepository.getTeachers(sid);
+    final existingEmails = existingTeachers
+        .map((t) => (t.email ?? '').trim().toLowerCase())
+        .where((e) => e.isNotEmpty)
+        .toSet();
+    final existingPhones = existingTeachers
+        .map((t) => (t.phone ?? '').replaceAll(RegExp(r'\D'), ''))
+        .where((p) => p.isNotEmpty)
+        .toSet();
 
     final lines = csvContent
         .split(RegExp(r'\r?\n'))
@@ -310,6 +388,7 @@ class AdminController extends GetxController {
         .toList();
 
     int imported = 0;
+    int skipped = 0;
     for (int i = 0; i < lines.length; i++) {
       final cols = lines[i].split(',').map((c) => c.trim()).toList();
       if (cols.isEmpty || cols[0].isEmpty) continue;
@@ -320,15 +399,29 @@ class AdminController extends GetxController {
       }
 
       final name = cols[0];
-      final email = cols.length > 1 ? cols[1] : '';
-      final phone = cols.length > 2 ? cols[2] : '';
-      final rawRole = cols.length > 3 ? cols[3].toLowerCase() : 'teacher';
-      final role = (rawRole == 'admin' || rawRole == 'head_teacher') ? rawRole : 'teacher';
-      final designation = (cols.length > 4 && cols[4].isNotEmpty) ? cols[4] : 'PST';
-      final cnic = (cols.length > 5 && cols[5].isNotEmpty) ? cols[5] : null;
-      final pinCode = (cols.length > 6 && cols[6].isNotEmpty) ? cols[6] : '1234';
+      final email = cols.length > 1 ? cols[1].trim() : '';
+      final phone = cols.length > 2 ? cols[2].trim() : '';
+      final normEmail = email.toLowerCase();
+      final normPhone = phone.replaceAll(RegExp(r'\D'), '');
 
-      await studentRepository.createTeacher(
+      if ((normEmail.isNotEmpty && existingEmails.contains(normEmail)) ||
+          (normPhone.isNotEmpty && existingPhones.contains(normPhone))) {
+        skipped++;
+        continue;
+      }
+
+      final rawRole = cols.length > 3 ? cols[3].toLowerCase() : 'teacher';
+      final role = (rawRole == 'admin' || rawRole == 'head_teacher') ? 'admin' : 'teacher';
+      final rawDesig = (cols.length > 4 && cols[4].isNotEmpty) ? cols[4].toUpperCase() : 'PST';
+      final designation = rawDesig.contains('PSHT') || rawDesig.contains('HEAD')
+          ? 'PSHT'
+          : rawDesig.contains('SPST') || rawDesig.contains('SENIOR')
+              ? 'SPST'
+              : 'PST';
+      final cnic = (cols.length > 5 && cols[5].isNotEmpty) ? cols[5] : null;
+      final pinCode = (cols.length > 6 && cols[6].length == 4) ? cols[6] : '1234';
+
+      final createdUser = await studentRepository.createTeacher(
         schoolId: sid,
         name: name,
         email: email,
@@ -339,6 +432,32 @@ class AdminController extends GetxController {
         designation: designation,
         triggerLiveSync: false,
       );
+
+      // Optional extended Goshwara service particulars (cols 7..19)
+      if (cols.length > 7) {
+        String col(int idx) => idx < cols.length ? cols[idx].trim() : '';
+        final existingProfile = await studentRepository.getTeacherGoshwaraProfile(createdUser.id);
+        await studentRepository.saveTeacherGoshwaraProfile(
+          existingProfile.copyWith(
+            fatherName: col(7).isNotEmpty ? col(7) : null,
+            personalNo: col(8).isNotEmpty ? col(8) : null,
+            dob: col(9).isNotEmpty ? col(9) : null,
+            academicQualification: col(10).isNotEmpty ? col(10) : null,
+            professionalQualification: col(11).isNotEmpty ? col(11) : null,
+            appointmentDate: col(12).isNotEmpty ? col(12) : null,
+            transferInDate: col(13).isNotEmpty ? col(13) : null,
+            currentBps: col(14).isNotEmpty ? col(14) : null,
+            bpsAwardDate: col(15).isNotEmpty ? col(15) : null,
+            basicPay: double.tryParse(col(16).replaceAll(',', '')),
+            village: col(17).isNotEmpty ? col(17) : null,
+            unionCouncil: col(18).isNotEmpty ? col(18) : null,
+            district: col(19).isNotEmpty ? col(19) : null,
+          ),
+        );
+      }
+
+      if (normEmail.isNotEmpty) existingEmails.add(normEmail);
+      if (normPhone.isNotEmpty) existingPhones.add(normPhone);
       imported++;
     }
 
@@ -351,9 +470,67 @@ class AdminController extends GetxController {
     }
     Get.snackbar(
       'Staff CSV Import Complete',
-      'Successfully imported $imported staff accounts.',
+      skipped > 0
+          ? 'Imported $imported staff account(s). Skipped $skipped duplicate(s).'
+          : 'Successfully imported $imported staff account(s).',
     );
     return imported;
+  }
+
+  Future<bool> deleteTeacher({
+    required User teacher,
+    required String confirmationText,
+  }) async {
+    final authCtrl = Get.find<AuthController>();
+    final currentUser = authCtrl.currentUser.value;
+    if (currentUser == null || currentUser.role.toLowerCase() != 'admin') {
+      Get.snackbar(
+        'Access Denied',
+        'Only the Head Teacher / Admin can delete staff members.',
+        snackPosition: SnackPosition.BOTTOM,
+      );
+      return false;
+    }
+    if (teacher.id == currentUser.id) {
+      Get.snackbar(
+        'Not Allowed',
+        'You cannot delete your own account.',
+        snackPosition: SnackPosition.BOTTOM,
+      );
+      return false;
+    }
+    if (confirmationText.trim().toUpperCase() != 'DELETE') {
+      Get.snackbar(
+        'Confirmation Required',
+        'Please type DELETE to confirm removing ${teacher.name}.',
+        snackPosition: SnackPosition.BOTTOM,
+      );
+      return false;
+    }
+
+    try {
+      await studentRepository.deleteTeacher(
+        teacherId: teacher.id,
+        schoolId: currentSchoolId,
+      );
+      await loadAllAdminData();
+      if (Get.isRegistered<AttendanceController>()) {
+        await Get.find<AttendanceController>().refreshSchoolWideKpis();
+      }
+      Get.snackbar(
+        'Staff Removed',
+        '${teacher.name} has been removed from active staff. Historical attendance records were preserved.',
+        snackPosition: SnackPosition.BOTTOM,
+      );
+      return true;
+    } catch (e) {
+      Get.snackbar(
+        'Delete Failed',
+        'Could not remove ${teacher.name}: $e',
+        snackPosition: SnackPosition.BOTTOM,
+      );
+      return false;
+    }
   }
 
   Future<void> updateTeacherProfile({
@@ -362,11 +539,13 @@ class AdminController extends GetxController {
     String? email,
     String? phone,
     String? role,
+    String? password,
     String? pinCode,
     String? avatarUrl,
     String? cnic,
     String? designation,
     bool? isActive,
+    bool? isTeaching,
     String? assignedClassId,
   }) async {
     await studentRepository.updateTeacher(
@@ -376,18 +555,20 @@ class AdminController extends GetxController {
       email: email,
       phone: phone,
       role: role,
+      password: password,
       pinCode: pinCode,
       avatarUrl: avatarUrl,
       cnic: cnic,
       designation: designation,
       isActive: isActive,
+      isTeaching: isTeaching,
       assignedClassId: assignedClassId,
     );
     await loadAllAdminData();
     if (Get.isRegistered<AttendanceController>()) {
       await Get.find<AttendanceController>().refreshSchoolWideKpis();
     }
-    Get.snackbar('Teacher Profile Updated', 'Saved changes to teacher record and assignments.');
+    Get.snackbar('Staff Profile Updated', 'Saved changes to staff record and assignments.');
   }
 
   Future<void> updateTeacherAvatar({
@@ -456,13 +637,19 @@ class AdminController extends GetxController {
     );
 
     // Push cloud notification to requesting teacher
+    final isReopenReq = req.proposedStatus == 'reopen_register' ||
+        req.studentId == '__reopen_register__';
     try {
       final isApproved = decision.toLowerCase() == 'approved';
       NotificationService.instance.sendSchoolAlert(
         targetUserId: req.requestedByUserId,
         type: isApproved ? 'correction_approved' : 'correction_request',
-        title: isApproved ? '✅ Attendance Correction Approved' : '❌ Correction Request Rejected',
-        bodyText: 'Correction request for ${req.studentName} (${req.date}) was marked as $decision by Head Teacher.',
+        title: isReopenReq
+            ? (isApproved ? '✅ Register Reopen Approved' : '❌ Register Reopen Rejected')
+            : (isApproved ? '✅ Attendance Correction Approved' : '❌ Correction Request Rejected'),
+        bodyText: isReopenReq
+            ? 'Your request to reopen ${req.studentName} (${req.date}) was $decision by Head Teacher.'
+            : 'Correction request for ${req.studentName} (${req.date}) was marked as $decision by Head Teacher.',
         data: {
           'requestId': req.id,
           'studentId': req.studentId,
@@ -476,8 +663,12 @@ class AdminController extends GetxController {
       await Get.find<AttendanceController>().loadStudentsAndAttendance();
     }
     Get.snackbar(
-      'Correction ${decision.toUpperCase()}',
-      'Correction request for ${req.studentName} (${req.date}) marked as $decision.',
+      isReopenReq
+          ? 'Reopen ${decision.toUpperCase()}'
+          : 'Correction ${decision.toUpperCase()}',
+      isReopenReq
+          ? 'Register reopen request for ${req.studentName} (${req.date}) marked as $decision.'
+          : 'Correction request for ${req.studentName} (${req.date}) marked as $decision.',
     );
   }
 }

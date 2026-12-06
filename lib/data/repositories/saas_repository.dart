@@ -86,7 +86,7 @@ class SaasRepository {
         features: [
           'Daily Attendance Register',
           '100% Offline SQLite Operation',
-          'KP E&SED 3NF PDF Reports',
+          'Standardized PDF Attendance Reports',
           'WhatsApp Absentee Notification',
           'Gazetted Holiday Calendar',
         ],

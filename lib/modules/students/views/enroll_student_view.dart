@@ -3,6 +3,7 @@ import 'package:get/get.dart';
 import 'package:image_picker/image_picker.dart';
 import 'package:intl/intl.dart';
 import '../../../core/database/app_database.dart';
+import '../../../core/services/notification_service.dart';
 import '../../../core/theme/app_theme.dart';
 import '../../../core/widgets/class_picker_sheet.dart';
 import '../../../core/widgets/student_avatar.dart';
@@ -11,11 +12,7 @@ import '../../attendance/attendance_controller.dart';
 import '../../auth/auth_controller.dart';
 import 'student_id_card_view.dart';
 
-/// Highly Professional, Unified Student Enrollment & Edit Profile Screen
-/// Supports both:
-/// 1. New student enrollment (with auto-generated KPK admission & roll numbers)
-/// 2. Editing existing student (pre-populated, status switching, historical attendance preservation)
-/// 3. Student Avatar / Photo picker with Camera & Gallery options.
+/// Unified, Professional Student Admission, Edit Profile & Secure Struck-Off Governance Screen
 class EnrollStudentView extends StatefulWidget {
   final Student? studentToEdit;
 
@@ -82,10 +79,20 @@ class _EnrollStudentViewState extends State<EnrollStudentView> {
       _isVaccinated = s.isVaccinated;
       _photoPath = s.photoUrl;
 
-      // Asynchronously fetch parent phone for pre-filling
       studentsCtrl.studentRepository.getParentContact(s.id).then((parent) {
         if (mounted && parent != null && parent.phoneNumber.isNotEmpty) {
           _phoneCtrl.text = parent.phoneNumber;
+        }
+      });
+
+      studentsCtrl.studentRepository.getExtendedInfo(s.id).then((ext) {
+        if (mounted) {
+          if ((ext.slcNumber ?? '').trim().isNotEmpty) {
+            _slcCtrl.text = ext.slcNumber!.trim();
+          }
+          if ((ext.leavingReason ?? '').trim().isNotEmpty) {
+            _struckOffReasonCtrl.text = ext.leavingReason!.trim();
+          }
         }
       });
     } else {
@@ -156,29 +163,21 @@ class _EnrollStudentViewState extends State<EnrollStudentView> {
     showModalBottomSheet(
       context: context,
       backgroundColor: Colors.white,
+      showDragHandle: true,
       shape: const RoundedRectangleBorder(
         borderRadius: BorderRadius.vertical(top: Radius.circular(20)),
       ),
       builder: (ctx) => SafeArea(
         child: Padding(
-          padding: const EdgeInsets.symmetric(vertical: 18, horizontal: 16),
+          padding: const EdgeInsets.fromLTRB(16, 4, 16, 18),
           child: Column(
             mainAxisSize: MainAxisSize.min,
             children: [
-              Container(
-                width: 36,
-                height: 4,
-                decoration: BoxDecoration(
-                  color: Colors.grey.shade300,
-                  borderRadius: BorderRadius.circular(2),
-                ),
-              ),
-              const SizedBox(height: 14),
               const Text(
                 'Student Profile Photo',
                 style: TextStyle(fontSize: 16, fontWeight: FontWeight.w800),
               ),
-              const SizedBox(height: 14),
+              const SizedBox(height: 12),
               ListTile(
                 leading: Container(
                   padding: const EdgeInsets.all(8),
@@ -217,7 +216,6 @@ class _EnrollStudentViewState extends State<EnrollStudentView> {
                       color: const Color(0xFFFEF2F2),
                       borderRadius: BorderRadius.circular(10),
                     ),
-                    child: const Icon(Icons.delete_outline_rounded, color: Color(0xFFDC2626)),
                   ),
                   title: const Text('Remove Photo', style: TextStyle(fontWeight: FontWeight.w700, fontSize: 13.5, color: Color(0xFFDC2626))),
                   onTap: () {
@@ -251,6 +249,21 @@ class _EnrollStudentViewState extends State<EnrollStudentView> {
       return;
     }
 
+    if (isEditing) {
+      final isAdmin = Get.isRegistered<AuthController>() &&
+          (Get.find<AuthController>().currentUser.value?.isAdmin ?? false);
+      if (!isAdmin) {
+        Get.snackbar(
+          'Head Teacher Approval Required',
+          'Normal staff cannot directly edit existing student details. Please contact the Head Teacher to approve changes.',
+          snackPosition: SnackPosition.BOTTOM,
+          backgroundColor: AppColors.warning,
+          colorText: Colors.white,
+        );
+        return;
+      }
+    }
+
     setState(() => _isSubmitting = true);
 
     try {
@@ -275,11 +288,45 @@ class _EnrollStudentViewState extends State<EnrollStudentView> {
           isVaccinated: _isVaccinated,
           vaccineFirstDoseDate: _firstDoseCtrl.text.trim().isEmpty ? null : _firstDoseCtrl.text.trim(),
           vaccineSecondDoseDate: _secondDoseCtrl.text.trim().isEmpty ? null : _secondDoseCtrl.text.trim(),
+          leavingReason: _struckOffReasonCtrl.text.trim().isEmpty ? null : _struckOffReasonCtrl.text.trim(),
           slcNumber: _slcCtrl.text.trim().isEmpty ? null : _slcCtrl.text.trim(),
         );
 
-        if (success && mounted) {
-          Get.back();
+        if (success) {
+          // Broadcast school-wide transparency notification to all staff
+          try {
+            final adminName = Get.isRegistered<AuthController>()
+                ? (Get.find<AuthController>().currentUser.value?.name ?? 'Head Teacher')
+                : 'Head Teacher';
+            final changes = <String>[];
+            final newName = _nameCtrl.text.trim();
+            final newFather = _fatherCtrl.text.trim();
+            final newDob = _dobCtrl.text.trim();
+            final newAdm = _admissionCtrl.text.trim();
+            final newRoll = _rollCtrl.text.trim();
+            if (newName != existing.fullName) changes.add('Name ($newName)');
+            if (newFather != existing.fatherOrGuardianName) changes.add('Father Name');
+            if (newDob.isNotEmpty && newDob != (existing.dateOfBirth ?? '')) changes.add('DOB ($newDob)');
+            if (newAdm != existing.admissionNumber) changes.add('Adm #$newAdm');
+            if (newRoll != (existing.rollNumber ?? '')) changes.add('Roll No');
+            if (cls.id != existing.classId) changes.add('Class (${cls.name})');
+            if (_status != existing.status) changes.add('Status ($_status)');
+            final summary = changes.isEmpty ? 'Profile details updated' : changes.join(', ');
+
+            NotificationService.instance.sendSchoolAlert(
+              type: 'student_updated',
+              title: '📝 Student Record Updated',
+              bodyText: '$adminName updated ${existing.fullName} (Adm #$newAdm): $summary.',
+              data: {
+                'studentId': existing.id,
+                'admissionNumber': newAdm,
+              },
+            );
+          } catch (_) {}
+
+          if (mounted) {
+            Get.back();
+          }
         }
       } else {
         final success = await studentsCtrl.registerStudent(
@@ -327,236 +374,206 @@ class _EnrollStudentViewState extends State<EnrollStudentView> {
     final attendanceCtrl = Get.find<AttendanceController>();
 
     return Scaffold(
-      backgroundColor: const Color(0xFFF8FAFC),
+      backgroundColor: AppTheme.canvas(context),
       appBar: AppBar(
         title: Text(
-          isEditing ? 'Edit Student Profile' : 'Student Admission & Enrollment',
-          style: const TextStyle(fontSize: 16.5, fontWeight: FontWeight.w800),
+          isEditing ? 'Student Profile' : 'New Admission',
+          style: const TextStyle(fontSize: 16, fontWeight: FontWeight.w800),
         ),
         backgroundColor: AppColors.primaryDark,
         foregroundColor: Colors.white,
         elevation: 0,
       ),
-      bottomNavigationBar: Container(
-        padding: EdgeInsets.fromLTRB(16, 12, 16, MediaQuery.of(context).padding.bottom + 12),
-        decoration: BoxDecoration(
-          color: Colors.white,
-          border: const Border(top: BorderSide(color: Color(0xFFE2E8F0))),
-          boxShadow: [
-            BoxShadow(
-              color: Colors.black.withValues(alpha: 0.04),
-              blurRadius: 10,
-              offset: const Offset(0, -3),
+      bottomNavigationBar: SafeArea(
+        top: false,
+        child: Container(
+          padding: const EdgeInsets.fromLTRB(16, 10, 16, 12),
+          decoration: BoxDecoration(
+            color: AppTheme.surface(context),
+            border: Border(top: BorderSide(color: AppTheme.bentoBorder(context))),
+            boxShadow: [
+              BoxShadow(
+                color: Colors.black.withValues(alpha: 0.04),
+                blurRadius: 10,
+                offset: const Offset(0, -3),
+              ),
+            ],
+          ),
+          child: SizedBox(
+            height: 46,
+            child: ElevatedButton.icon(
+              style: ElevatedButton.styleFrom(
+                backgroundColor: AppColors.primaryDark,
+                foregroundColor: Colors.white,
+                elevation: 0,
+                shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(11)),
+              ),
+              icon: _isSubmitting
+                  ? const SizedBox(
+                      width: 17,
+                      height: 17,
+                      child: CircularProgressIndicator(strokeWidth: 2, color: Colors.white),
+                    )
+                  : Icon(isEditing ? Icons.check_circle_rounded : Icons.qr_code_2_rounded, size: 19),
+              label: Text(
+                _isSubmitting
+                    ? (isEditing ? 'Saving Changes...' : 'Registering Student...')
+                    : (isEditing ? 'Save Student Profile' : 'Enroll & Generate QR ID Card'),
+                style: const TextStyle(fontWeight: FontWeight.w800, fontSize: 13.5),
+              ),
+              onPressed: _isSubmitting ? null : _submitForm,
             ),
-          ],
-        ),
-        child: SizedBox(
-          height: 48,
-          child: ElevatedButton.icon(
-            style: ElevatedButton.styleFrom(
-              backgroundColor: isEditing ? const Color(0xFF0F766E) : AppColors.primaryDark,
-              foregroundColor: Colors.white,
-              elevation: 0,
-              shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
-            ),
-            icon: _isSubmitting
-                ? const SizedBox(
-                    width: 18,
-                    height: 18,
-                    child: CircularProgressIndicator(strokeWidth: 2, color: Colors.white),
-                  )
-                : Icon(isEditing ? Icons.check_circle_rounded : Icons.qr_code_2_rounded, size: 20),
-            label: Text(
-              _isSubmitting
-                  ? (isEditing ? 'Saving Changes...' : 'Registering Student...')
-                  : (isEditing ? 'Save Changes & Update Record' : 'Enroll & Generate QR ID Badge'),
-              style: const TextStyle(fontWeight: FontWeight.w800, fontSize: 13.5),
-            ),
-            onPressed: _isSubmitting ? null : _submitForm,
           ),
         ),
       ),
       body: Form(
         key: _formKey,
         child: ListView(
-          padding: const EdgeInsets.fromLTRB(16, 14, 16, 30),
+          padding: const EdgeInsets.fromLTRB(14, 14, 14, 30),
           children: [
-            // -------------------------------------------------------------
-            // Photo & Quick Avatar Card
-            // -------------------------------------------------------------
-            Center(
-              child: Stack(
-                alignment: Alignment.bottomRight,
-                children: [
-                  GestureDetector(
-                    onTap: _showPhotoOptions,
-                    child: Container(
-                      padding: const EdgeInsets.all(4),
-                      decoration: BoxDecoration(
-                        shape: BoxShape.circle,
-                        border: Border.all(color: AppColors.primary.withValues(alpha: 0.3), width: 2),
-                        boxShadow: [
-                          BoxShadow(
-                            color: Colors.black.withValues(alpha: 0.05),
-                            blurRadius: 10,
-                            offset: const Offset(0, 4),
-                          ),
-                        ],
-                      ),
-                      child: StudentAvatar(
-                        name: _nameCtrl.text.isNotEmpty ? _nameCtrl.text : 'Student',
-                        photoUrl: _photoPath,
-                        gender: _gender,
-                        radius: 46,
-                      ),
-                    ),
-                  ),
-                  Positioned(
-                    right: 0,
-                    bottom: 0,
-                    child: GestureDetector(
-                      onTap: _showPhotoOptions,
-                      child: Container(
-                        padding: const EdgeInsets.all(8),
-                        decoration: BoxDecoration(
-                          color: AppColors.primaryDark,
-                          shape: BoxShape.circle,
-                          border: Border.all(color: Colors.white, width: 2),
-                          boxShadow: [
-                            BoxShadow(
-                              color: Colors.black.withValues(alpha: 0.2),
-                              blurRadius: 4,
-                            ),
-                          ],
-                        ),
-                        child: const Icon(Icons.camera_alt_rounded, size: 16, color: Colors.white),
-                      ),
-                    ),
-                  ),
-                ],
-              ),
-            ),
-            const SizedBox(height: 8),
-            Center(
-              child: TextButton.icon(
-                onPressed: _showPhotoOptions,
-                icon: const Icon(Icons.add_a_photo_outlined, size: 16),
-                label: Text(
-                  _photoPath == null ? 'Add Student Photo' : 'Change Photo',
-                  style: const TextStyle(fontSize: 12.5, fontWeight: FontWeight.w700),
-                ),
-              ),
-            ),
-            const SizedBox(height: 10),
-
-            // -------------------------------------------------------------
-            // Class & Section Selector Card
-            // -------------------------------------------------------------
+            // 1. Compact Student Identity & Class Header Card
             Obx(() {
               final cls = attendanceCtrl.selectedClass.value?.name ?? 'Select Class';
               final sec = attendanceCtrl.selectedSection.value?.name;
-              final formMaster = attendanceCtrl.currentClassFormMaster;
+              final isStruckOff = _status == 'inactive';
 
-              return InkWell(
-                onTap: () => showClassPickerSheet(context, attendanceCtrl),
-                borderRadius: BorderRadius.circular(14),
-                child: Container(
-                  padding: const EdgeInsets.all(12),
-                  decoration: BoxDecoration(
-                    color: Colors.white,
-                    borderRadius: BorderRadius.circular(14),
-                    border: Border.all(color: const Color(0xFFCBD5E1)),
-                    boxShadow: [
-                      BoxShadow(
-                        color: Colors.black.withValues(alpha: 0.02),
-                        blurRadius: 6,
-                        offset: const Offset(0, 2),
-                      ),
-                    ],
-                  ),
-                  child: Row(
-                    children: [
-                      Container(
-                        width: 44,
-                        height: 44,
-                        decoration: BoxDecoration(
-                          color: AppColors.primaryLight,
-                          borderRadius: BorderRadius.circular(10),
-                          border: Border.all(color: AppColors.primary.withValues(alpha: 0.2)),
-                        ),
-                        child: const Icon(Icons.school_rounded, color: AppColors.primaryDark, size: 22),
-                      ),
-                      const SizedBox(width: 12),
-                      Expanded(
-                        child: Column(
-                          crossAxisAlignment: CrossAxisAlignment.start,
-                          children: [
-                            const Text(
-                              'ASSIGNED CLASS & SECTION',
-                              style: TextStyle(
-                                fontSize: 9.5,
-                                fontWeight: FontWeight.w800,
-                                color: Color(0xFF64748B),
-                                letterSpacing: 0.5,
+              return Container(
+                padding: const EdgeInsets.all(14),
+                decoration: _cardStyle(),
+                child: Column(
+                  children: [
+                    Row(
+                      children: [
+                        GestureDetector(
+                          onTap: _showPhotoOptions,
+                          child: Stack(
+                            alignment: Alignment.bottomRight,
+                            children: [
+                              Container(
+                                padding: const EdgeInsets.all(2),
+                                decoration: BoxDecoration(
+                                  shape: BoxShape.circle,
+                                  border: Border.all(
+                                    color: isStruckOff ? const Color(0xFFDC2626) : AppColors.primaryDark,
+                                    width: 1.8,
+                                  ),
+                                ),
+                                child: StudentAvatar(
+                                  name: _nameCtrl.text.isNotEmpty ? _nameCtrl.text : 'Student',
+                                  photoUrl: _photoPath,
+                                  gender: _gender,
+                                  radius: 30,
+                                ),
                               ),
-                            ),
-                            const SizedBox(height: 2),
-                            Text(
-                              sec == null ? cls : '$cls • $sec',
-                              style: const TextStyle(
-                                fontSize: 15,
-                                fontWeight: FontWeight.w900,
-                                color: AppColors.textPrimary,
+                              Container(
+                                padding: const EdgeInsets.all(5),
+                                decoration: BoxDecoration(
+                                  color: AppColors.primaryDark,
+                                  shape: BoxShape.circle,
+                                  border: Border.all(color: Colors.white, width: 1.5),
+                                ),
+                                child: const Icon(Icons.camera_alt_rounded, size: 11, color: Colors.white),
                               ),
-                            ),
-                            const SizedBox(height: 1),
-                            Text(
-                              'Form Master: $formMaster',
-                              style: const TextStyle(
-                                fontSize: 11.5,
-                                fontWeight: FontWeight.w600,
-                                color: Color(0xFF0F5132),
+                            ],
+                          ),
+                        ),
+                        const SizedBox(width: 14),
+                        Expanded(
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              Row(
+                                children: [
+                                  Flexible(
+                                    child: Text(
+                                      _nameCtrl.text.trim().isEmpty
+                                          ? (isEditing ? 'Student Record' : 'New Student Admission')
+                                          : _nameCtrl.text.trim(),
+                                      maxLines: 1,
+                                      overflow: TextOverflow.ellipsis,
+                                      style: const TextStyle(
+                                        fontSize: 15.5,
+                                        fontWeight: FontWeight.w900,
+                                        color: AppColors.textPrimary,
+                                      ),
+                                    ),
+                                  ),
+                                  const SizedBox(width: 6),
+                                  Container(
+                                    padding: const EdgeInsets.symmetric(horizontal: 6.5, vertical: 2),
+                                    decoration: BoxDecoration(
+                                      color: isStruckOff
+                                          ? const Color(0xFFFEE2E2)
+                                          : const Color(0xFFDCFCE7),
+                                      borderRadius: BorderRadius.circular(6),
+                                    ),
+                                    child: Text(
+                                      isStruckOff ? 'STRUCK OFF' : _status.toUpperCase(),
+                                      style: TextStyle(
+                                        fontSize: 9,
+                                        fontWeight: FontWeight.w800,
+                                        color: isStruckOff
+                                            ? const Color(0xFFB91C1C)
+                                            : const Color(0xFF166534),
+                                      ),
+                                    ),
+                                  ),
+                                ],
                               ),
-                            ),
-                          ],
-                        ),
-                      ),
-                      Container(
-                        padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 5),
-                        decoration: BoxDecoration(
-                          color: const Color(0xFFF1F5F9),
-                          borderRadius: BorderRadius.circular(8),
-                        ),
-                        child: const Row(
-                          mainAxisSize: MainAxisSize.min,
-                          children: [
-                            Text(
-                              'Switch',
-                              style: TextStyle(
-                                fontSize: 11.5,
-                                fontWeight: FontWeight.w700,
-                                color: Color(0xFF475569),
+                              const SizedBox(height: 3),
+                              Text(
+                                'Roll #${_rollCtrl.text.isEmpty ? "-" : _rollCtrl.text} • Adm #${_admissionCtrl.text}',
+                                maxLines: 1,
+                                overflow: TextOverflow.ellipsis,
+                                style: const TextStyle(fontSize: 11.5, fontWeight: FontWeight.w700, color: AppColors.textSecondary),
                               ),
-                            ),
-                            SizedBox(width: 2),
-                            Icon(Icons.unfold_more_rounded, size: 15, color: Color(0xFF64748B)),
-                          ],
+                              const SizedBox(height: 6),
+                              InkWell(
+                                onTap: () => showClassPickerSheet(context, attendanceCtrl),
+                                borderRadius: BorderRadius.circular(7),
+                                child: Container(
+                                  padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3.5),
+                                  decoration: BoxDecoration(
+                                    color: const Color(0xFFF0FDF4),
+                                    borderRadius: BorderRadius.circular(7),
+                                    border: Border.all(color: const Color(0xFFBBF7D0)),
+                                  ),
+                                  child: Row(
+                                    mainAxisSize: MainAxisSize.min,
+                                    children: [
+                                      const Icon(Icons.school_rounded, size: 13, color: AppColors.primaryDark),
+                                      const SizedBox(width: 5),
+                                      Text(
+                                        sec == null ? cls : '$cls • $sec',
+                                        style: const TextStyle(
+                                          fontSize: 11,
+                                          fontWeight: FontWeight.w800,
+                                          color: AppColors.primaryDark,
+                                        ),
+                                      ),
+                                      const SizedBox(width: 3),
+                                      const Icon(Icons.unfold_more_rounded, size: 13, color: AppColors.primaryDark),
+                                    ],
+                                  ),
+                                ),
+                              ),
+                            ],
+                          ),
                         ),
-                      ),
-                    ],
-                  ),
+                      ],
+                    ),
+                  ],
                 ),
               );
             }),
+
             const SizedBox(height: 16),
 
-            // -------------------------------------------------------------
-            // Section 1: Academic & Register Credentials
-            // -------------------------------------------------------------
+            // 2. Academic & Register Credentials
             _sectionLabel(
               icon: Icons.app_registration_rounded,
               color: const Color(0xFF2563EB),
-              title: 'Academic Credentials',
+              title: 'ACADEMIC & REGISTER CREDENTIALS',
               urdu: 'داخلہ و حاضری نمبر',
             ),
             const SizedBox(height: 8),
@@ -576,6 +593,7 @@ class _EnrollStudentViewState extends State<EnrollStudentView> {
                             textCapitalization: TextCapitalization.characters,
                             style: const TextStyle(fontSize: 13, fontWeight: FontWeight.w700),
                             decoration: _fieldDeco(hint: 'e.g. KPK-2026-001'),
+                            onChanged: (_) => setState(() {}),
                             validator: (v) => (v == null || v.trim().isEmpty) ? 'Required' : null,
                           ),
                         ),
@@ -590,12 +608,13 @@ class _EnrollStudentViewState extends State<EnrollStudentView> {
                             keyboardType: TextInputType.number,
                             style: const TextStyle(fontSize: 13, fontWeight: FontWeight.w700),
                             decoration: _fieldDeco(hint: 'e.g. 1'),
+                            onChanged: (_) => setState(() {}),
                           ),
                         ),
                       ),
                     ],
                   ),
-                  const SizedBox(height: 12),
+                  const SizedBox(height: 11),
                   _fieldWrapper(
                     label: 'Date of Admission',
                     child: TextFormField(
@@ -620,55 +639,51 @@ class _EnrollStudentViewState extends State<EnrollStudentView> {
                     ),
                   ),
 
-                  // If editing, provide status selector (Active / Transferred / Graduated / Struck off)
-                  if (isEditing) ...[
-                    const SizedBox(height: 14),
+                  // Safe Enrollment Status Pills (Active / Transferred / Graduated — Admin-only for SLC transitions)
+                  if (isEditing && _status != 'inactive') ...[
+                    const SizedBox(height: 12),
                     Column(
                       crossAxisAlignment: CrossAxisAlignment.start,
                       children: [
-                        const Text(
-                          'Enrollment Status',
-                          style: TextStyle(fontSize: 11.5, fontWeight: FontWeight.w700, color: Color(0xFF475569)),
+                        Row(
+                          children: [
+                            const Text(
+                              'Academic Progression Status',
+                              style: TextStyle(fontSize: 11.5, fontWeight: FontWeight.w700, color: Color(0xFF475569)),
+                            ),
+                            if (!_canEditIdentity) ...[
+                              const SizedBox(width: 6),
+                              const Icon(Icons.lock_outline_rounded, size: 13, color: Color(0xFF94A3B8)),
+                            ],
+                          ],
                         ),
                         const SizedBox(height: 6),
                         Wrap(
                           spacing: 8,
                           runSpacing: 8,
                           children: [
-                            if (widget.studentToEdit?.status != 'inactive' || _canEditIdentity)
-                              _statusPill('active', 'Active Enrolled', const Color(0xFF16A34A)),
-                            _statusPill('transferred', 'Transferred (SLC)', const Color(0xFFD97706)),
-                            _statusPill('graduated', 'Graduated (Class 5)', const Color(0xFF2563EB)),
-                            _statusPill('inactive', 'Struck Off', const Color(0xFFDC2626)),
+                            _statusPill('active', 'Active Enrolled', const Color(0xFF16A34A), enabled: _canEditIdentity),
+                            _statusPill('transferred', 'Transferred (SLC)', const Color(0xFFD97706), enabled: _canEditIdentity),
+                            _statusPill('graduated', 'Graduated (Class 5)', const Color(0xFF2563EB), enabled: _canEditIdentity),
                           ],
                         ),
-                        if (widget.studentToEdit?.status == 'inactive' && !_canEditIdentity)
+                        if (!_canEditIdentity)
                           const Padding(
                             padding: EdgeInsets.only(top: 6),
                             child: Text(
-                              'Only Head Teacher can re-enroll a Struck Off student.',
-                              style: TextStyle(fontSize: 11, fontWeight: FontWeight.w600, color: Color(0xFFDC2626)),
+                              'Only the Head Teacher (Admin) can issue an SLC or change withdrawal status.',
+                              style: TextStyle(fontSize: 10.5, fontWeight: FontWeight.w600, color: Color(0xFF64748B)),
                             ),
                           ),
-                        if (_status == 'transferred') ...[
+                        if (_status == 'transferred' || _status == 'graduated') ...[
                           const SizedBox(height: 10),
                           _fieldWrapper(
                             label: 'School Leaving Certificate (SLC) No.',
                             child: TextFormField(
                               controller: _slcCtrl,
+                              readOnly: !_canEditIdentity,
                               style: const TextStyle(fontSize: 13, fontWeight: FontWeight.w600),
                               decoration: _fieldDeco(hint: 'e.g. SLC-KPK-8842'),
-                            ),
-                          ),
-                        ],
-                        if (_status == 'inactive') ...[
-                          const SizedBox(height: 10),
-                          _fieldWrapper(
-                            label: 'Struck Off Reason / Remark',
-                            child: TextFormField(
-                              controller: _struckOffReasonCtrl,
-                              style: const TextStyle(fontSize: 13, fontWeight: FontWeight.w600),
-                              decoration: _fieldDeco(hint: 'e.g. Continuous absence / Left school'),
                             ),
                           ),
                         ],
@@ -678,15 +693,14 @@ class _EnrollStudentViewState extends State<EnrollStudentView> {
                 ],
               ),
             ),
+
             const SizedBox(height: 16),
 
-            // -------------------------------------------------------------
-            // Section 2: Student Identity
-            // -------------------------------------------------------------
+            // 3. Student Identity
             _sectionLabel(
               icon: Icons.person_rounded,
               color: const Color(0xFF0F5132),
-              title: 'Student Identity',
+              title: 'STUDENT IDENTITY',
               urdu: 'طالب علم کی معلومات',
             ),
             const SizedBox(height: 8),
@@ -713,7 +727,7 @@ class _EnrollStudentViewState extends State<EnrollStudentView> {
                       validator: (v) => (v == null || v.trim().isEmpty) ? 'Please enter student name' : null,
                     ),
                   ),
-                  const SizedBox(height: 12),
+                  const SizedBox(height: 11),
                   _fieldWrapper(
                     label: _canEditIdentity ? 'Father / Guardian Name *' : 'Father / Guardian Name (Locked for Staff/Teacher)',
                     child: TextFormField(
@@ -730,8 +744,7 @@ class _EnrollStudentViewState extends State<EnrollStudentView> {
                       validator: (v) => (v == null || v.trim().isEmpty) ? 'Please enter father name' : null,
                     ),
                   ),
-                  const SizedBox(height: 14),
-                  // Gender Selector Pills
+                  const SizedBox(height: 12),
                   Column(
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
@@ -769,7 +782,7 @@ class _EnrollStudentViewState extends State<EnrollStudentView> {
                       ),
                     ],
                   ),
-                  const SizedBox(height: 12),
+                  const SizedBox(height: 11),
                   Row(
                     children: [
                       Expanded(
@@ -797,30 +810,31 @@ class _EnrollStudentViewState extends State<EnrollStudentView> {
                           ),
                         ),
                       ),
+                      const SizedBox(width: 10),
+                      Expanded(
+                        child: _fieldWrapper(
+                          label: 'Form-B / Child CNIC',
+                          child: TextFormField(
+                            controller: _bFormCtrl,
+                            keyboardType: TextInputType.number,
+                            style: const TextStyle(fontSize: 12.5, fontWeight: FontWeight.w600),
+                            decoration: _fieldDeco(hint: '17301-XXXXXXX-X'),
+                          ),
+                        ),
+                      ),
                     ],
-                  ),
-                  const SizedBox(height: 12),
-                  _fieldWrapper(
-                    label: 'Form-B / Child CNIC (Optional)',
-                    child: TextFormField(
-                      controller: _bFormCtrl,
-                      keyboardType: TextInputType.number,
-                      style: const TextStyle(fontSize: 13, fontWeight: FontWeight.w600),
-                      decoration: _fieldDeco(hint: '17301-XXXXXXX-X'),
-                    ),
                   ),
                 ],
               ),
             ),
+
             const SizedBox(height: 16),
 
-            // -------------------------------------------------------------
-            // Section 3: Guardian & Contact
-            // -------------------------------------------------------------
+            // 4. Guardian & Parent Contact
             _sectionLabel(
               icon: Icons.phone_android_rounded,
               color: const Color(0xFF7C3AED),
-              title: 'Guardian & Parent Contact',
+              title: 'GUARDIAN & PARENT CONTACT',
               urdu: 'رابطہ برائے واٹس ایپ',
             ),
             const SizedBox(height: 8),
@@ -829,45 +843,52 @@ class _EnrollStudentViewState extends State<EnrollStudentView> {
               decoration: _cardStyle(),
               child: Column(
                 children: [
-                  _fieldWrapper(
-                    label: 'Guardian Mobile / WhatsApp Number *',
-                    child: TextFormField(
-                      controller: _phoneCtrl,
-                      keyboardType: TextInputType.phone,
-                      style: const TextStyle(fontSize: 13, fontWeight: FontWeight.w700),
-                      decoration: _fieldDeco(
-                        hint: '+923001234567',
-                        suffixIcon: const Icon(Icons.chat_bubble_outline_rounded, size: 17, color: Color(0xFF16A34A)),
+                  Row(
+                    children: [
+                      Expanded(
+                        child: _fieldWrapper(
+                          label: 'Guardian Mobile / WhatsApp *',
+                          child: TextFormField(
+                            controller: _phoneCtrl,
+                            keyboardType: TextInputType.phone,
+                            style: const TextStyle(fontSize: 12.5, fontWeight: FontWeight.w700),
+                            decoration: _fieldDeco(
+                              hint: '+923001234567',
+                              suffixIcon: const Icon(Icons.chat_bubble_outline_rounded, size: 16, color: Color(0xFF16A34A)),
+                            ),
+                            validator: (v) {
+                              if (v == null || v.trim().isEmpty) return 'Mobile required';
+                              if (v.trim().length < 10) return 'Invalid number';
+                              return null;
+                            },
+                          ),
+                        ),
                       ),
-                      validator: (v) {
-                        if (v == null || v.trim().isEmpty) return 'Mobile number is required for attendance alerts';
-                        if (v.trim().length < 10) return 'Enter a valid mobile number';
-                        return null;
-                      },
-                    ),
-                  ),
-                  const SizedBox(height: 12),
-                  _fieldWrapper(
-                    label: 'Father CNIC (Optional)',
-                    child: TextFormField(
-                      controller: _fatherCnicCtrl,
-                      keyboardType: TextInputType.number,
-                      style: const TextStyle(fontSize: 13, fontWeight: FontWeight.w600),
-                      decoration: _fieldDeco(hint: '17301-XXXXXXX-X'),
-                    ),
+                      const SizedBox(width: 10),
+                      Expanded(
+                        child: _fieldWrapper(
+                          label: 'Father CNIC (Optional)',
+                          child: TextFormField(
+                            controller: _fatherCnicCtrl,
+                            keyboardType: TextInputType.number,
+                            style: const TextStyle(fontSize: 12.5, fontWeight: FontWeight.w600),
+                            decoration: _fieldDeco(hint: '17301-XXXXXXX-X'),
+                          ),
+                        ),
+                      ),
+                    ],
                   ),
                 ],
               ),
             ),
+
             const SizedBox(height: 16),
 
-            // -------------------------------------------------------------
-            // Section 4: Health & Vaccination
-            // -------------------------------------------------------------
+            // 5. Health & Vaccination
             _sectionLabel(
               icon: Icons.health_and_safety_rounded,
               color: const Color(0xFF0284C7),
-              title: 'Health & Vaccination',
+              title: 'HEALTH & VACCINATION',
               urdu: 'حفاظتی ٹیکہ جات',
             ),
             const SizedBox(height: 8),
@@ -883,11 +904,11 @@ class _EnrollStudentViewState extends State<EnrollStudentView> {
                         crossAxisAlignment: CrossAxisAlignment.start,
                         children: [
                           Text(
-                            'Vaccinated Status',
+                            'Immunization / Vaccinated Status',
                             style: TextStyle(fontSize: 13, fontWeight: FontWeight.w700, color: Color(0xFF1E293B)),
                           ),
                           Text(
-                            'Has the student received immunization?',
+                            'Has the student received routine immunization?',
                             style: TextStyle(fontSize: 11, color: Color(0xFF64748B)),
                           ),
                         ],
@@ -960,59 +981,34 @@ class _EnrollStudentViewState extends State<EnrollStudentView> {
                 ],
               ),
             ),
-            const SizedBox(height: 14),
 
-            // -------------------------------------------------------------
-            // Informational Security Note
-            // -------------------------------------------------------------
-            Container(
-              padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
-              decoration: BoxDecoration(
-                color: const Color(0xFFEFF6FF),
-                borderRadius: BorderRadius.circular(12),
-                border: Border.all(color: const Color(0xFFBFDBFE)),
-              ),
-              child: const Row(
-                children: [
-                  Icon(Icons.shield_outlined, size: 18, color: Color(0xFF1D4ED8)),
-                  SizedBox(width: 10),
-                  Expanded(
-                    child: Text(
-                      'Unique offline QR attendance credential and records are securely synced across all teacher devices.',
-                      style: TextStyle(
-                        fontSize: 11,
-                        color: Color(0xFF1E40AF),
-                        fontWeight: FontWeight.w600,
-                      ),
-                    ),
-                  ),
-                ],
-              ),
-            ),
           ],
         ),
       ),
     );
   }
 
-  Widget _statusPill(String statusKey, String label, Color color) {
+  Widget _statusPill(String statusKey, String label, Color color, {bool enabled = true}) {
     final isSelected = _status == statusKey;
-    return InkWell(
-      onTap: () => setState(() => _status = statusKey),
-      borderRadius: BorderRadius.circular(20),
-      child: Container(
-        padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
-        decoration: BoxDecoration(
-          color: isSelected ? color : color.withValues(alpha: 0.08),
-          borderRadius: BorderRadius.circular(20),
-          border: Border.all(color: color, width: 1.2),
-        ),
-        child: Text(
-          label,
-          style: TextStyle(
-            fontSize: 11.5,
-            fontWeight: isSelected ? FontWeight.w800 : FontWeight.w600,
-            color: isSelected ? Colors.white : color,
+    return Opacity(
+      opacity: enabled || isSelected ? 1.0 : 0.48,
+      child: InkWell(
+        onTap: enabled ? () => setState(() => _status = statusKey) : null,
+        borderRadius: BorderRadius.circular(20),
+        child: Container(
+          padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
+          decoration: BoxDecoration(
+            color: isSelected ? color : color.withValues(alpha: 0.08),
+            borderRadius: BorderRadius.circular(20),
+            border: Border.all(color: color, width: 1.2),
+          ),
+          child: Text(
+            label,
+            style: TextStyle(
+              fontSize: 11.5,
+              fontWeight: isSelected ? FontWeight.w800 : FontWeight.w600,
+              color: isSelected ? Colors.white : color,
+            ),
           ),
         ),
       ),
@@ -1031,7 +1027,7 @@ class _EnrollStudentViewState extends State<EnrollStudentView> {
       borderRadius: BorderRadius.circular(10),
       child: AnimatedContainer(
         duration: const Duration(milliseconds: 150),
-        padding: const EdgeInsets.symmetric(vertical: 10),
+        padding: const EdgeInsets.symmetric(vertical: 9),
         decoration: BoxDecoration(
           color: isSelected ? color.withValues(alpha: 0.12) : const Color(0xFFF8FAFC),
           borderRadius: BorderRadius.circular(10),
@@ -1067,14 +1063,15 @@ class _EnrollStudentViewState extends State<EnrollStudentView> {
   }) {
     return Row(
       children: [
-        Icon(icon, size: 16, color: color),
+        Icon(icon, size: 15, color: color),
         const SizedBox(width: 6),
         Text(
           title,
           style: const TextStyle(
-            fontSize: 12.5,
+            fontSize: 11,
             fontWeight: FontWeight.w800,
-            color: Color(0xFF334155),
+            color: AppColors.textSecondary,
+            letterSpacing: 0.6,
           ),
         ),
         const Spacer(),
@@ -1100,7 +1097,7 @@ class _EnrollStudentViewState extends State<EnrollStudentView> {
         Text(
           label,
           style: const TextStyle(
-            fontSize: 11.5,
+            fontSize: 11.2,
             fontWeight: FontWeight.w700,
             color: Color(0xFF475569),
           ),
@@ -1113,16 +1110,8 @@ class _EnrollStudentViewState extends State<EnrollStudentView> {
 
   BoxDecoration _cardStyle() {
     return BoxDecoration(
-      color: Colors.white,
-      borderRadius: BorderRadius.circular(14),
-      border: Border.all(color: const Color(0xFFE2E8F0)),
-      boxShadow: [
-        BoxShadow(
-          color: Colors.black.withValues(alpha: 0.02),
-          blurRadius: 4,
-          offset: const Offset(0, 1),
-        ),
-      ],
+      color: AppTheme.surface(context),
+      borderRadius: BorderRadius.circular(22),
     );
   }
 
@@ -1134,7 +1123,7 @@ class _EnrollStudentViewState extends State<EnrollStudentView> {
       hintText: hint,
       suffixIcon: suffixIcon,
       isDense: true,
-      contentPadding: const EdgeInsets.symmetric(horizontal: 12, vertical: 11),
+      contentPadding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10.5),
       hintStyle: const TextStyle(fontSize: 12, color: Color(0xFF94A3B8), fontWeight: FontWeight.normal),
       filled: true,
       fillColor: const Color(0xFFF8FAFC),

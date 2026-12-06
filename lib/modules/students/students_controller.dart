@@ -17,10 +17,16 @@ class StudentsController extends GetxController {
   final Rx<Student?> selectedStudent = Rx<Student?>(null);
   final Rx<ParentContact?> selectedParent = Rx<ParentContact?>(null);
 
+  // Admin-only multi-select delete state
+  final RxBool isSelectionMode = false.obs;
+  final RxSet<String> selectedStudentIds = <String>{}.obs;
+
   void resetState() {
     students.clear();
     selectedStudent.value = null;
     selectedParent.value = null;
+    isSelectionMode.value = false;
+    selectedStudentIds.clear();
     searchQuery.value = '';
     statusFilter.value = 'active';
   }
@@ -159,6 +165,7 @@ class StudentsController extends GetxController {
     bool? isVaccinated,
     String? vaccineFirstDoseDate,
     String? vaccineSecondDoseDate,
+    String? leavingReason,
     String? slcNumber,
   }) async {
     final attendanceCtrl = Get.find<AttendanceController>();
@@ -183,6 +190,7 @@ class StudentsController extends GetxController {
         isVaccinated: isVaccinated,
         vaccineFirstDoseDate: vaccineFirstDoseDate,
         vaccineSecondDoseDate: vaccineSecondDoseDate,
+        leavingReason: leavingReason,
         slcNumber: slcNumber,
       );
       await loadStudents();
@@ -263,6 +271,97 @@ class StudentsController extends GetxController {
         snackPosition: SnackPosition.BOTTOM,
       );
       return count;
+    } finally {
+      isLoading.value = false;
+    }
+  }
+
+  bool get isCurrentUserAdmin =>
+      Get.find<AuthController>().currentUser.value?.isAdmin ?? false;
+
+  void toggleSelectionMode({String? initialStudentId}) {
+    if (!isCurrentUserAdmin) return;
+    if (isSelectionMode.value && initialStudentId == null) {
+      clearSelection();
+    } else {
+      isSelectionMode.value = true;
+      if (initialStudentId != null) {
+        selectedStudentIds.add(initialStudentId);
+      }
+    }
+  }
+
+  void toggleStudentSelection(String studentId) {
+    if (!isCurrentUserAdmin) return;
+    if (selectedStudentIds.contains(studentId)) {
+      selectedStudentIds.remove(studentId);
+      if (selectedStudentIds.isEmpty) {
+        isSelectionMode.value = false;
+      }
+    } else {
+      selectedStudentIds.add(studentId);
+    }
+  }
+
+  void selectAllVisible() {
+    if (!isCurrentUserAdmin) return;
+    isSelectionMode.value = true;
+    selectedStudentIds.assignAll(students.map((s) => s.id));
+  }
+
+  void clearSelection() {
+    selectedStudentIds.clear();
+    isSelectionMode.value = false;
+  }
+
+  /// Admin-only permanent delete for one or more selected students.
+  /// Requires typing exact confirmation string `DELETE`.
+  Future<bool> deleteSelectedStudents({
+    required String confirmationText,
+    List<Student>? explicitStudents,
+  }) async {
+    if (!isCurrentUserAdmin) {
+      Get.snackbar(
+        'Access Denied',
+        'Only School Administrators can delete students.',
+        snackPosition: SnackPosition.BOTTOM,
+      );
+      return false;
+    }
+
+    if (confirmationText.trim() != 'DELETE') {
+      Get.snackbar(
+        'Confirmation Required',
+        'Please type DELETE in capital letters to confirm.',
+        snackPosition: SnackPosition.BOTTOM,
+      );
+      return false;
+    }
+
+    final toDelete = explicitStudents ??
+        students.where((s) => selectedStudentIds.contains(s.id)).toList();
+    if (toDelete.isEmpty) return false;
+
+    final attendanceCtrl = Get.find<AttendanceController>();
+    try {
+      isLoading.value = true;
+      await studentRepository.deleteStudents(toDelete);
+      clearSelection();
+      await loadStudents();
+      await attendanceCtrl.loadStudentsAndAttendance();
+      Get.snackbar(
+        'Deleted Successfully',
+        '${toDelete.length} student${toDelete.length == 1 ? '' : 's'} permanently removed.',
+        snackPosition: SnackPosition.BOTTOM,
+      );
+      return true;
+    } catch (e) {
+      Get.snackbar(
+        'Delete Failed',
+        e.toString().replaceAll('Exception: ', ''),
+        snackPosition: SnackPosition.BOTTOM,
+      );
+      return false;
     } finally {
       isLoading.value = false;
     }

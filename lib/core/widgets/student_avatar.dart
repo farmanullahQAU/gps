@@ -41,6 +41,7 @@ class StudentAvatar extends StatelessWidget {
 
       if (resolved.startsWith('http://') || resolved.startsWith('https://')) {
         avatarImage = FutureBuilder<File?>(
+          key: ValueKey(resolved),
           future: CloudStorageService.instance.getCachedFileForRemoteUrl(resolved),
           builder: (context, snapshot) {
             if (snapshot.hasData && snapshot.data != null && snapshot.data!.existsSync()) {
@@ -74,6 +75,7 @@ class StudentAvatar extends StatelessWidget {
             borderRadius: BorderRadius.circular(radius),
             child: Image.file(
               file,
+              key: ValueKey(resolved),
               width: radius * 2,
               height: radius * 2,
               fit: BoxFit.cover,

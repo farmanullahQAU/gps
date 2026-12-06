@@ -1,4 +1,5 @@
 import 'dart:convert';
+import 'dart:ui' show Color;
 import 'package:firebase_core/firebase_core.dart';
 import 'package:firebase_messaging/firebase_messaging.dart';
 import 'package:flutter/foundation.dart';
@@ -23,9 +24,10 @@ class NotificationService {
   NotificationService._internal();
 
   static const String channelId = 'gps_school_alerts';
-  static const String channelName = 'School Alerts & Attendance';
+  static const String channelName = 'MaktabFlow Alerts & Attendance';
   static const String channelDescription =
-      'Notifications for attendance locking, correction requests, and school notices';
+      'MaktabFlow notifications for attendance locking, correction requests, and school notices';
+  static const Color _brandColor = Color(0xFF0F3D5E);
 
   final FlutterLocalNotificationsPlugin _localNotifications =
       FlutterLocalNotificationsPlugin();
@@ -35,7 +37,8 @@ class NotificationService {
 
   String? get fcmToken => _fcmToken;
 
-  /// Initialize Firebase, FCM listeners, local notification channels, and register token
+  /// Initialize Firebase, FCM listeners, and local notification channels silently
+  /// Note: We do NOT pop up permission requests immediately at startup as per industry standards.
   Future<void> init() async {
     if (_initialized) return;
 
@@ -43,7 +46,7 @@ class NotificationService {
       await Firebase.initializeApp();
       FirebaseMessaging.onBackgroundMessage(firebaseMessagingBackgroundHandler);
       await _initLocalNotifications();
-      await _requestPermissions();
+      // Silently set up listeners and retrieve token if already granted
       await _setupFcmListeners();
       _initialized = true;
       debugPrint('NotificationService initialized successfully');
@@ -53,7 +56,7 @@ class NotificationService {
   }
 
   Future<void> _initLocalNotifications() async {
-    const androidSettings = AndroidInitializationSettings('@mipmap/ic_launcher');
+    const androidSettings = AndroidInitializationSettings('@drawable/ic_stat_maktabflow');
     const initSettings = InitializationSettings(android: androidSettings);
 
     await _localNotifications.initialize(
@@ -78,7 +81,8 @@ class NotificationService {
     await androidPlugin?.createNotificationChannel(androidChannel);
   }
 
-  Future<void> _requestPermissions() async {
+  /// Request notification permission on-demand with context (e.g., from settings or after login)
+  Future<bool> requestNotificationPermission() async {
     try {
       final messaging = FirebaseMessaging.instance;
       final settings = await messaging.requestPermission(
@@ -87,9 +91,16 @@ class NotificationService {
         sound: true,
         provisional: false,
       );
+      final granted = settings.authorizationStatus == AuthorizationStatus.authorized ||
+          settings.authorizationStatus == AuthorizationStatus.provisional;
       debugPrint('User notification permission status: ${settings.authorizationStatus}');
+      if (granted) {
+        await _setupFcmListeners();
+      }
+      return granted;
     } catch (e) {
       debugPrint('Error requesting notification permission: $e');
+      return false;
     }
   }
 
@@ -116,7 +127,7 @@ class NotificationService {
         debugPrint('FCM foreground message: ${message.notification?.title} - ${message.notification?.body}');
         showForegroundNotification(message);
         if (Get.isRegistered<SyncController>()) {
-          Get.find<SyncController>().syncNow(silent: true);
+          Get.find<SyncController>().scheduleJitteredPull();
         }
       });
 
@@ -132,21 +143,29 @@ class NotificationService {
     }
   }
 
-  /// Display a heads-up banner when notification arrives while app is in foreground
+  /// Display a branded heads-up banner when notification arrives while app is in foreground
   Future<void> showForegroundNotification(RemoteMessage message) async {
-    final title = message.notification?.title ?? message.data['title'] ?? 'School Notice';
+    final title = message.notification?.title ?? message.data['title'] ?? 'MaktabFlow Notice';
     final body = message.notification?.body ?? message.data['bodyText'] ?? message.data['body'] ?? '';
 
-    const androidDetails = AndroidNotificationDetails(
+    final androidDetails = AndroidNotificationDetails(
       channelId,
       channelName,
       channelDescription: channelDescription,
       importance: Importance.max,
       priority: Priority.high,
-      icon: '@mipmap/ic_launcher',
+      icon: '@drawable/ic_stat_maktabflow',
+      color: _brandColor,
+      largeIcon: const DrawableResourceAndroidBitmap('@mipmap/ic_launcher'),
+      subText: 'MaktabFlow',
+      styleInformation: BigTextStyleInformation(
+        body,
+        contentTitle: title,
+        summaryText: 'MaktabFlow',
+      ),
     );
 
-    const platformDetails = NotificationDetails(android: androidDetails);
+    final platformDetails = NotificationDetails(android: androidDetails);
 
     await _localNotifications.show(
       id: DateTime.now().millisecondsSinceEpoch ~/ 1000,

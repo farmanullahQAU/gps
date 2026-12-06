@@ -10,12 +10,13 @@ import '../../data/repositories/student_repository.dart';
 import '../attendance/attendance_controller.dart';
 import '../auth/auth_controller.dart';
 import '../../core/services/sound_effect_service.dart';
+import '../../core/services/subscription_service.dart';
 
 /// How long (ms) the scanner stays frozen after any event before resuming.
-/// A short pause ensures the teacher can read the result clearly.
-const int _kSuccessHoldMs = 2000;   // 2.0 s — green tick + next button, then resume
-const int _kWarningHoldMs = 2200;   // 2.2 s — amber "already marked"
-const int _kRejectHoldMs  = 3000;   // 3.0 s — red mismatch / invalid
+/// A short pause ensures the student/teacher can read the result clearly.
+const int _kSuccessHoldMs = 1500;   // 1.5 s — crisp confirmation, then auto-resume for next student
+const int _kWarningHoldMs = 1800;   // 1.8 s — amber "already marked"
+const int _kRejectHoldMs  = 2500;   // 2.5 s — red mismatch / invalid
 
 /// Per-student cooldown guard against scanning the same card twice in a row.
 const int _kCooldownMs = 5000; // 5 s
@@ -35,7 +36,7 @@ class QrScannerController extends GetxController {
   );
 
   final RxBool isScanning = true.obs;
-  final RxString lastScannedMessage = 'Ready to scan student QR ID cards'.obs;
+  final RxString lastScannedMessage = 'Show student QR card to camera'.obs;
   final Rx<Student?> lastScannedStudent = Rx<Student?>(null);
   final RxString lastStatus = ''.obs;
   final RxInt sessionScanCount = 0.obs;
@@ -47,11 +48,10 @@ class QrScannerController extends GetxController {
   /// During this time, the camera stream is ignored.
   final RxBool isResultHeld = false.obs;
 
-  /// Whether the scanner automatically resumes after a scan.
-  /// Defaults to false (pauses on scan; waits for teacher to press "Next Student").
-  /// Can be toggled on in settings or the scanner screen header.
-  final RxBool autoScanNext = false.obs;
-  static const String _kAutoScanPrefKey = 'qr_auto_scan_next_v2';
+  /// Whether the scanner automatically resumes after a scan (Stand / Kiosk mode).
+  /// Defaults to true so students can scan one-by-one hands-free on a mobile stand.
+  final RxBool autoScanNext = true.obs;
+  static const String _kAutoScanPrefKey = 'qr_auto_scan_next_v3';
 
   // Cached school settings per schoolId to avoid repeated DB queries on every scan.
   final Map<String, dynamic> _cachedSchoolSettings = {};
@@ -71,7 +71,7 @@ class QrScannerController extends GetxController {
   Future<void> _loadPreferences() async {
     try {
       final prefs = await SharedPreferences.getInstance();
-      autoScanNext.value = prefs.getBool(_kAutoScanPrefKey) ?? false;
+      autoScanNext.value = prefs.getBool(_kAutoScanPrefKey) ?? true;
     } catch (_) {}
   }
 
@@ -170,10 +170,30 @@ class QrScannerController extends GetxController {
         return;
       }
 
-      // ── 3. Enrolment eligibility ──────────────────────────────────────────
+      // ── 3. Clock Integrity, Enrolment & Register Lock eligibility ─────────
+      if (SubscriptionService.instance.isClockTampered) {
+        HapticFeedback.heavyImpact();
+        _emit(
+          student: student,
+          status: 'locked',
+          message: 'Phone date/time was changed. Enable Automatic Date & Time.',
+          holdMs: _kRejectHoldMs,
+        );
+        return;
+      }
       final attendanceCtrl = Get.isRegistered<AttendanceController>()
           ? Get.find<AttendanceController>()
           : null;
+      if (attendanceCtrl != null && attendanceCtrl.isSessionFinalized) {
+        HapticFeedback.heavyImpact();
+        _emit(
+          student: student,
+          status: 'locked',
+          message: 'Register for ${attendanceCtrl.formattedDate} is locked.',
+          holdMs: _kRejectHoldMs,
+        );
+        return;
+      }
       final dateStr = attendanceCtrl?.dateString ?? DateFormat('yyyy-MM-dd').format(DateTime.now());
       final activeSlot = attendanceCtrl?.selectedTimeSlot.value ?? 1;
 

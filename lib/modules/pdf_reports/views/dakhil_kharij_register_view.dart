@@ -1,0 +1,858 @@
+import 'dart:async';
+import 'dart:typed_data';
+import 'package:flutter/material.dart';
+import 'package:get/get.dart';
+import 'package:intl/intl.dart';
+import 'package:pdf/pdf.dart';
+import 'package:pdf/widgets.dart' as pw;
+import '../../../core/database/app_database.dart';
+import '../../../core/theme/app_theme.dart';
+import '../../../core/widgets/empty_state_widget.dart';
+import '../../../data/repositories/student_repository.dart';
+import '../../auth/auth_controller.dart';
+import '../../students/views/student_status_governance_view.dart';
+import '../../sync/sync_controller.dart';
+import '../pdf_generator_service.dart';
+import '../pdf_reports_controller.dart';
+
+/// Official KP E&SED Permanent School-Wide Dakhil Kharij Register
+/// (رجسٹر داخل خارج — Admission & Withdrawal Register / AWR).
+/// Built with industry-standard SQLite pagination (infinite scroll), debounced search,
+/// Stale-While-Revalidate cloud sync, race-condition guards, ascending numeric
+/// Admission Number ordering, and light-red struck-off highlighting.
+class DakhilKharijRegisterView extends StatefulWidget {
+  const DakhilKharijRegisterView({super.key});
+
+  @override
+  State<DakhilKharijRegisterView> createState() => _DakhilKharijRegisterViewState();
+}
+
+class _DakhilKharijRegisterViewState extends State<DakhilKharijRegisterView> {
+  static const int _pageSize = 30;
+
+  final PdfReportsController _reportCtrl = Get.find<PdfReportsController>();
+  final AuthController _authCtrl = Get.find<AuthController>();
+  final ScrollController _scrollCtrl = ScrollController();
+  final TextEditingController _searchCtrl = TextEditingController();
+
+  Timer? _searchDebounce;
+  int _queryGeneration = 0; // Cancels stale async responses on rapid search/filter changes
+  bool _isInitialLoading = true;
+  bool _isLoadingMore = false;
+  bool _isExporting = false;
+  bool _hasMore = true;
+
+  String _searchQuery = '';
+  String _statusFilter = 'all'; // 'all' | 'active' | 'slc_issued' | 'inactive'
+  String _selectedClassId = 'all';
+
+  int _totalCount = 0;
+  int _activeCount = 0;
+  int _slcCount = 0;
+  int _struckCount = 0;
+  int _filteredCount = 0;
+
+  final List<Student> _entries = [];
+  final Map<String, StudentExtendedInfoModel> _extMap = {};
+  List<ClassesData> _classes = [];
+  Map<String, String> _classNameById = {};
+  School? _school;
+
+  @override
+  void initState() {
+    super.initState();
+    _scrollCtrl.addListener(_onScroll);
+    _initAndLoad();
+  }
+
+  @override
+  void dispose() {
+    _searchDebounce?.cancel();
+    _scrollCtrl.dispose();
+    _searchCtrl.dispose();
+    super.dispose();
+  }
+
+  void _onScroll() {
+    if (_scrollCtrl.position.pixels >= _scrollCtrl.position.maxScrollExtent - 260) {
+      _loadNextPage();
+    }
+  }
+
+  void _onSearchChanged(String value) {
+    _searchDebounce?.cancel();
+    _searchDebounce = Timer(const Duration(milliseconds: 280), () {
+      if (!mounted) return;
+      if (_searchQuery != value.trim()) {
+        _searchQuery = value.trim();
+        _reloadFromStart();
+      }
+    });
+  }
+
+  Future<void> _initAndLoad() async {
+    final schoolId = _authCtrl.currentUser.value?.schoolId ?? '';
+    if (schoolId.isEmpty) {
+      if (mounted) setState(() => _isInitialLoading = false);
+      return;
+    }
+    try {
+      final repo = _reportCtrl.studentRepository;
+      final school = await repo.getSchool(schoolId);
+      final classes = await repo.getClasses(schoolId);
+      if (mounted) {
+        _school = school;
+        _classes = classes;
+        _classNameById = {for (final c in classes) c.id: c.name};
+      }
+      await _reloadFromStart();
+
+      // Stale-While-Revalidate: silently sync latest records from cloud D1 in background
+      if (Get.isRegistered<SyncController>()) {
+        Get.find<SyncController>().syncNow(silent: true).then((_) {
+          if (mounted) _reloadFromStart(showSpinner: false);
+        });
+      }
+    } catch (_) {
+      if (mounted) setState(() => _isInitialLoading = false);
+    }
+  }
+
+  Future<void> _handleRefresh() async {
+    if (Get.isRegistered<SyncController>()) {
+      await Get.find<SyncController>().syncNow(silent: true);
+    }
+    await _reloadFromStart(showSpinner: false);
+  }
+
+  Future<void> _reloadFromStart({bool showSpinner = true}) async {
+    final schoolId = _authCtrl.currentUser.value?.schoolId ?? '';
+    if (schoolId.isEmpty) return;
+
+    final gen = ++_queryGeneration;
+    if (mounted && showSpinner) {
+      setState(() {
+        _isInitialLoading = true;
+        _hasMore = true;
+      });
+    }
+
+    try {
+      final repo = _reportCtrl.studentRepository;
+      final counts = await repo.getDakhilKharijCounts(
+        schoolId: schoolId,
+        query: _searchQuery,
+        statusFilter: _statusFilter,
+        classId: _selectedClassId,
+      );
+      final firstPage = await repo.getDakhilKharijPage(
+        schoolId: schoolId,
+        query: _searchQuery,
+        statusFilter: _statusFilter,
+        classId: _selectedClassId,
+        limit: _pageSize,
+        offset: 0,
+      );
+      final extChunk = await repo.getExtendedInfoMapForStudents(
+        firstPage.map((s) => s.id).toList(),
+      );
+
+      if (!mounted || gen != _queryGeneration) return;
+      setState(() {
+        _totalCount = counts.total;
+        _activeCount = counts.active;
+        _slcCount = counts.slcIssued;
+        _struckCount = counts.struckOff;
+        _filteredCount = counts.filtered;
+        _entries
+          ..clear()
+          ..addAll(firstPage);
+        _extMap
+          ..clear()
+          ..addAll(extChunk);
+        _hasMore = _entries.length < _filteredCount;
+        _isInitialLoading = false;
+      });
+    } catch (_) {
+      if (mounted && gen == _queryGeneration) {
+        setState(() => _isInitialLoading = false);
+      }
+    }
+  }
+
+  Future<void> _loadNextPage() async {
+    if (_isLoadingMore || _isInitialLoading || !_hasMore) return;
+    final schoolId = _authCtrl.currentUser.value?.schoolId ?? '';
+    if (schoolId.isEmpty) return;
+
+    final gen = _queryGeneration;
+    setState(() => _isLoadingMore = true);
+    try {
+      final repo = _reportCtrl.studentRepository;
+      final nextPage = await repo.getDakhilKharijPage(
+        schoolId: schoolId,
+        query: _searchQuery,
+        statusFilter: _statusFilter,
+        classId: _selectedClassId,
+        limit: _pageSize,
+        offset: _entries.length,
+      );
+      final extChunk = await repo.getExtendedInfoMapForStudents(
+        nextPage.map((s) => s.id).toList(),
+      );
+      if (!mounted || gen != _queryGeneration) return;
+      setState(() {
+        _entries.addAll(nextPage);
+        _extMap.addAll(extChunk);
+        _hasMore = _entries.length < _filteredCount && nextPage.isNotEmpty;
+        _isLoadingMore = false;
+      });
+    } catch (_) {
+      if (mounted && gen == _queryGeneration) {
+        setState(() => _isLoadingMore = false);
+      }
+    }
+  }
+
+  Future<void> _exportPdf() async {
+    final schoolId = _authCtrl.currentUser.value?.schoolId ?? '';
+    if (schoolId.isEmpty || _filteredCount == 0) return;
+
+    setState(() => _isExporting = true);
+    try {
+      final repo = _reportCtrl.studentRepository;
+      // Fetch all matching records in ascending numeric Admission Number order for complete PDF
+      final allMatching = await repo.getDakhilKharijPage(
+        schoolId: schoolId,
+        query: _searchQuery,
+        statusFilter: _statusFilter,
+        classId: _selectedClassId,
+        limit: _filteredCount.clamp(1, 50000),
+        offset: 0,
+      );
+      final allExt = await repo.getExtendedInfoMapForStudents(
+        allMatching.map((s) => s.id).toList(),
+      );
+
+      final bytes = await _buildDakhilKharijPdf(allMatching, allExt);
+      final code = (_school?.code ?? 'EMIS').replaceAll(RegExp(r'[^a-zA-Z0-9]+'), '_');
+      final stamp = DateFormat('yyyy-MM-dd').format(DateTime.now());
+      await PdfGeneratorService.shareOrPrintPdf(
+        pdfBytes: bytes,
+        filename: '${code}_Dakhil_Kharij_Register_$stamp.pdf',
+      );
+    } catch (e) {
+      Get.snackbar('Export Failed', 'Could not generate Dakhil Kharij PDF: $e', snackPosition: SnackPosition.BOTTOM);
+    } finally {
+      if (mounted) setState(() => _isExporting = false);
+    }
+  }
+
+  Future<Uint8List> _buildDakhilKharijPdf(
+    List<Student> entries,
+    Map<String, StudentExtendedInfoModel> extMap,
+  ) async {
+    final assets = await PdfGeneratorService.preloadPdfAssets();
+    final regularFont = assets.regularFontBytes.isNotEmpty
+        ? pw.Font.ttf(assets.regularFontBytes.buffer.asByteData())
+        : null;
+    final boldFont = assets.boldFontBytes.isNotEmpty
+        ? pw.Font.ttf(assets.boldFontBytes.buffer.asByteData())
+        : regularFont;
+
+    final pdf = pw.Document(
+      theme: regularFont != null
+          ? pw.ThemeData.withFont(base: regularFont, bold: boldFont ?? regularFont)
+          : null,
+    );
+
+    final schoolName = _school?.name ?? 'Government Primary School';
+    final emisCode = _school?.code ?? '-';
+    final printDate = DateFormat('dd MMM yyyy').format(DateTime.now());
+    const borderSide = pw.BorderSide(color: PdfColors.grey400, width: 0.45);
+
+    const headers = [
+      'Adm #',
+      'Adm Date',
+      'Student Name',
+      'Father Name',
+      'Form-B / CNIC',
+      'DOB',
+      'Class',
+      'Status',
+      'Exit Date',
+      'SLC #',
+      'Reason / Remarks',
+    ];
+
+    pdf.addPage(
+      pw.MultiPage(
+        pageFormat: PdfPageFormat.a4.landscape,
+        margin: const pw.EdgeInsets.all(18),
+        header: (ctx) => pw.Column(
+          crossAxisAlignment: pw.CrossAxisAlignment.stretch,
+          children: [
+            pw.Row(
+              mainAxisAlignment: pw.MainAxisAlignment.spaceBetween,
+              children: [
+                pw.Column(
+                  crossAxisAlignment: pw.CrossAxisAlignment.start,
+                  children: [
+                    pw.Text(
+                      schoolName.toUpperCase(),
+                      style: pw.TextStyle(fontSize: 12, fontWeight: pw.FontWeight.bold, color: PdfColors.green900),
+                    ),
+                    pw.Text(
+                      'ADMISSION & WITHDRAWAL REGISTER (DAKHIL KHARIJ / AWR)  •  EMIS: $emisCode',
+                      style: pw.TextStyle(fontSize: 8.5, fontWeight: pw.FontWeight.bold, color: PdfColors.grey800),
+                    ),
+                  ],
+                ),
+                pw.Column(
+                  crossAxisAlignment: pw.CrossAxisAlignment.end,
+                  children: [
+                    pw.Text('Printed: $printDate', style: const pw.TextStyle(fontSize: 8, color: PdfColors.grey700)),
+                    pw.Text(
+                      'Total Entries: ${entries.length}  |  Page ${ctx.pageNumber} of ${ctx.pagesCount}',
+                      style: pw.TextStyle(fontSize: 8, fontWeight: pw.FontWeight.bold, color: PdfColors.green900),
+                    ),
+                  ],
+                ),
+              ],
+            ),
+            pw.SizedBox(height: 4),
+            pw.Divider(color: PdfColors.green900, thickness: 1.0, height: 1),
+            pw.SizedBox(height: 6),
+          ],
+        ),
+        build: (ctx) => [
+          pw.Table(
+            border: const pw.TableBorder(
+              top: borderSide,
+              bottom: borderSide,
+              left: borderSide,
+              right: borderSide,
+              horizontalInside: borderSide,
+              verticalInside: borderSide,
+            ),
+            columnWidths: const {
+              0: pw.FixedColumnWidth(42),
+              1: pw.FixedColumnWidth(52),
+              2: pw.FlexColumnWidth(2.0),
+              3: pw.FlexColumnWidth(1.9),
+              4: pw.FixedColumnWidth(72),
+              5: pw.FixedColumnWidth(52),
+              6: pw.FixedColumnWidth(46),
+              7: pw.FixedColumnWidth(48),
+              8: pw.FixedColumnWidth(52),
+              9: pw.FixedColumnWidth(60),
+              10: pw.FlexColumnWidth(2.3),
+            },
+            children: [
+              pw.TableRow(
+                repeat: true,
+                decoration: const pw.BoxDecoration(color: PdfColors.green900),
+                children: headers
+                    .map(
+                      (h) => pw.Container(
+                        padding: const pw.EdgeInsets.symmetric(horizontal: 3.5, vertical: 4),
+                        alignment: pw.Alignment.center,
+                        child: pw.Text(
+                          h,
+                          style: pw.TextStyle(fontSize: 7.2, fontWeight: pw.FontWeight.bold, color: PdfColors.white),
+                        ),
+                      ),
+                    )
+                    .toList(),
+              ),
+              ...entries.map((s) {
+                final ext = extMap[s.id];
+                final cls = _classNameById[s.classId] ?? '-';
+                final isStruck = s.status == 'inactive';
+                final isReadmittedActive = s.status == 'active' && StudentRepository.isReadmittedEntry(ext);
+                final statusStr = switch (s.status) {
+                  'active' => isReadmittedActive ? 'Active (Re-admitted)' : 'Active',
+                  'transferred' => 'SLC Issued',
+                  'graduated' => 'Graduated',
+                  'inactive' => 'Struck Off',
+                  _ => s.status,
+                };
+                final dob = (s.dateOfBirth ?? '').trim().isNotEmpty ? s.dateOfBirth! : '-';
+                final bForm = (ext?.studentBForm ?? s.studentCnic ?? '').trim();
+                final leavingDt = (ext?.leavingDate ?? '').trim();
+                final slcNo = (ext?.slcNumber ?? '').trim();
+                final reason = (ext?.leavingReason ?? '').trim();
+
+                final values = [
+                  s.admissionNumber,
+                  s.admissionDate,
+                  s.fullName,
+                  s.fatherOrGuardianName,
+                  bForm.isEmpty ? '-' : bForm,
+                  dob,
+                  cls,
+                  statusStr,
+                  leavingDt.isEmpty ? '-' : leavingDt,
+                  slcNo.isEmpty ? '-' : slcNo,
+                  reason.isEmpty ? '-' : reason,
+                ];
+
+                return pw.TableRow(
+                  decoration: isStruck ? const pw.BoxDecoration(color: PdfColors.red50) : null,
+                  children: List.generate(values.length, (colIdx) {
+                    final leftAlign = colIdx == 2 || colIdx == 3 || colIdx == 10;
+                    return pw.Container(
+                      padding: const pw.EdgeInsets.symmetric(horizontal: 3.5, vertical: 3.5),
+                      alignment: leftAlign ? pw.Alignment.centerLeft : pw.Alignment.center,
+                      child: pw.Text(
+                        values[colIdx],
+                        style: pw.TextStyle(
+                          fontSize: 7.0,
+                          fontWeight: (colIdx == 0 || (isStruck && colIdx == 7))
+                              ? pw.FontWeight.bold
+                              : pw.FontWeight.normal,
+                          color: isStruck ? PdfColors.red900 : PdfColors.black,
+                        ),
+                      ),
+                    );
+                  }),
+                );
+              }),
+            ],
+          ),
+        ],
+      ),
+    );
+
+    return pdf.save();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final canvas = AppTheme.canvas(context);
+    final surface = AppTheme.surface(context);
+    final border = AppTheme.bentoBorder(context);
+    final headline = AppTheme.headline(context);
+    final muted = AppTheme.muted(context);
+
+    return Scaffold(
+      backgroundColor: canvas,
+      appBar: AppBar(
+        backgroundColor: canvas,
+        foregroundColor: headline,
+        elevation: 0,
+        scrolledUnderElevation: 0,
+        titleSpacing: 0,
+        title: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Text(
+              'Dakhil Kharij Register',
+              style: TextStyle(fontSize: 17.5, fontWeight: FontWeight.w700, letterSpacing: -0.35, color: headline),
+            ),
+            Text(
+              '$_totalCount Total Entries',
+              style: TextStyle(fontSize: 11.5, fontWeight: FontWeight.w500, color: muted),
+            ),
+          ],
+        ),
+        actions: [
+          IconButton(
+            tooltip: 'Export Official PDF',
+            onPressed: (_isExporting || _filteredCount == 0) ? null : _exportPdf,
+            icon: _isExporting
+                ? const SizedBox(width: 18, height: 18, child: CircularProgressIndicator(strokeWidth: 2))
+                : Container(
+                    width: 36,
+                    height: 36,
+                    decoration: BoxDecoration(color: surface, shape: BoxShape.circle),
+                    alignment: Alignment.center,
+                    child: Icon(Icons.picture_as_pdf_rounded, size: 19, color: headline),
+                  ),
+          ),
+          const SizedBox(width: 8),
+        ],
+      ),
+      body: Column(
+        children: [
+          // One UI 22px Borderless Squircle Search & Filter Card
+          Container(
+            margin: const EdgeInsets.fromLTRB(14, 4, 14, 6),
+            decoration: BoxDecoration(
+              color: surface,
+              borderRadius: BorderRadius.circular(22),
+            ),
+            padding: const EdgeInsets.fromLTRB(14, 12, 14, 12),
+            child: Column(
+              children: [
+                SizedBox(
+                  height: 40,
+                  child: TextField(
+                    controller: _searchCtrl,
+                    onChanged: _onSearchChanged,
+                    style: TextStyle(fontSize: 13, color: headline),
+                    decoration: InputDecoration(
+                      hintText: 'Search Adm #, student, father, Form-B...',
+                      hintStyle: TextStyle(fontSize: 12, color: muted),
+                      prefixIcon: Icon(Icons.search_rounded, size: 18, color: muted),
+                      suffixIcon: _searchQuery.isNotEmpty
+                          ? IconButton(
+                              icon: Icon(Icons.close_rounded, size: 16, color: muted),
+                              onPressed: () {
+                                _searchCtrl.clear();
+                                _searchQuery = '';
+                                _reloadFromStart();
+                              },
+                            )
+                          : null,
+                      filled: true,
+                      fillColor: canvas,
+                      contentPadding: const EdgeInsets.symmetric(horizontal: 10),
+                      border: OutlineInputBorder(
+                        borderRadius: BorderRadius.circular(10),
+                        borderSide: BorderSide(color: border),
+                      ),
+                      enabledBorder: OutlineInputBorder(
+                        borderRadius: BorderRadius.circular(10),
+                        borderSide: BorderSide(color: border),
+                      ),
+                    ),
+                  ),
+                ),
+                const SizedBox(height: 8),
+                Row(
+                  children: [
+                    Expanded(
+                      child: SingleChildScrollView(
+                        scrollDirection: Axis.horizontal,
+                        child: Row(
+                          children: [
+                            if (_classes.isNotEmpty) ...[
+                              _buildClassFilterChip(),
+                              const SizedBox(width: 6),
+                            ],
+                            _filterChip('all', 'All ($_totalCount)'),
+                            const SizedBox(width: 6),
+                            _filterChip('active', 'Active ($_activeCount)'),
+                            const SizedBox(width: 6),
+                            _filterChip('slc_issued', 'SLC ($_slcCount)'),
+                            const SizedBox(width: 6),
+                            _filterChip('inactive', 'Struck Off ($_struckCount)'),
+                          ],
+                        ),
+                      ),
+                    ),
+                  ],
+                ),
+              ],
+            ),
+          ),
+          Divider(height: 1, color: border),
+
+          // Subtle Pagination Status Strip
+          if (!_isInitialLoading && _filteredCount > 0)
+            Container(
+              width: double.infinity,
+              padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 6),
+              color: canvas,
+              child: Row(
+                mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                children: [
+                  Text(
+                    'Showing ${_entries.length} of $_filteredCount',
+                    style: TextStyle(fontSize: 11, fontWeight: FontWeight.w700, color: muted),
+                  ),
+                  Text(
+                    'Ordered by Adm # ↑',
+                    style: TextStyle(fontSize: 11, fontWeight: FontWeight.w600, color: muted),
+                  ),
+                ],
+              ),
+            ),
+
+          // Paginated Register List
+          Expanded(
+            child: _isInitialLoading
+                ? const Center(child: CircularProgressIndicator())
+                : _entries.isEmpty
+                    ? AppEmptyState(
+                        icon: Icons.menu_book_outlined,
+                        badgeText: 'Dakhil Kharij',
+                        title: 'No Register Entries Found',
+                        message: _totalCount == 0
+                            ? 'Students enrolled in your school will appear here permanently in ascending Admission Number order.'
+                            : 'No entries match your current search or status filter.',
+                        primaryActionLabel: _totalCount == 0 ? null : 'Reset Filters',
+                        primaryActionIcon: Icons.restart_alt_rounded,
+                        onPrimaryAction: _totalCount == 0
+                            ? null
+                            : () {
+                                _searchCtrl.clear();
+                                _searchQuery = '';
+                                _statusFilter = 'all';
+                                _selectedClassId = 'all';
+                                _reloadFromStart();
+                              },
+                      )
+                    : RefreshIndicator(
+                        onRefresh: _handleRefresh,
+                        child: ListView.separated(
+                          controller: _scrollCtrl,
+                          padding: const EdgeInsets.fromLTRB(14, 6, 14, 24),
+                          itemCount: _entries.length + 1,
+                          separatorBuilder: (_, _) => const SizedBox(height: 7),
+                          itemBuilder: (ctx, i) {
+                            if (i >= _entries.length) {
+                              if (_hasMore) {
+                                return Padding(
+                                  padding: const EdgeInsets.symmetric(vertical: 16),
+                                  child: Center(
+                                    child: _isLoadingMore
+                                        ? const SizedBox(
+                                            width: 22,
+                                            height: 22,
+                                            child: CircularProgressIndicator(strokeWidth: 2.2),
+                                          )
+                                        : TextButton(
+                                            onPressed: _loadNextPage,
+                                            child: const Text('Load More'),
+                                          ),
+                                  ),
+                                );
+                              }
+                              return Padding(
+                                padding: const EdgeInsets.symmetric(vertical: 14),
+                                child: Center(
+                                  child: Text(
+                                    'All $_filteredCount records loaded',
+                                    style: TextStyle(fontSize: 11, fontWeight: FontWeight.w600, color: muted),
+                                  ),
+                                ),
+                              );
+                            }
+                            final s = _entries[i];
+                            final ext = _extMap[s.id];
+                            final clsName = _classNameById[s.classId] ?? 'Class';
+                            return _buildCleanEntryRow(s, ext, clsName, surface, border, headline, muted);
+                          },
+                        ),
+                      ),
+          ),
+        ],
+      ),
+    );
+  }
+
+  Widget _buildCleanEntryRow(
+    Student s,
+    StudentExtendedInfoModel? ext,
+    String clsName,
+    Color surface,
+    Color border,
+    Color headline,
+    Color muted,
+  ) {
+    final dark = AppTheme.isDark(context);
+    final isActive = s.status == 'active';
+    final isStruck = s.status == 'inactive';
+    final isReadmittedActive = isActive && StudentRepository.isReadmittedEntry(ext);
+    final statusColor = isActive
+        ? const Color(0xFF16A34A)
+        : (isStruck ? const Color(0xFFDC2626) : const Color(0xFFD97706));
+    final statusLabel = isActive
+        ? (isReadmittedActive ? 'Re-admitted' : 'Active')
+        : (isStruck ? 'Struck Off' : (s.status == 'graduated' ? 'Graduated' : 'SLC'));
+
+    // Light red surface tint for Struck-Off rows (adaptive in dark mode)
+    final cardBg = isStruck
+        ? (dark ? const Color(0xFF2B1416) : const Color(0xFFFEF2F2))
+        : surface;
+    final cardBorder = isStruck
+        ? (dark ? const Color(0xFF7F1D1D) : const Color(0xFFFECACA))
+        : border;
+
+    final reason = (ext?.leavingReason ?? '').trim();
+
+    return Material(
+      color: cardBg,
+      borderRadius: BorderRadius.circular(13),
+      child: InkWell(
+        borderRadius: BorderRadius.circular(13),
+        onTap: (Get.isRegistered<AuthController>() &&
+                (Get.find<AuthController>().currentUser.value?.isAdmin ?? false))
+            ? () async {
+                final changed = await Get.to<bool>(() => StudentStatusGovernanceView(student: s));
+                if (changed == true) {
+                  await _reloadFromStart();
+                }
+              }
+            : null,
+        child: Container(
+          padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
+          decoration: BoxDecoration(
+            borderRadius: BorderRadius.circular(13),
+            border: Border.all(color: cardBorder),
+          ),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Row(
+                children: [
+                  Container(
+                    constraints: const BoxConstraints(minWidth: 44),
+                    padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 4),
+                    alignment: Alignment.center,
+                    decoration: BoxDecoration(
+                      color: isStruck
+                          ? const Color(0xFFDC2626).withValues(alpha: dark ? 0.25 : 0.12)
+                          : AppTheme.brandSoftBg(context),
+                      borderRadius: BorderRadius.circular(7),
+                    ),
+                    child: Text(
+                      '#${s.admissionNumber}',
+                      style: TextStyle(
+                        fontSize: 11,
+                        fontWeight: FontWeight.w900,
+                        color: isStruck
+                            ? (dark ? const Color(0xFFFCA5A5) : const Color(0xFF991B1B))
+                            : AppTheme.onBrandSoftBg(context),
+                      ),
+                    ),
+                  ),
+                  const SizedBox(width: 10),
+                  Expanded(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Text(
+                          s.fullName,
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: TextStyle(fontSize: 13.5, fontWeight: FontWeight.w800, color: headline),
+                        ),
+                        const SizedBox(height: 1.5),
+                        Text(
+                          'S/O ${s.fatherOrGuardianName} • $clsName',
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: TextStyle(fontSize: 11.5, color: muted, fontWeight: FontWeight.w500),
+                        ),
+                      ],
+                    ),
+                  ),
+                  const SizedBox(width: 8),
+                  Container(
+                    padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
+                    decoration: BoxDecoration(
+                      color: statusColor.withValues(alpha: dark ? 0.22 : 0.12),
+                      borderRadius: BorderRadius.circular(6),
+                    ),
+                    child: Text(
+                      statusLabel,
+                      style: TextStyle(fontSize: 10, fontWeight: FontWeight.w800, color: statusColor),
+                    ),
+                  ),
+                ],
+              ),
+              if (!isActive && reason.isNotEmpty) ...[
+                const SizedBox(height: 5),
+                Text(
+                  reason,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: TextStyle(
+                    fontSize: 11,
+                    fontWeight: FontWeight.w600,
+                    color: isStruck
+                        ? (dark ? const Color(0xFFFCA5A5) : const Color(0xFF991B1B))
+                        : muted,
+                  ),
+                ),
+              ],
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+
+  Widget _buildClassFilterChip() {
+    final isFiltered = _selectedClassId != 'all';
+    final brand = AppTheme.brand(context);
+    final label = isFiltered ? (_classNameById[_selectedClassId] ?? 'Class') : 'All Classes';
+
+    return PopupMenuButton<String>(
+      tooltip: 'Filter by Class',
+      color: AppTheme.surface(context),
+      onSelected: (val) {
+        if (_selectedClassId == val) return;
+        setState(() => _selectedClassId = val);
+        _reloadFromStart();
+      },
+      itemBuilder: (_) => [
+        const PopupMenuItem(value: 'all', child: Text('All Classes', style: TextStyle(fontSize: 12.5, fontWeight: FontWeight.w700))),
+        ..._classes.map(
+          (c) => PopupMenuItem(
+            value: c.id,
+            child: Text(c.name, style: const TextStyle(fontSize: 12.5, fontWeight: FontWeight.w600)),
+          ),
+        ),
+      ],
+      child: Container(
+        padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 5.5),
+        decoration: BoxDecoration(
+          color: isFiltered ? brand : AppTheme.canvas(context),
+          borderRadius: BorderRadius.circular(16),
+          border: Border.all(color: isFiltered ? brand : AppTheme.bentoBorder(context)),
+        ),
+        child: Row(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Text(
+              label,
+              style: TextStyle(
+                fontSize: 11.5,
+                fontWeight: isFiltered ? FontWeight.w800 : FontWeight.w600,
+                color: isFiltered ? AppTheme.primaryCtaFg(context) : AppTheme.headline(context),
+              ),
+            ),
+            const SizedBox(width: 2),
+            Icon(
+              Icons.arrow_drop_down_rounded,
+              size: 16,
+              color: isFiltered ? AppTheme.primaryCtaFg(context) : AppTheme.muted(context),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+
+  Widget _filterChip(String key, String label) {
+    final selected = _statusFilter == key;
+    final brand = AppTheme.brand(context);
+    return GestureDetector(
+      onTap: () {
+        if (_statusFilter == key) return;
+        setState(() => _statusFilter = key);
+        _reloadFromStart();
+      },
+      child: Container(
+        padding: const EdgeInsets.symmetric(horizontal: 11, vertical: 6),
+        decoration: BoxDecoration(
+          color: selected ? brand : AppTheme.canvas(context),
+          borderRadius: BorderRadius.circular(16),
+          border: Border.all(color: selected ? brand : AppTheme.bentoBorder(context)),
+        ),
+        child: Text(
+          label,
+          style: TextStyle(
+            fontSize: 11.5,
+            fontWeight: selected ? FontWeight.w800 : FontWeight.w600,
+            color: selected ? AppTheme.primaryCtaFg(context) : AppTheme.headline(context),
+          ),
+        ),
+      ),
+    );
+  }
+}

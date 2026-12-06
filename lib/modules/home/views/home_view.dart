@@ -1,336 +1,167 @@
 import 'dart:async';
-import 'dart:io';
 import 'dart:ui' as ui;
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:get/get.dart';
-import 'package:intl/intl.dart';
-import '../../sync/sync_controller.dart';
 import '../../../core/theme/app_theme.dart';
+import '../../../core/utils/responsive_layout.dart';
 import '../../../core/widgets/attendance_charts.dart';
 import '../../../core/widgets/class_picker_sheet.dart';
+import '../../../core/widgets/subscription_renewal_banner.dart';
 import '../../admin/admin_controller.dart';
 import '../../admin/views/admin_setup_view.dart';
 import '../../attendance/attendance_controller.dart';
+import '../../attendance/views/attendance_view.dart';
 import '../../attendance/views/student_insights_view.dart';
 import '../../auth/auth_controller.dart';
-import '../../pdf_reports/views/monthly_goshwara_view.dart';
-import '../../pdf_reports/views/school_leaving_certificate_view.dart';
 import '../../students/views/students_list_view.dart';
 
 // ---------------------------------------------------------------------------
-// Design Tokens
+// Design Tokens (Material 3 — Navy & White)
 // ---------------------------------------------------------------------------
-const double _kRadius = 14;
+const double _kRadius = 24; // Samsung One UI generous squircle radius
 const double _kGap = 12;
-const Color _kInk = Color(0xFF0F172A);
-const Color _kBrand = Color(0xFF14532D);
 
-BoxDecoration _card({Color color = Colors.white}) => BoxDecoration(
-      color: color,
-      borderRadius: BorderRadius.circular(_kRadius),
-      border: Border.all(color: AppColors.border),
-      boxShadow: [
-        BoxShadow(
-          color: Colors.black.withValues(alpha: 0.02),
-          blurRadius: 6,
-          offset: const Offset(0, 2),
-        ),
-      ],
-    );
+const _kTabular = [ui.FontFeature.tabularFigures()];
 
-/// Executive, Professional Home Dashboard
+/// Samsung One UI native squircle surface — uses AppTheme.surface(context)
+/// so cards contrast cleanly against the canvas in BOTH Light and Dark mode.
+BoxDecoration _enterprisePanel(BuildContext context, {double radius = _kRadius}) {
+  return BoxDecoration(
+    color: AppTheme.surface(context),
+    borderRadius: BorderRadius.circular(radius),
+  );
+}
+
+/// Samsung One UI–inspired Adaptive Home Dashboard:
+/// - Generous 24px squircle cards on soft cool canvas, zero heavy borders
+/// - Calm, spacious attendance overview + 2x2 squircle directory
+/// - Signature One UI Stadium Pill "Take Attendance" CTA
 class HomeView extends StatelessWidget {
   const HomeView({super.key});
 
   @override
   Widget build(BuildContext context) {
     final attCtrl = Get.find<AttendanceController>();
+    final headline = AppTheme.headline(context);
+    final isTablet = Responsive.isTabletOrLarger(context);
+    final isExpanded = Responsive.isExpanded(context);
+    final gutter = Responsive.pagePadding(context);
 
-    return RefreshIndicator(
-      color: AppColors.primaryDark,
-      onRefresh: attCtrl.loadStudentsAndAttendance,
-      child: SingleChildScrollView(
-        physics: const AlwaysScrollableScrollPhysics(),
-        padding: const EdgeInsets.fromLTRB(16, 12, 16, 24),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: const [
-            _GreetingHeader(),
-            SizedBox(height: 8),
-            _SyncStatusPill(),
-            SizedBox(height: _kGap),
-            _EmailVerificationBanner(),
-            _TodayAttendanceCard(),
-            SizedBox(height: 18),
-            _SectionTitle('Institutional Management'),
-            SizedBox(height: 10),
-            _QuickAccessSection(),
-          ],
-        ),
-      ),
-    );
-  }
-}
-
-class _SyncStatusPill extends StatelessWidget {
-  const _SyncStatusPill();
-
-  @override
-  Widget build(BuildContext context) {
-    if (!Get.isRegistered<SyncController>()) return const SizedBox.shrink();
-    final syncCtrl = Get.find<SyncController>();
-
-    return Obx(() {
-      final isSyncing = syncCtrl.isSyncing.value;
-      final pending = syncCtrl.pendingCount.value;
-      final lastSync = syncCtrl.lastSyncedAt.value;
-      final hasPending = pending > 0;
-
-      final label = isSyncing
-          ? 'Syncing with cloud...'
-          : (hasPending
-              ? '$pending pending change(s) • Tap to sync'
-              : (lastSync != null
-                  ? 'Last synced: ${DateFormat('hh:mm a, dd MMM').format(lastSync)}'
-                  : 'Saved locally • Tap to sync'));
-
-      return Align(
-        alignment: Alignment.centerLeft,
-        child: InkWell(
-          onTap: isSyncing ? null : () => syncCtrl.syncNow(),
-          borderRadius: BorderRadius.circular(20),
-          child: Container(
-            padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 5),
-            decoration: BoxDecoration(
-              color: isSyncing
-                  ? const Color(0xFFEFF6FF)
-                  : (hasPending
-                      ? const Color(0xFFFFFBEB)
-                      : (lastSync != null ? const Color(0xFFF0FDF4) : const Color(0xFFF8FAFC))),
-              borderRadius: BorderRadius.circular(20),
-              border: Border.all(
-                color: isSyncing
-                    ? const Color(0xFFBFDBFE)
-                    : (hasPending
-                        ? const Color(0xFFFDE68A)
-                        : (lastSync != null ? const Color(0xFFBBF7D0) : const Color(0xFFE2E8F0))),
-              ),
-            ),
-            child: Row(
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                Icon(
-                  isSyncing
-                      ? Icons.sync_rounded
-                      : (hasPending
-                          ? Icons.cloud_upload_rounded
-                          : (lastSync != null ? Icons.cloud_done_rounded : Icons.cloud_off_rounded)),
-                  size: 13.5,
-                  color: isSyncing
-                      ? const Color(0xFF2563EB)
-                      : (hasPending
-                          ? const Color(0xFFD97706)
-                          : (lastSync != null ? const Color(0xFF16A34A) : AppColors.textSecondary)),
-                ),
-                const SizedBox(width: 6),
-                Text(
-                  label,
-                  style: TextStyle(
-                    fontSize: 11,
-                    fontWeight: FontWeight.w600,
-                    color: isSyncing
-                        ? const Color(0xFF1D4ED8)
-                        : (hasPending
-                            ? const Color(0xFFB45309)
-                            : (lastSync != null ? const Color(0xFF15803D) : AppColors.textSecondary)),
-                  ),
-                ),
-              ],
-            ),
-          ),
-        ),
-      );
-    });
-  }
-}
-
-// ---------------------------------------------------------------------------
-// Header: Profile Avatar, Designation, Date, and Role Badge
-// ---------------------------------------------------------------------------
-class _GreetingHeader extends StatelessWidget {
-  const _GreetingHeader();
-
-  String get _salutation {
-    final h = DateTime.now().hour;
-    if (h < 12) return 'Good morning';
-    if (h < 17) return 'Good afternoon';
-    return 'Good evening';
-  }
-
-  Widget _buildAvatar(String? avatarUrl, String initial) {
-    if (avatarUrl != null && avatarUrl.isNotEmpty) {
-      if (avatarUrl.startsWith('preset_')) {
-        Color bg = const Color(0xFFDCFCE7);
-        IconData icon = Icons.face_rounded;
-        if (avatarUrl.contains('female')) {
-          bg = const Color(0xFFFCE7F3);
-          icon = Icons.face_3_rounded;
-        } else if (avatarUrl.contains('senior')) {
-          bg = const Color(0xFFFEF3C7);
-          icon = Icons.account_circle_rounded;
-        } else if (avatarUrl.contains('scholar')) {
-          bg = const Color(0xFFE0E7FF);
-          icon = Icons.school_rounded;
-        }
-        return Container(
-          width: 44,
-          height: 44,
-          decoration: BoxDecoration(color: bg, shape: BoxShape.circle),
-          child: Icon(icon, size: 26, color: _kBrand),
-        );
-      } else {
-        final path = avatarUrl.startsWith('/') ? 'https://api.maktabflow.com$avatarUrl' : avatarUrl;
-        if (path.startsWith('http://') || path.startsWith('https://')) {
-          return ClipOval(
-            child: Image.network(
-              path,
-              width: 44,
-              height: 44,
-              fit: BoxFit.cover,
-              errorBuilder: (context, error, stackTrace) => _initialAvatar(initial),
-            ),
-          );
-        } else if (File(avatarUrl).existsSync()) {
-          return ClipOval(
-            child: Image.file(
-              File(avatarUrl),
-              width: 44,
-              height: 44,
-              fit: BoxFit.cover,
-              errorBuilder: (context, error, stackTrace) => _initialAvatar(initial),
-            ),
-          );
-        }
-      }
-    }
-    return _initialAvatar(initial);
-  }
-
-  Widget _initialAvatar(String initial) {
-    return Container(
-      width: 44,
-      height: 44,
-      alignment: Alignment.center,
-      decoration: BoxDecoration(
-        color: _kBrand,
-        borderRadius: BorderRadius.circular(13),
-        boxShadow: [
-          BoxShadow(
-            color: _kBrand.withValues(alpha: 0.25),
-            blurRadius: 6,
-            offset: const Offset(0, 2),
-          ),
-        ],
-      ),
-      child: Text(
-        initial,
-        style: const TextStyle(
-          fontSize: 18,
-          fontWeight: FontWeight.w800,
-          color: Colors.white,
-        ),
-      ),
-    );
-  }
-
-  @override
-  Widget build(BuildContext context) {
-    final authCtrl = Get.find<AuthController>();
-    final today = DateFormat('EEE, d MMM yyyy').format(DateTime.now());
-
-  return Obx(() {
-      final user = authCtrl.currentUser.value;
-      final isAdmin = user?.isAdmin ?? false;
-      final name = user?.name ?? 'Teacher';
-      final designation = user?.designation ?? (isAdmin ? 'School Administrator' : 'Faculty / Teacher');
-      final initial = name.trim().isEmpty ? 'T' : name.trim()[0].toUpperCase();
-
-      return Container(
-        padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
-        decoration: _card(),
-        child: Row(
-          children: [
-            _buildAvatar(user?.avatarUrl, initial),
-            const SizedBox(width: 12),
-            Expanded(
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Row(
-                    children: [
-                      Flexible(
-                        child: Text(
-                          name,
-                          maxLines: 1,
-                          overflow: TextOverflow.ellipsis,
-                          style: const TextStyle(
-                            fontSize: 16,
-                            fontWeight: FontWeight.w800,
-                            color: _kInk,
-                            letterSpacing: -0.2,
+    return Column(
+      children: [
+        Expanded(
+          child: RefreshIndicator(
+            color: headline,
+            onRefresh: attCtrl.loadStudentsAndAttendance,
+            child: SingleChildScrollView(
+              physics: const AlwaysScrollableScrollPhysics(),
+              padding: EdgeInsets.fromLTRB(gutter, 14, gutter, 20),
+              child: AdaptiveContentContainer(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    const _EmailVerificationBanner(),
+                    const _SubscriptionRenewalSlot(),
+                    if (isExpanded)
+                      Row(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          const Expanded(
+                            flex: 5,
+                            child: _TodayAttendanceCard(),
                           ),
-                        ),
-                      ),
-                      const SizedBox(width: 6),
-                      Container(
-                        padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 2),
-                        decoration: BoxDecoration(
-                          color: isAdmin ? const Color(0xFFFEF3C7) : const Color(0xFFDCFCE7),
-                          borderRadius: BorderRadius.circular(12),
-                        ),
-                        child: Text(
-                          isAdmin ? 'Administrator' : 'Faculty',
-                          style: TextStyle(
-                            fontSize: 9.5,
-                            fontWeight: FontWeight.w800,
-                            color: isAdmin ? const Color(0xFF92400E) : const Color(0xFF166534),
+                          const SizedBox(width: 20),
+                          Expanded(
+                            flex: 6,
+                            child: Column(
+                              crossAxisAlignment: CrossAxisAlignment.start,
+                              children: [
+                                Row(
+                                  mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                                  children: const [
+                                    _SectionTitle('Management'),
+                                    _TakeAttendanceButton(compact: false),
+                                  ],
+                                ),
+                                const SizedBox(height: 12),
+                                const _QuickAccessSection(),
+                              ],
+                            ),
                           ),
-                        ),
+                        ],
+                      )
+                    else ...[
+                      const _TodayAttendanceCard(),
+                      const SizedBox(height: 20),
+                      Row(
+                        mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                        children: [
+                          const _SectionTitle('Management'),
+                          if (isTablet) const _TakeAttendanceButton(compact: false),
+                        ],
                       ),
+                      const SizedBox(height: 10),
+                      const _QuickAccessSection(),
                     ],
-                  ),
-                  const SizedBox(height: 2),
-                  Text(
-                    designation,
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
-                    style: const TextStyle(
-                      fontSize: 11.5,
-                      fontWeight: FontWeight.w600,
-                      color: AppColors.textSecondary,
-                    ),
-                  ),
-                  const SizedBox(height: 2),
-                  Text(
-                    '$_salutation • $today',
-                    style: TextStyle(
-                      fontSize: 10.5,
-                      color: AppColors.textMuted.withValues(alpha: 0.9),
-                    ),
-                  ),
-                ],
+                  ],
+                ),
               ),
             ),
-          ],
+          ),
         ),
-      );
-    });
+        if (!isTablet)
+          Padding(
+            padding: EdgeInsets.fromLTRB(gutter, 4, gutter, 14),
+            child: const _TakeAttendanceButton(compact: true),
+          ),
+      ],
+    );
   }
 }
 
+String _takeAttendanceLabel(int pendingLeaves) =>
+    pendingLeaves > 0 ? 'Take Attendance ($pendingLeaves Leave)' : 'Take Attendance';
+
+/// Signature Samsung One UI Stadium Pill CTA.
+class _TakeAttendanceButton extends StatelessWidget {
+  final bool compact;
+
+  const _TakeAttendanceButton({required this.compact});
+
+  @override
+  Widget build(BuildContext context) {
+    final attCtrl = Get.find<AttendanceController>();
+    return Obx(() => SizedBox(
+          width: compact ? double.infinity : null,
+          height: compact ? 52 : 42,
+          child: ElevatedButton.icon(
+            style: ElevatedButton.styleFrom(
+              backgroundColor: AppTheme.primaryCtaBg(context),
+              foregroundColor: AppTheme.primaryCtaFg(context),
+              elevation: 0,
+              padding: EdgeInsets.symmetric(horizontal: compact ? 22 : 20),
+              shape: const StadiumBorder(),
+            ),
+            icon: const Icon(Icons.how_to_reg_rounded, size: 19),
+            label: Text(
+              _takeAttendanceLabel(attCtrl.pendingLeaveRequests.length),
+              style: const TextStyle(
+                fontSize: 15,
+                fontWeight: FontWeight.w700,
+                letterSpacing: -0.1,
+              ),
+            ),
+            onPressed: () => Get.to(() => const AttendanceView()),
+          ),
+        ));
+  }
+}
 
 // ---------------------------------------------------------------------------
-// Today's Attendance Overview Card (Clean, Executive & No Clunky Buttons)
+// Modern Attendance Hero Panel
+// - Circular percentage donut + color-tinted status tiles
+// - Subtle footer metrics strip
 // ---------------------------------------------------------------------------
 class _TodayAttendanceCard extends StatelessWidget {
   const _TodayAttendanceCard();
@@ -338,11 +169,14 @@ class _TodayAttendanceCard extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final attCtrl = Get.find<AttendanceController>();
-    final authCtrl = Get.find<AuthController>();
+    final headline = AppTheme.headline(context);
+    final footerBg = AppTheme.iconTileBg(context);
+    final sem = context.semanticColors;
+    final errColor = AppTheme.scheme(context).error;
 
     return Container(
-      padding: const EdgeInsets.all(14),
-      decoration: _card(),
+      decoration: _enterprisePanel(context),
+      clipBehavior: Clip.antiAlias,
       child: Obx(() {
         final present = attCtrl.presentCount;
         final absent = attCtrl.absentCount;
@@ -351,210 +185,84 @@ class _TodayAttendanceCard extends StatelessWidget {
         final halfDay = attCtrl.halfDayCount;
         final unmarked = attCtrl.unmarkedCount;
         final cls = attCtrl.selectedClass.value?.name ?? 'Select class';
-        final sec = attCtrl.selectedSection.value?.name;
-        final fmName = attCtrl.currentClassFormMaster;
-        final canTake = attCtrl.canTakeAttendanceForSelectedClass;
-        final isAdmin = authCtrl.currentUser.value?.isAdmin ?? false;
-
-        final holiday = attCtrl.activeHoliday.value;
-        final (String? statusText, IconData? statusIcon, Color? statusFg, Color? statusBg) = holiday != null
-            ? ('Holiday', Icons.event_busy_rounded, const Color(0xFF6B21A8), const Color(0xFFF3E8FF))
-            : attCtrl.isSunday
-                ? ('Sunday Off', Icons.event_busy_rounded, const Color(0xFF6B21A8), const Color(0xFFF3E8FF))
-                : (null, null, null, null);
-
-        final fmLine = isAdmin
-            ? 'Form Master: $fmName'
-            : canTake
-                ? 'Form Master: You'
-                : 'Form Master: $fmName • View only';
-
-        final selectedLevel = attCtrl.selectedClass.value?.numericLevel;
+        final summary = attCtrl.currentMonthKpkSummary.value;
 
         return Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
-            // Seamless Integrated Class & Section Header
+            // ── One UI Header ───────────────────────────────────────
             Padding(
-              padding: const EdgeInsets.only(bottom: 12),
-              child: InkWell(
-                onTap: () => showClassPickerSheet(context, attCtrl),
-                borderRadius: BorderRadius.circular(10),
-                child: Row(
-                  children: [
-                    Container(
-                      width: 40,
-                      height: 40,
-                      alignment: Alignment.center,
-                      decoration: BoxDecoration(
-                        color: _kBrand,
-                        borderRadius: BorderRadius.circular(11),
-                        boxShadow: [
-                          BoxShadow(
-                            color: _kBrand.withValues(alpha: 0.18),
-                            blurRadius: 6,
-                            offset: const Offset(0, 2),
-                          ),
-                        ],
-                      ),
-                      child: Text(
-                        selectedLevel == 0 ? 'K' : '${selectedLevel ?? 1}',
-                        style: const TextStyle(
-                          fontSize: 16,
-                          fontWeight: FontWeight.w900,
-                          color: Colors.white,
-                        ),
+              padding: const EdgeInsets.fromLTRB(20, 18, 16, 4),
+              child: Row(
+                crossAxisAlignment: CrossAxisAlignment.center,
+                children: [
+                  Expanded(
+                    child: Text(
+                      cls,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: TextStyle(
+                        fontSize: 19,
+                        fontWeight: FontWeight.w700,
+                        color: headline,
+                        letterSpacing: -0.4,
                       ),
                     ),
-                    const SizedBox(width: 12),
-                    Expanded(
-                      child: Column(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        children: [
-                          Row(
-                            children: [
-                              Flexible(
-                                child: Text(
-                                  sec == null ? cls : '$cls • $sec',
-                                  maxLines: 1,
-                                  overflow: TextOverflow.ellipsis,
-                                  style: const TextStyle(
-                                    fontSize: 15,
-                                    fontWeight: FontWeight.w800,
-                                    color: _kInk,
-                                    letterSpacing: -0.2,
-                                  ),
-                                ),
-                              ),
-                              const SizedBox(width: 4),
-                              const Icon(
-                                Icons.keyboard_arrow_down_rounded,
-                                size: 20,
-                                color: AppColors.textMuted,
-                              ),
-                            ],
-                          ),
-                          const SizedBox(height: 2),
-                          Row(
-                            children: [
-                              Icon(
-                                canTake ? Icons.verified_user_rounded : Icons.shield_outlined,
-                                size: 12,
-                                color: canTake ? _kBrand : AppColors.textSecondary,
-                              ),
-                              const SizedBox(width: 4),
-                              Expanded(
-                                child: Text(
-                                  fmLine,
-                                  maxLines: 1,
-                                  overflow: TextOverflow.ellipsis,
-                                  style: TextStyle(
-                                    fontSize: 11,
-                                    fontWeight: FontWeight.w600,
-                                    color: canTake ? _kBrand : AppColors.textSecondary,
-                                  ),
-                                ),
-                              ),
-                            ],
-                          ),
-                        ],
-                      ),
+                  ),
+                  const SizedBox(width: 8),
+                  FilledButton.tonalIcon(
+                    style: FilledButton.styleFrom(
+                      backgroundColor: AppTheme.iconTileBg(context),
+                      foregroundColor: headline,
+                      visualDensity: VisualDensity.compact,
+                      padding: const EdgeInsets.symmetric(horizontal: 13, vertical: 7),
+                      shape: const StadiumBorder(),
                     ),
-                    if (statusText != null) ...[
-                      const SizedBox(width: 6),
-                      Container(
-                        padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
-                        decoration: BoxDecoration(
-                          color: statusBg,
-                          borderRadius: BorderRadius.circular(16),
-                        ),
-                        child: Row(
-                          mainAxisSize: MainAxisSize.min,
-                          children: [
-                            Icon(statusIcon, size: 11, color: statusFg),
-                            const SizedBox(width: 3),
-                            Text(
-                              statusText,
-                              style: TextStyle(
-                                fontSize: 10,
-                                fontWeight: FontWeight.w800,
-                                color: statusFg,
-                              ),
-                            ),
-                          ],
-                        ),
-                      ),
-                    ],
-                  ],
-                ),
+                    onPressed: () => showClassPickerSheet(context, attCtrl),
+                    icon: const Icon(Icons.swap_horiz_rounded, size: 16),
+                    label: const Text(
+                      'Switch',
+                      style: TextStyle(fontSize: 12.5, fontWeight: FontWeight.w600),
+                    ),
+                  ),
+                ],
               ),
             ),
-            const Divider(height: 1, color: AppColors.border),
-            const SizedBox(height: 14),
 
-            // Middle Attendance Cockpit: Donut Chart + Statistics Cards
-            Container(
-              padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 10),
-              decoration: BoxDecoration(
-                color: const Color(0xFFF8FAFC),
-                borderRadius: BorderRadius.circular(12),
-                border: Border.all(color: const Color(0xFFE2E8F0)),
-              ),
+            // ── Donut + Calm Dividerless 2x2 Stats ──────────────────
+            Padding(
+              padding: const EdgeInsets.fromLTRB(20, 14, 20, 16),
               child: Row(
                 crossAxisAlignment: CrossAxisAlignment.center,
                 children: [
                   AnimatedAttendanceDonutChart(
+                    key: ValueKey('${attCtrl.selectedClass.value?.id}_${attCtrl.selectedSection.value?.id}'),
                     present: present,
                     absent: absent,
                     lateCount: late,
                     leave: leave,
                     halfDay: halfDay,
                     unmarked: unmarked,
-                    size: 84,
+                    size: 94,
                     strokeWidth: 8.5,
                   ),
-                  const SizedBox(width: 10),
+                  const SizedBox(width: 22),
                   Expanded(
                     child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
                       children: [
                         Row(
                           children: [
-                            _statTile(
-                              label: 'Present',
-                              value: present,
-                              icon: Icons.check_circle_rounded,
-                              color: const Color(0xFF16A34A),
-                              bgColor: Colors.white,
-                            ),
-                            const SizedBox(width: 8),
-                            _statTile(
-                              label: 'Absent',
-                              value: absent,
-                              icon: Icons.cancel_rounded,
-                              color: const Color(0xFFDC2626),
-                              bgColor: Colors.white,
-                            ),
+                            _statCell(context, 'Present', present, sem.success),
+                            const SizedBox(width: 12),
+                            _statCell(context, 'Absent', absent, errColor),
                           ],
                         ),
-                        const SizedBox(height: 8),
+                        const SizedBox(height: 14),
                         Row(
                           children: [
-                            _statTile(
-                              label: 'Late',
-                              value: late,
-                              icon: Icons.alarm_rounded,
-                              color: const Color(0xFFD97706),
-                              bgColor: Colors.white,
-                            ),
-                            const SizedBox(width: 8),
-                            _statTile(
-                              label: 'Leave',
-                              value: leave + halfDay,
-                              icon: Icons.event_available_rounded,
-                              color: const Color(0xFF0284C7),
-                              bgColor: Colors.white,
-                            ),
+                            _statCell(context, 'Late', late, sem.warning),
+                            const SizedBox(width: 12),
+                            _statCell(context, 'Leave', leave + halfDay, sem.info),
                           ],
                         ),
                       ],
@@ -563,42 +271,54 @@ class _TodayAttendanceCard extends StatelessWidget {
                 ],
               ),
             ),
-            const SizedBox(height: 12),
-            // Two-Time Sessions (1st & 2nd Hazri) + Monthly Summary strip
-            Container(
-              padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 9),
-              decoration: BoxDecoration(
-                gradient: const LinearGradient(
-                  colors: [Color(0xFFF1F5F9), Color(0xFFF8FAFC)],
-                  begin: Alignment.topLeft,
-                  end: Alignment.bottomRight,
+
+            // ── Inset One UI Pill Footer Strip ──────────────────────
+            Padding(
+              padding: const EdgeInsets.fromLTRB(14, 0, 14, 14),
+              child: Container(
+                decoration: BoxDecoration(
+                  color: footerBg,
+                  borderRadius: BorderRadius.circular(18),
                 ),
-                borderRadius: BorderRadius.circular(11),
-                border: Border.all(color: AppColors.border),
-              ),
-              child: Row(
-                mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                children: [
-                  _kpkMiniMetric('1st Time', '${attCtrl.firstTimePresentCount}', Icons.wb_sunny_rounded, const Color(0xFFD97706)),
-                  _kpkMiniDivider(),
-                  _kpkMiniMetric('2nd Time', '${attCtrl.secondTimePresentCount}', Icons.wb_twilight_rounded, const Color(0xFF0284C7)),
-                  _kpkMiniDivider(),
-                  _kpkMiniMetric(
-                    'Month Avg',
-                    (attCtrl.currentMonthKpkSummary.value?.averageAttendance ?? 0).toStringAsFixed(1),
-                    Icons.trending_up_rounded,
-                    _kBrand,
-                    highlight: true,
-                  ),
-                  _kpkMiniDivider(),
-                  _kpkMiniMetric(
-                    'Month %',
-                    '${(attCtrl.currentMonthKpkSummary.value?.percentageAttendance ?? 0).toStringAsFixed(1)}%',
-                    Icons.pie_chart_rounded,
-                    _kBrand,
-                    highlight: true,
-                  ),
-                ],
+                padding: const EdgeInsets.symmetric(vertical: 11, horizontal: 6),
+                child: Row(
+                  children: [
+                    Expanded(
+                      child: _footerMetric(
+                        context,
+                        Icons.wb_sunny_outlined,
+                        '1st Time',
+                        '${attCtrl.firstTimePresentCount}',
+                      ),
+                    ),
+                    Expanded(
+                      child: _footerMetric(
+                        context,
+                        Icons.nights_stay_outlined,
+                        '2nd Time',
+                        '${attCtrl.secondTimePresentCount}',
+                      ),
+                    ),
+                    Expanded(
+                      child: _footerMetric(
+                        context,
+                        Icons.calendar_month_outlined,
+                        'Month Avg',
+                        (summary?.averageAttendance ?? 0).toStringAsFixed(1),
+                        highlight: true,
+                      ),
+                    ),
+                    Expanded(
+                      child: _footerMetric(
+                        context,
+                        Icons.trending_up_rounded,
+                        'Month %',
+                        '${(summary?.percentageAttendance ?? 0).toStringAsFixed(1)}%',
+                        highlight: true,
+                      ),
+                    ),
+                  ],
+                ),
               ),
             ),
           ],
@@ -607,104 +327,48 @@ class _TodayAttendanceCard extends StatelessWidget {
     );
   }
 
-  Widget _kpkMiniDivider() => Container(
-        width: 1,
-        height: 24,
-        color: const Color(0xFFCBD5E1),
-      );
+  Widget _statCell(BuildContext context, String label, int value, Color color) {
+    final headline = AppTheme.headline(context);
+    final muted = AppTheme.muted(context);
 
-  Widget _kpkMiniMetric(String label, String value, IconData icon, Color color, {bool highlight = false}) {
-    return Column(
-      mainAxisSize: MainAxisSize.min,
-      children: [
-        Row(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            Icon(icon, size: 12, color: color),
-            const SizedBox(width: 3.5),
-            Text(
-              value,
-              style: TextStyle(
-                fontSize: 13,
-                fontWeight: FontWeight.w900,
-                color: highlight ? _kBrand : _kInk,
-                letterSpacing: -0.2,
-              ),
-            ),
-          ],
-        ),
-        const SizedBox(height: 2),
-        Text(
-          label,
-          style: const TextStyle(
-            fontSize: 9.5,
-            fontWeight: FontWeight.w600,
-            color: Color(0xFF64748B),
-          ),
-        ),
-      ],
-    );
-  }
-
-  Widget _statTile({
-    required String label,
-    required int value,
-    required IconData icon,
-    required Color color,
-    required Color bgColor,
-  }) {
     return Expanded(
-      child: Container(
-        padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 7),
-        decoration: BoxDecoration(
-          color: bgColor,
-          borderRadius: BorderRadius.circular(10),
-          border: Border.all(color: const Color(0xFFE2E8F0)),
-          boxShadow: [
-            BoxShadow(
-              color: Colors.black.withValues(alpha: 0.02),
-              blurRadius: 3,
-              offset: const Offset(0, 1),
-            ),
-          ],
-        ),
-        child: Row(
+      child: Padding(
+        padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 2),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
           children: [
-            Container(
-              padding: const EdgeInsets.all(4),
-              decoration: BoxDecoration(
-                color: color.withValues(alpha: 0.12),
-                borderRadius: BorderRadius.circular(6),
-              ),
-              child: Icon(icon, size: 12.5, color: color),
-            ),
-            const SizedBox(width: 5.5),
-            Expanded(
-              child: FittedBox(
-                fit: BoxFit.scaleDown,
-                alignment: Alignment.centerLeft,
-                child: Text(
-                  label,
-                  maxLines: 1,
-                  style: const TextStyle(
-                    fontSize: 11,
-                    fontWeight: FontWeight.w700,
-                    color: Color(0xFF475569),
+            Row(
+              children: [
+                Container(
+                  width: 6.5,
+                  height: 6.5,
+                  decoration: BoxDecoration(color: color, shape: BoxShape.circle),
+                ),
+                const SizedBox(width: 6),
+                Flexible(
+                  child: Text(
+                    label,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: TextStyle(
+                      fontSize: 11.5,
+                      fontWeight: FontWeight.w600,
+                      color: muted,
+                    ),
                   ),
                 ),
-              ),
+              ],
             ),
-            const SizedBox(width: 4),
-            FittedBox(
-              fit: BoxFit.scaleDown,
-              alignment: Alignment.centerRight,
-              child: Text(
-                '$value',
-                style: const TextStyle(
-                  fontSize: 13,
-                  fontWeight: FontWeight.w900,
-                  color: _kInk,
-                ),
+            const SizedBox(height: 4),
+            Text(
+              '$value',
+              style: TextStyle(
+                fontSize: 19,
+                height: 1.1,
+                fontWeight: FontWeight.w800,
+                letterSpacing: -0.3,
+                color: headline,
+                fontFeatures: _kTabular,
               ),
             ),
           ],
@@ -712,10 +376,50 @@ class _TodayAttendanceCard extends StatelessWidget {
       ),
     );
   }
-}
 
+  Widget _footerMetric(
+    BuildContext context,
+    IconData icon,
+    String label,
+    String value, {
+    bool highlight = false,
+  }) {
+    final headline = AppTheme.headline(context);
+    final muted = AppTheme.muted(context);
+    final brand = AppTheme.brand(context);
+
+    return Column(
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        Icon(icon, size: 14, color: highlight ? brand : muted),
+        const SizedBox(height: 4),
+        Text(
+          value,
+          style: TextStyle(
+            fontSize: 13.5,
+            fontWeight: FontWeight.w700,
+            letterSpacing: -0.2,
+            color: highlight ? brand : headline,
+            fontFeatures: _kTabular,
+          ),
+        ),
+        const SizedBox(height: 1),
+        Text(
+          label,
+          maxLines: 1,
+          overflow: TextOverflow.ellipsis,
+          style: TextStyle(
+            fontSize: 10,
+            fontWeight: FontWeight.w500,
+            color: muted,
+          ),
+        ),
+      ],
+    );
+  }
+}
 // ---------------------------------------------------------------------------
-// Institutional Management Quick Access (4 High-Visibility Grid Cards)
+// Management & Registers: Unified Swiss 2x3 Hairline-Divided Directory Panel
 // ---------------------------------------------------------------------------
 class _QuickAccessSection extends StatelessWidget {
   const _QuickAccessSection();
@@ -728,9 +432,50 @@ class _QuickAccessSection extends StatelessWidget {
 
     return Obx(() {
       final isAdmin = authCtrl.currentUser.value?.isAdmin ?? false;
-      final pendingCorrections = adminCtrl.correctionRequests
-          .where((r) => r.status == 'pending')
-          .length;
+      final pendingCorrections = adminCtrl.correctionRequests.where((r) => r.status == 'pending').length;
+      final summary = attCtrl.currentMonthKpkSummary.value;
+      final monthPct = (summary?.percentageAttendance ?? 0).toStringAsFixed(0);
+
+      final items = <_TileData>[
+        _TileData(
+          icon: Icons.groups_2_outlined,
+          accent: const Color(0xFF2563EB),
+          title: 'Students',
+          subtitle: 'Roster & ID cards',
+          count: '${attCtrl.schoolTotalActiveStudents.value}',
+          onTap: () => Get.to(() => const StudentsListView()),
+        ),
+        _TileData(
+          icon: Icons.class_outlined,
+          accent: const Color(0xFF0D9488),
+          title: 'Classes',
+          subtitle: 'Sections & setup',
+          count: '${attCtrl.classesList.length}',
+          onTap: () async {
+            await adminCtrl.loadAllAdminData();
+            Get.to(() => const ClassesManagementSubPage());
+          },
+        ),
+        _TileData(
+          icon: Icons.badge_outlined,
+          accent: const Color(0xFF7C3AED),
+          title: 'Staff',
+          subtitle: 'Faculty directory',
+          count: adminCtrl.teachers.isEmpty ? '↗' : '${adminCtrl.teachers.length}',
+          onTap: () async {
+            await adminCtrl.loadAllAdminData();
+            Get.to(() => const TeachersManagementSubPage());
+          },
+        ),
+        _TileData(
+          icon: Icons.insights_rounded,
+          accent: const Color(0xFFD97706),
+          title: 'Analytics',
+          subtitle: 'Student insights',
+          count: '$monthPct%',
+          onTap: () => Get.to(() => const StudentInsightsView()),
+        ),
+      ];
 
       return Column(
         children: [
@@ -744,91 +489,32 @@ class _QuickAccessSection extends StatelessWidget {
             ),
             const SizedBox(height: 12),
           ],
-          // Row 1: Students & Primary Classes (Core Roster)
-          Row(
-            children: [
-              Expanded(
-                child: _EnterpriseCard(
-                  icon: Icons.school_rounded,
-                  accentColor: const Color(0xFF1D4ED8), // Royal Sapphire Blue
-                  title: 'Students',
-                  subtitle: 'Admissions & Roster',
-                  count: '${attCtrl.schoolTotalActiveStudents.value}',
-                  onTap: () => Get.to(() => const StudentsListView()),
-                ),
-              ),
-              const SizedBox(width: 12),
-              Expanded(
-                child: _EnterpriseCard(
-                  icon: Icons.meeting_room_rounded,
-                  accentColor: const Color(0xFF0D9488), // Deep Teal
-                  title: 'Classes',
-                  subtitle: 'Sections & Incharges',
-                  count: '${attCtrl.classesList.length}',
-                  onTap: () async {
-                    await adminCtrl.loadAllAdminData();
-                    Get.to(() => const ClassesManagementSubPage());
-                  },
-                ),
-              ),
-            ],
-          ),
-          const SizedBox(height: 12),
-          // Row 2: Faculty & Staff + Attendance Analytics
-          Row(
-            children: [
-              Expanded(
-                child: _EnterpriseCard(
-                  icon: Icons.badge_rounded,
-                  accentColor: const Color(0xFF7C3AED), // Academic Violet
-                  title: 'Staff Directory',
-                  subtitle: 'Teaching & Support',
-                  count: adminCtrl.teachers.isEmpty ? null : '${adminCtrl.teachers.length} Staff',
-                  onTap: () async {
-                    await adminCtrl.loadAllAdminData();
-                    Get.to(() => const TeachersManagementSubPage());
-                  },
-                ),
-              ),
-              const SizedBox(width: 12),
-              Expanded(
-                child: _EnterpriseCard(
-                  icon: Icons.query_stats_rounded,
-                  accentColor: const Color(0xFFD97706), // Warm Amber / Gold
-                  title: 'Analytics',
-                  subtitle: 'Trends & Insights',
-                  count: 'Trends',
-                  onTap: () => Get.to(() => const StudentInsightsView()),
-                ),
-              ),
-            ],
-          ),
-          const SizedBox(height: 12),
-          // Row 3: Statutory Reports & Certificates (Monthly Goshwara & SLC)
-          Row(
-            children: [
-              Expanded(
-                child: _EnterpriseCard(
-                  icon: Icons.table_view_rounded,
-                  accentColor: const Color(0xFF0F5132), // Statutory Forest Green
-                  title: 'ماہانہ گوشوارہ',
-                  subtitle: 'Monthly Goshwara',
-                  count: 'Statutory',
-                  onTap: () => Get.to(() => const MonthlyGoshwaraView()),
-                ),
-              ),
-              const SizedBox(width: 12),
-              Expanded(
-                child: _EnterpriseCard(
-                  icon: Icons.workspace_premium_rounded,
-                  accentColor: const Color(0xFF047857), // Official Emerald
-                  title: 'داخل خارج',
-                  subtitle: 'Leaving Certificate',
-                  count: 'SLC',
-                  onTap: () => Get.to(() => const SchoolLeavingCertificateView()),
-                ),
-              ),
-            ],
+          Builder(
+            builder: (context) {
+              final cols = Responsive.isMedium(context) ? 3 : 2;
+              return Column(
+                children: [
+                  for (int i = 0; i < items.length; i += cols) ...[
+                    if (i > 0) const SizedBox(height: 10),
+                    IntrinsicHeight(
+                      child: Row(
+                        crossAxisAlignment: CrossAxisAlignment.stretch,
+                        children: [
+                          for (int c = 0; c < cols; c++) ...[
+                            if (c > 0) const SizedBox(width: 10),
+                            Expanded(
+                              child: (i + c < items.length)
+                                  ? _DirectoryCell(data: items[i + c])
+                                  : const SizedBox.shrink(),
+                            ),
+                          ],
+                        ],
+                      ),
+                    ),
+                  ],
+                ],
+              );
+            },
           ),
         ],
       );
@@ -836,146 +522,89 @@ class _QuickAccessSection extends StatelessWidget {
   }
 }
 
-class _EnterpriseCard extends StatelessWidget {
+class _TileData {
   final IconData icon;
-  final Color accentColor;
+  final Color accent;
   final String title;
   final String subtitle;
   final String? count;
   final VoidCallback onTap;
 
-  const _EnterpriseCard({
+  const _TileData({
     required this.icon,
-    required this.accentColor,
+    required this.accent,
     required this.title,
     required this.subtitle,
     required this.onTap,
     this.count,
   });
+}
+
+class _DirectoryCell extends StatelessWidget {
+  final _TileData data;
+
+  const _DirectoryCell({required this.data});
 
   @override
   Widget build(BuildContext context) {
-    return Material(
-      color: Colors.white,
-      borderRadius: BorderRadius.circular(16),
-      elevation: 0,
-      child: InkWell(
-        onTap: onTap,
-        borderRadius: BorderRadius.circular(16),
-        splashColor: accentColor.withValues(alpha: 0.1),
-        highlightColor: accentColor.withValues(alpha: 0.04),
-        child: Container(
-          padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 14),
-          decoration: BoxDecoration(
-            color: Colors.white,
-            borderRadius: BorderRadius.circular(16),
-            border: Border.all(
-              color: accentColor.withValues(alpha: 0.20),
-              width: 1.2,
-            ),
-            boxShadow: [
-              BoxShadow(
-                color: accentColor.withValues(alpha: 0.06),
-                blurRadius: 10,
-                offset: const Offset(0, 3),
-              ),
-              BoxShadow(
-                color: Colors.black.withValues(alpha: 0.02),
-                blurRadius: 4,
-                offset: const Offset(0, 1),
-              ),
-            ],
-          ),
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              Row(
-                mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                children: [
-                  Container(
-                    width: 42,
-                    height: 42,
-                    decoration: BoxDecoration(
-                      gradient: LinearGradient(
-                        colors: [
-                          accentColor.withValues(alpha: 0.16),
-                          accentColor.withValues(alpha: 0.08),
-                        ],
-                        begin: Alignment.topLeft,
-                        end: Alignment.bottomRight,
-                      ),
-                      borderRadius: BorderRadius.circular(12),
-                      border: Border.all(
-                        color: accentColor.withValues(alpha: 0.25),
-                        width: 1.2,
-                      ),
-                    ),
-                    child: Icon(icon, size: 21, color: accentColor),
-                  ),
-                  if (count != null)
+    final headline = AppTheme.headline(context);
+    final isDark = AppTheme.isDark(context);
+
+    return Container(
+      decoration: _enterprisePanel(context, radius: 22),
+      clipBehavior: Clip.antiAlias,
+      child: Material(
+        color: Colors.transparent,
+        child: InkWell(
+          onTap: () {
+            HapticFeedback.selectionClick();
+            data.onTap();
+          },
+          child: Padding(
+            padding: const EdgeInsets.all(16),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              mainAxisAlignment: MainAxisAlignment.spaceBetween,
+              children: [
+                Row(
+                  mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                  children: [
                     Container(
-                      padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
+                      width: 42,
+                      height: 42,
                       decoration: BoxDecoration(
-                        color: accentColor.withValues(alpha: 0.10),
-                        borderRadius: BorderRadius.circular(20),
-                        border: Border.all(
-                          color: accentColor.withValues(alpha: 0.20),
-                          width: 1,
-                        ),
+                        color: data.accent.withValues(alpha: isDark ? 0.22 : 0.12),
+                        shape: BoxShape.circle,
                       ),
-                      child: Text(
-                        count!,
-                        style: TextStyle(
-                          fontSize: 10.5,
-                          fontWeight: FontWeight.w900,
-                          color: accentColor,
-                          letterSpacing: 0.1,
-                        ),
+                      alignment: Alignment.center,
+                      child: Icon(data.icon, size: 21, color: data.accent),
+                    ),
+                    Text(
+                      data.count ?? '↗',
+                      style: TextStyle(
+                        fontSize: 20,
+                        fontWeight: FontWeight.w700,
+                        color: headline,
+                        letterSpacing: -0.4,
+                        fontFeatures: _kTabular,
                       ),
                     ),
-                ],
-              ),
-              const SizedBox(height: 14),
-              Row(
-                children: [
-                  Expanded(
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        Text(
-                          title,
-                          maxLines: 1,
-                          overflow: TextOverflow.ellipsis,
-                          style: const TextStyle(
-                            fontSize: 14,
-                            fontWeight: FontWeight.w800,
-                            color: _kInk,
-                            letterSpacing: -0.2,
-                          ),
-                        ),
-                        const SizedBox(height: 2.5),
-                        Text(
-                          subtitle,
-                          maxLines: 1,
-                          overflow: TextOverflow.ellipsis,
-                          style: const TextStyle(
-                            fontSize: 10.5,
-                            fontWeight: FontWeight.w500,
-                            color: Color(0xFF64748B),
-                          ),
-                        ),
-                      ],
-                    ),
+                  ],
+                ),
+                const SizedBox(height: 14),
+                Text(
+                  data.title,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: TextStyle(
+                    fontSize: 14.5,
+                    fontWeight: FontWeight.w600,
+                    color: headline,
+                    letterSpacing: -0.2,
                   ),
-                  const SizedBox(width: 4),
-                  Icon(
-                    Icons.arrow_forward_rounded,
-                    size: 14,
-                    color: accentColor.withValues(alpha: 0.7),
-                  ),
-                ],
-              ),
-            ],
+                ),
+              ],
+            ),
           ),
         ),
       ),
@@ -991,49 +620,53 @@ class _PendingBanner extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final sem = context.semanticColors;
     return Material(
-      color: const Color(0xFFFFFBEB),
-      borderRadius: BorderRadius.circular(_kRadius),
+      color: AppTheme.surface(context),
+      shape: RoundedRectangleBorder(
+        borderRadius: BorderRadius.circular(_kRadius),
+        side: BorderSide(color: AppTheme.bentoBorder(context)),
+      ),
+      clipBehavior: Clip.antiAlias,
       child: InkWell(
         onTap: onTap,
-        borderRadius: BorderRadius.circular(_kRadius),
-        child: Container(
-          padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 11),
-          decoration: BoxDecoration(
-            borderRadius: BorderRadius.circular(_kRadius),
-            border: Border.all(color: const Color(0xFFFDE68A)),
-          ),
+        child: IntrinsicHeight(
           child: Row(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
-              Container(
-                padding: const EdgeInsets.all(6),
-                decoration: BoxDecoration(
-                  color: const Color(0xFFFDE68A),
-                  borderRadius: BorderRadius.circular(8),
-                ),
-                child: const Icon(Icons.rule_rounded, size: 18, color: Color(0xFF92400E)),
-              ),
-              const SizedBox(width: 10),
+              Container(width: 3, color: sem.warning),
               Expanded(
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Text(
-                      count == 1 ? '1 Attendance Correction Request' : '$count Attendance Correction Requests',
-                      style: const TextStyle(
-                        fontSize: 12.5,
-                        fontWeight: FontWeight.w800,
-                        color: Color(0xFF78350F),
+                child: Padding(
+                  padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
+                  child: Row(
+                    children: [
+                      Icon(Icons.pending_actions_outlined, size: 18, color: sem.warning),
+                      const SizedBox(width: 10),
+                      Expanded(
+                        child: Text(
+                          count == 1
+                              ? '1 correction request awaiting approval'
+                              : '$count correction requests awaiting approval',
+                          style: TextStyle(
+                            fontSize: 12.5,
+                            fontWeight: FontWeight.w600,
+                            color: AppTheme.headline(context),
+                          ),
+                        ),
                       ),
-                    ),
-                    const Text(
-                      'Requires Head Teacher review & approval',
-                      style: TextStyle(fontSize: 10.5, color: Color(0xFF92400E)),
-                    ),
-                  ],
+                      Text(
+                        'Review',
+                        style: TextStyle(
+                          fontSize: 12,
+                          fontWeight: FontWeight.w700,
+                          color: AppTheme.brand(context),
+                        ),
+                      ),
+                      Icon(Icons.chevron_right_rounded, size: 18, color: AppTheme.brand(context)),
+                    ],
+                  ),
                 ),
               ),
-              const Icon(Icons.chevron_right_rounded, size: 20, color: Color(0xFFB45309)),
             ],
           ),
         ),
@@ -1050,21 +683,56 @@ class _SectionTitle extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     return Padding(
-      padding: const EdgeInsets.symmetric(horizontal: 2),
+      padding: const EdgeInsets.only(left: 4),
       child: Text(
         title,
-        style: const TextStyle(
-          fontSize: 14.5,
-          fontWeight: FontWeight.w800,
-          color: _kInk,
-          letterSpacing: -0.2,
-        ),
+        style: Theme.of(context).textTheme.titleMedium?.copyWith(
+              fontWeight: FontWeight.w600,
+              color: AppTheme.scheme(context).onSurface,
+              letterSpacing: -0.1,
+            ),
       ),
     );
   }
 }
 
-/// Discreet, professional non-blocking Email Verification Notice Banner
+/// Subscription renewal alert banner (auto-hides when >15 days remain)
+class _SubscriptionRenewalSlot extends StatefulWidget {
+  const _SubscriptionRenewalSlot();
+
+  @override
+  State<_SubscriptionRenewalSlot> createState() => _SubscriptionRenewalSlotState();
+}
+
+class _SubscriptionRenewalSlotState extends State<_SubscriptionRenewalSlot> {
+  @override
+  Widget build(BuildContext context) {
+    final adminCtrl = Get.isRegistered<AdminController>() ? Get.find<AdminController>() : null;
+    if (adminCtrl == null) {
+      return SubscriptionRenewalBanner(
+        schoolName: 'School',
+        emisCode: 'EMIS',
+        onActivated: () {
+          if (mounted) setState(() {});
+        },
+      );
+    }
+    return Obx(() {
+      final s = adminCtrl.school.value;
+      final name = (s?.name.isNotEmpty ?? false) ? s!.name : 'School';
+      final code = (s?.code.isNotEmpty ?? false) ? s!.code : 'EMIS';
+      return SubscriptionRenewalBanner(
+        schoolName: name,
+        emisCode: code,
+        onActivated: () {
+          if (mounted) setState(() {});
+        },
+      );
+    });
+  }
+}
+
+/// Compact, non-blocking email verification notice
 class _EmailVerificationBanner extends StatelessWidget {
   const _EmailVerificationBanner();
 
@@ -1081,52 +749,44 @@ class _EmailVerificationBanner extends StatelessWidget {
 
       return Container(
         margin: const EdgeInsets.only(bottom: _kGap),
-        padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
+        padding: const EdgeInsets.fromLTRB(10, 8, 4, 8),
         decoration: BoxDecoration(
-          color: const Color(0xFFEFF6FF),
-          borderRadius: BorderRadius.circular(_kRadius),
-          border: Border.all(color: const Color(0xFFBFDBFE)),
+          color: const Color(0xFFECFDF5),
+          borderRadius: BorderRadius.circular(14),
+          border: Border.all(color: const Color(0xFFA7F3D0)),
         ),
         child: Row(
-          crossAxisAlignment: CrossAxisAlignment.center,
           children: [
-            Container(
-              padding: const EdgeInsets.all(7),
-              decoration: const BoxDecoration(
-                color: Color(0xFFDBEAFE),
-                shape: BoxShape.circle,
-              ),
-              child: const Icon(Icons.mark_email_unread_outlined, size: 20, color: Color(0xFF1D4ED8)),
-            ),
-            const SizedBox(width: 12),
+            const Icon(Icons.mark_email_unread_outlined, size: 18, color: AppColors.primaryDark),
+            const SizedBox(width: 9),
             Expanded(
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
                   const Text(
-                    'Verify your email address',
-                    style: TextStyle(fontSize: 12.5, fontWeight: FontWeight.bold, color: Color(0xFF1E3A8A)),
+                    'Verify your email',
+                    style: TextStyle(fontSize: 12, fontWeight: FontWeight.w800, color: AppColors.primaryDark),
                   ),
-                  const SizedBox(height: 1),
                   Text(
-                    'Verify $email to enable secure one-click recovery.',
-                    style: const TextStyle(fontSize: 11, color: Color(0xFF2563EB)),
+                    email,
+                    style: const TextStyle(fontSize: 10.5, color: AppColors.primary),
                     maxLines: 1,
                     overflow: TextOverflow.ellipsis,
                   ),
                 ],
               ),
             ),
-            const SizedBox(width: 8),
+            const SizedBox(width: 6),
             ElevatedButton(
               style: ElevatedButton.styleFrom(
-                backgroundColor: const Color(0xFF1D4ED8),
+                backgroundColor: AppColors.primaryDark,
                 foregroundColor: Colors.white,
-                padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
+                padding: const EdgeInsets.symmetric(horizontal: 11, vertical: 0),
+                minimumSize: const Size(0, 30),
                 visualDensity: VisualDensity.compact,
                 elevation: 0,
-                shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(6)),
-                textStyle: const TextStyle(fontSize: 11.5, fontWeight: FontWeight.bold),
+                shape: const StadiumBorder(),
+                textStyle: const TextStyle(fontSize: 11.5, fontWeight: FontWeight.w700),
               ),
               onPressed: () {
                 showGeneralDialog(
@@ -1134,7 +794,7 @@ class _EmailVerificationBanner extends StatelessWidget {
                   barrierDismissible: true,
                   barrierLabel: 'Verify Email',
                   barrierColor: Colors.black.withValues(alpha: 0.45),
-                  transitionDuration: const Duration(milliseconds: 280),
+                  transitionDuration: const Duration(milliseconds: 260),
                   pageBuilder: (ctx, anim1, anim2) => _EmailVerificationDialog(
                     authCtrl: authCtrl,
                     email: user.email,
@@ -1144,7 +804,7 @@ class _EmailVerificationBanner extends StatelessWidget {
                     return AnimatedBuilder(
                       animation: curve,
                       builder: (context, _) {
-                        final blurVal = 10.0 * curve.value;
+                        final blurVal = 8.0 * curve.value;
                         return BackdropFilter(
                           filter: ui.ImageFilter.blur(
                             sigmaX: blurVal > 0 ? blurVal : 0.001,
@@ -1153,7 +813,7 @@ class _EmailVerificationBanner extends StatelessWidget {
                           child: FadeTransition(
                             opacity: curve,
                             child: ScaleTransition(
-                              scale: Tween<double>(begin: 0.90, end: 1.0).animate(curve),
+                              scale: Tween<double>(begin: 0.92, end: 1.0).animate(curve),
                               child: child,
                             ),
                           ),
@@ -1163,12 +823,11 @@ class _EmailVerificationBanner extends StatelessWidget {
                   },
                 );
               },
-              child: const Text('Verify Now'),
+              child: const Text('Verify'),
             ),
-            const SizedBox(width: 2),
             IconButton(
-              icon: const Icon(Icons.close, size: 16, color: Color(0xFF6B7280)),
-              padding: EdgeInsets.zero,
+              icon: const Icon(Icons.close_rounded, size: 16, color: Color(0xFF6B7280)),
+              padding: const EdgeInsets.all(8),
               constraints: const BoxConstraints(),
               visualDensity: VisualDensity.compact,
               onPressed: authCtrl.dismissVerificationBanner,
@@ -1181,7 +840,7 @@ class _EmailVerificationBanner extends StatelessWidget {
   }
 }
 
-/// Modal Dialog allowing users to verify their email address via OTP at their convenience
+/// Modal dialog for verifying email via OTP
 class _EmailVerificationDialog extends StatefulWidget {
   final AuthController authCtrl;
   final String email;
@@ -1234,14 +893,15 @@ class _EmailVerificationDialogState extends State<_EmailVerificationDialog> {
     _startTimer();
     try {
       final res = await widget.authCtrl.sendVerificationEmail();
-      final msg = res['message']?.toString() ?? 'A fresh 6-digit verification code has been dispatched to ${widget.email}.';
+      final msg = res['message']?.toString() ??
+          'A fresh 6-digit verification code has been dispatched to ${widget.email}.';
 
       Get.snackbar(
         'Code Sent',
         msg,
         snackPosition: SnackPosition.BOTTOM,
-        backgroundColor: const Color(0xFFEFF6FF),
-        colorText: const Color(0xFF1E40AF),
+        backgroundColor: const Color(0xFFECFDF5),
+        colorText: AppColors.primaryDark,
         duration: const Duration(seconds: 5),
       );
     } catch (e) {
@@ -1262,30 +922,26 @@ class _EmailVerificationDialogState extends State<_EmailVerificationDialog> {
 
   @override
   Widget build(BuildContext context) {
+    final canvas = AppTheme.canvas(context);
+    final headline = AppTheme.headline(context);
+    final muted = AppTheme.muted(context);
+
     return AlertDialog(
-      backgroundColor: Colors.white.withValues(alpha: 0.94),
+      backgroundColor: canvas,
       surfaceTintColor: Colors.transparent,
-      elevation: 24,
-      shadowColor: Colors.black.withValues(alpha: 0.35),
-      shape: RoundedRectangleBorder(
-        borderRadius: BorderRadius.circular(22),
-        side: BorderSide(
-          color: Colors.white.withValues(alpha: 0.85),
-          width: 1.5,
-        ),
-      ),
+      elevation: 16,
+      insetPadding: const EdgeInsets.symmetric(horizontal: 24, vertical: 24),
+      contentPadding: const EdgeInsets.fromLTRB(20, 8, 20, 0),
+      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(18)),
       title: Row(
         children: [
           Container(
-            padding: const EdgeInsets.all(8),
-            decoration: const BoxDecoration(
-              color: Color(0xFFEFF6FF),
-              shape: BoxShape.circle,
-            ),
-            child: const Icon(Icons.mark_email_read_outlined, color: Color(0xFF1D4ED8), size: 22),
+            padding: const EdgeInsets.all(7),
+            decoration: const BoxDecoration(color: Color(0xFFECFDF5), shape: BoxShape.circle),
+            child: const Icon(Icons.mark_email_read_outlined, color: AppColors.primaryDark, size: 20),
           ),
           const SizedBox(width: 10),
-          const Text('Verify Email', style: TextStyle(fontWeight: FontWeight.bold, fontSize: 17)),
+          Text('Verify Email', style: TextStyle(fontWeight: FontWeight.w800, fontSize: 16, color: headline)),
         ],
       ),
       content: SingleChildScrollView(
@@ -1296,19 +952,18 @@ class _EmailVerificationDialogState extends State<_EmailVerificationDialog> {
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
               Text(
-                'A 6-digit confirmation code was sent to:\n${widget.email}\n\nPlease enter the code below to verify your email address.',
-                style: TextStyle(fontSize: 12.5, height: 1.45, color: Colors.grey.shade700),
+                'Enter the 6-digit code sent to\n${widget.email}',
+                style: TextStyle(fontSize: 12.5, height: 1.45, color: muted),
               ),
-              const SizedBox(height: 18),
-
+              const SizedBox(height: 14),
               TextFormField(
                 controller: _otpCtrl,
                 keyboardType: TextInputType.number,
                 maxLength: 6,
                 textAlign: TextAlign.center,
-                style: const TextStyle(fontSize: 22, fontWeight: FontWeight.bold, letterSpacing: 8),
+                style: TextStyle(fontSize: 22, fontWeight: FontWeight.bold, letterSpacing: 8, color: headline),
                 decoration: InputDecoration(
-                  labelText: '6-Digit Verification Code',
+                  labelText: 'Verification code',
                   hintText: '• • • • • •',
                   counterText: '',
                   prefixIcon: const Icon(Icons.security_rounded, size: 20, color: AppColors.primary),
@@ -1322,7 +977,6 @@ class _EmailVerificationDialogState extends State<_EmailVerificationDialog> {
                   return null;
                 },
               ),
-
               Align(
                 alignment: Alignment.centerRight,
                 child: TextButton(
@@ -1330,7 +984,11 @@ class _EmailVerificationDialogState extends State<_EmailVerificationDialog> {
                   style: TextButton.styleFrom(visualDensity: VisualDensity.compact),
                   child: Text(
                     _canResend ? 'Resend Code' : 'Resend in ${_countdown}s',
-                    style: TextStyle(fontSize: 11.5, fontWeight: FontWeight.w600, color: _canResend ? AppColors.primary : Colors.grey),
+                    style: TextStyle(
+                      fontSize: 11.5,
+                      fontWeight: FontWeight.w600,
+                      color: _canResend ? AppColors.primary : muted,
+                    ),
                   ),
                 ),
               ),
@@ -1341,33 +999,35 @@ class _EmailVerificationDialogState extends State<_EmailVerificationDialog> {
       actions: [
         TextButton(
           onPressed: () => Navigator.pop(context),
-          child: const Text('Verify Later'),
+          child: const Text('Later'),
         ),
         ElevatedButton(
           style: ElevatedButton.styleFrom(
-            backgroundColor: AppColors.primaryDark,
-            foregroundColor: Colors.white,
-            shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(8)),
+            backgroundColor: AppTheme.primaryCtaBg(context),
+            foregroundColor: AppTheme.primaryCtaFg(context),
+            elevation: 0,
+            shape: const StadiumBorder(),
           ),
           onPressed: _isLoading
               ? null
               : () async {
                   if (!_formKey.currentState!.validate()) return;
                   setState(() => _isLoading = true);
-                  final ok = await widget.authCtrl.verifyEmailWithOtp(
-                    _otpCtrl.text,
-                  );
-                  setState(() => _isLoading = false);
+                  final ok = await widget.authCtrl.verifyEmailWithOtp(_otpCtrl.text);
+                  if (mounted) setState(() => _isLoading = false);
                   if (ok && context.mounted) {
                     Navigator.pop(context);
                   }
                 },
           child: _isLoading
-              ? const SizedBox(width: 16, height: 16, child: CircularProgressIndicator(color: Colors.white, strokeWidth: 2))
-              : const Text('Confirm Verification'),
+              ? SizedBox(
+                  width: 16,
+                  height: 16,
+                  child: CircularProgressIndicator(color: AppTheme.primaryCtaFg(context), strokeWidth: 2),
+                )
+              : const Text('Confirm'),
         ),
       ],
     );
   }
 }
-

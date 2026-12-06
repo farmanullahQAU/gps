@@ -17,6 +17,7 @@ class TeacherGoshwaraProfile {
   final String unionCouncil; // یونین کونسل / تحصیل (e.g. واڑی)
   final String district; // ضلع (e.g. دیر بالا)
   final String employmentType; // 'permanent' (مستقل) | 'fixed' (عارضی)
+  final bool isTeaching; // true = Teaching Staff (تدریسی), false = Non-Teaching Staff (غیر تدریسی)
   final int updatedAt;
   final int revision;
 
@@ -36,6 +37,7 @@ class TeacherGoshwaraProfile {
     this.unionCouncil = '',
     this.district = 'Dir Upper',
     this.employmentType = 'permanent',
+    this.isTeaching = true,
     this.updatedAt = 0,
     this.revision = 1,
   });
@@ -43,6 +45,9 @@ class TeacherGoshwaraProfile {
   bool get isPermanent => employmentType.toLowerCase() == 'permanent';
 
   factory TeacherGoshwaraProfile.fromRow(QueryRow row) {
+    final isTeachingRaw = row.data.containsKey('is_teaching')
+        ? row.readNullable<int>('is_teaching')
+        : 1;
     return TeacherGoshwaraProfile(
       userId: row.readNullable<String>('user_id') ?? '',
       fatherName: row.readNullable<String>('father_name') ?? '',
@@ -59,6 +64,7 @@ class TeacherGoshwaraProfile {
       unionCouncil: row.readNullable<String>('union_council') ?? '',
       district: row.readNullable<String>('district') ?? 'Dir Upper',
       employmentType: row.readNullable<String>('employment_type') ?? 'permanent',
+      isTeaching: (isTeachingRaw ?? 1) != 0,
       updatedAt: row.readNullable<int>('updated_at') ?? 0,
       revision: row.readNullable<int>('revision') ?? 1,
     );
@@ -80,6 +86,7 @@ class TeacherGoshwaraProfile {
         'union_council': unionCouncil,
         'district': district,
         'employment_type': employmentType,
+        'is_teaching': isTeaching ? 1 : 0,
         'updated_at': updatedAt,
         'revision': revision,
       };
@@ -100,6 +107,7 @@ class TeacherGoshwaraProfile {
     String? unionCouncil,
     String? district,
     String? employmentType,
+    bool? isTeaching,
     int? updatedAt,
     int? revision,
   }) {
@@ -119,6 +127,7 @@ class TeacherGoshwaraProfile {
       unionCouncil: unionCouncil ?? this.unionCouncil,
       district: district ?? this.district,
       employmentType: employmentType ?? this.employmentType,
+      isTeaching: isTeaching ?? this.isTeaching,
       updatedAt: updatedAt ?? this.updatedAt,
       revision: revision ?? this.revision,
     );

@@ -6,50 +6,66 @@ import '../../modules/auth/auth_controller.dart';
 import '../database/app_database.dart';
 import '../theme/app_theme.dart';
 
-/// Shared bottom sheet for choosing the active class (Kachi – Class 5).
+/// Shared Samsung One UI bottom sheet for choosing the active class (Kachi – Class 5).
 Future<void> showClassPickerSheet(BuildContext context, AttendanceController controller) async {
   await showModalBottomSheet(
     context: context,
-    backgroundColor: Colors.white,
+    backgroundColor: AppTheme.canvas(context),
     isScrollControlled: true,
     showDragHandle: true,
     shape: const RoundedRectangleBorder(
-      borderRadius: BorderRadius.vertical(top: Radius.circular(20)),
+      borderRadius: BorderRadius.vertical(top: Radius.circular(28)),
     ),
     builder: (ctx) {
+      final surfaceColor = AppTheme.surface(ctx);
+      final headlineColor = AppTheme.headline(ctx);
+      final mutedColor = AppTheme.muted(ctx);
+      final brandColor = AppTheme.brand(ctx);
+      final brandSoftBg = AppTheme.brandSoftBg(ctx);
+      final iconBg = AppTheme.iconTileBg(ctx);
+      final primaryCtaFg = AppTheme.primaryCtaFg(ctx);
+
       return SafeArea(
         child: ConstrainedBox(
           constraints: BoxConstraints(
-            maxHeight: MediaQuery.of(ctx).size.height * 0.75,
+            maxHeight: MediaQuery.of(ctx).size.height * 0.78,
           ),
           child: Padding(
-            padding: const EdgeInsets.fromLTRB(16, 0, 16, 12),
+            padding: const EdgeInsets.fromLTRB(16, 0, 16, 14),
             child: Obx(() {
               return Column(
                 mainAxisSize: MainAxisSize.min,
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
-                  Row(
-                    mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                    children: [
-                      const Text(
-                        'Select Class',
-                        style: TextStyle(fontSize: 16.5, fontWeight: FontWeight.w800, color: AppColors.textPrimary),
-                      ),
-                      Container(
-                        padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
-                        decoration: BoxDecoration(
-                          color: const Color(0xFFF1F5F9),
-                          borderRadius: BorderRadius.circular(12),
+                  Padding(
+                    padding: const EdgeInsets.symmetric(horizontal: 4),
+                    child: Row(
+                      mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                      children: [
+                        Text(
+                          'Select Class',
+                          style: TextStyle(
+                            fontSize: 18,
+                            fontWeight: FontWeight.w700,
+                            letterSpacing: -0.35,
+                            color: headlineColor,
+                          ),
                         ),
-                        child: Text(
-                          '${controller.classesList.length} Classes',
-                          style: const TextStyle(fontSize: 11, fontWeight: FontWeight.w700, color: AppColors.textSecondary),
+                        Container(
+                          padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
+                          decoration: BoxDecoration(
+                            color: surfaceColor,
+                            borderRadius: BorderRadius.circular(20),
+                          ),
+                          child: Text(
+                            '${controller.classesList.length} Classes',
+                            style: TextStyle(fontSize: 11.5, fontWeight: FontWeight.w600, color: mutedColor),
+                          ),
                         ),
-                      ),
-                    ],
+                      ],
+                    ),
                   ),
-                  const SizedBox(height: 12),
+                  const SizedBox(height: 14),
                   Flexible(
                     child: SingleChildScrollView(
                       child: Column(
@@ -64,90 +80,87 @@ Future<void> showClassPickerSheet(BuildContext context, AttendanceController con
                           final isMyClass = !isAdmin && (controller.classFormMasterIdMap[c.id] == user?.id);
 
                           return Container(
-                            margin: const EdgeInsets.only(bottom: 7),
+                            margin: const EdgeInsets.only(bottom: 10),
                             decoration: BoxDecoration(
-                              color: isSelected ? const Color(0xFFF8FAFC) : Colors.white,
-                              borderRadius: BorderRadius.circular(12),
-                              border: Border.all(
-                                color: isSelected ? AppColors.primary : AppColors.border,
-                                width: isSelected ? 1.6 : 1.0,
-                              ),
+                              color: surfaceColor,
+                              borderRadius: BorderRadius.circular(20),
+                              border: isSelected ? Border.all(color: brandColor, width: 1.8) : null,
                             ),
-                            child: InkWell(
-                              onTap: () async {
-                                Navigator.pop(ctx);
-                                await controller.switchClassById(c.id);
-                              },
-                              borderRadius: BorderRadius.circular(12),
-                              child: Padding(
-                                padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
-                                child: Row(
-                                  children: [
-                                    // Class Badge
-                                    Container(
-                                      width: 36,
-                                      height: 36,
-                                      alignment: Alignment.center,
-                                      decoration: BoxDecoration(
-                                        color: isSelected ? AppColors.primary : const Color(0xFFF1F5F9),
-                                        borderRadius: BorderRadius.circular(9),
-                                      ),
-                                      child: Text(
-                                        c.numericLevel == 0 ? 'K' : '${c.numericLevel}',
-                                        style: TextStyle(
-                                          fontSize: 13.5,
-                                          fontWeight: FontWeight.w900,
-                                          color: isSelected ? Colors.white : AppColors.textPrimary,
+                            clipBehavior: Clip.antiAlias,
+                            child: Material(
+                              color: Colors.transparent,
+                              child: InkWell(
+                                onTap: () async {
+                                  Navigator.pop(ctx);
+                                  await controller.switchClassById(c.id);
+                                },
+                                child: Padding(
+                                  padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
+                                  child: Row(
+                                    children: [
+                                      // Circular One UI Grade Badge
+                                      Container(
+                                        width: 42,
+                                        height: 42,
+                                        alignment: Alignment.center,
+                                        decoration: BoxDecoration(
+                                          color: isSelected ? brandColor : brandSoftBg,
+                                          shape: BoxShape.circle,
+                                        ),
+                                        child: Text(
+                                          c.numericLevel == 0 ? 'K' : '${c.numericLevel}',
+                                          style: TextStyle(
+                                            fontSize: 15,
+                                            fontWeight: FontWeight.w800,
+                                            color: isSelected ? primaryCtaFg : brandColor,
+                                          ),
                                         ),
                                       ),
-                                    ),
-                                    const SizedBox(width: 12),
-                                    // Title and Form Master
-                                    Expanded(
-                                      child: Column(
-                                        crossAxisAlignment: CrossAxisAlignment.start,
-                                        mainAxisSize: MainAxisSize.min,
-                                        children: [
-                                          Text(
-                                            c.name,
-                                            style: TextStyle(
-                                              fontSize: 14,
-                                              fontWeight: isSelected ? FontWeight.w800 : FontWeight.w700,
-                                              color: AppColors.textPrimary,
+                                      const SizedBox(width: 13),
+                                      // Title and Form Master
+                                      Expanded(
+                                        child: Column(
+                                          crossAxisAlignment: CrossAxisAlignment.start,
+                                          mainAxisSize: MainAxisSize.min,
+                                          children: [
+                                            Text(
+                                              c.name,
+                                              style: TextStyle(
+                                                fontSize: 15,
+                                                fontWeight: FontWeight.w700,
+                                                letterSpacing: -0.2,
+                                                color: isSelected ? brandColor : headlineColor,
+                                              ),
                                             ),
-                                          ),
-                                          const SizedBox(height: 2),
-                                          Text(
-                                            isMyClass ? 'Form Master: You' : 'Form Master: $fmName',
-                                            maxLines: 1,
-                                            overflow: TextOverflow.ellipsis,
-                                            style: TextStyle(
-                                              fontSize: 11.5,
-                                              color: isMyClass ? const Color(0xFF166534) : AppColors.textSecondary,
-                                              fontWeight: isMyClass ? FontWeight.w600 : FontWeight.normal,
+                                            const SizedBox(height: 2),
+                                            Text(
+                                              isMyClass ? 'Form Master: You' : 'Form Master: $fmName',
+                                              maxLines: 1,
+                                              overflow: TextOverflow.ellipsis,
+                                              style: TextStyle(
+                                                fontSize: 12,
+                                                color: isMyClass ? brandColor : mutedColor,
+                                                fontWeight: isMyClass ? FontWeight.w600 : FontWeight.w500,
+                                              ),
                                             ),
-                                          ),
-                                        ],
-                                      ),
-                                    ),
-                                    const SizedBox(width: 8),
-                                    // Notification badge for student count
-                                    Container(
-                                      padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3.5),
-                                      decoration: BoxDecoration(
-                                        color: count > 0 ? const Color(0xFFEFF6FF) : const Color(0xFFF1F5F9),
-                                        borderRadius: BorderRadius.circular(12),
-                                        border: Border.all(
-                                          color: count > 0 ? const Color(0xFFBFDBFE) : const Color(0xFFE2E8F0),
+                                          ],
                                         ),
                                       ),
-                                      child: Row(
-                                        mainAxisSize: MainAxisSize.min,
-                                        children: [
-                                          Icon(
-                                            Icons.people_outline_rounded,
-                                            size: 13,
-                                            color: count > 0 ? const Color(0xFF1E40AF) : AppColors.textMuted,
+                                      const SizedBox(width: 8),
+                                      // Clean borderless student count pill
+                                      Container(
+                                        padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 5),
+                                        decoration: BoxDecoration(
+                                          color: count > 0 ? brandSoftBg : iconBg,
+                                          borderRadius: BorderRadius.circular(20),
+                                        ),
+                                        child: Row(
+                                          mainAxisSize: MainAxisSize.min,
+                                          children: [
+                                            Icon(
+                                              Icons.people_outline_rounded,
+                                              size: 13.5,
+                                            color: count > 0 ? brandColor : mutedColor,
                                           ),
                                           const SizedBox(width: 4),
                                           Text(
@@ -155,7 +168,7 @@ Future<void> showClassPickerSheet(BuildContext context, AttendanceController con
                                             style: TextStyle(
                                               fontSize: 11,
                                               fontWeight: FontWeight.w800,
-                                              color: count > 0 ? const Color(0xFF1E40AF) : AppColors.textMuted,
+                                              color: count > 0 ? brandColor : mutedColor,
                                             ),
                                           ),
                                         ],
@@ -163,11 +176,12 @@ Future<void> showClassPickerSheet(BuildContext context, AttendanceController con
                                     ),
                                     if (isSelected) ...[
                                       const SizedBox(width: 6),
-                                      const Icon(Icons.check_circle_rounded, color: AppColors.primary, size: 18),
+                                      Icon(Icons.check_circle_rounded, color: brandColor, size: 18),
                                     ],
                                   ],
                                 ),
                               ),
+                            ),
                             ),
                           );
                         }).toList(),
@@ -216,12 +230,21 @@ Future<void> showAssignFormMasterSheet(BuildContext context, ClassesData cls) as
 
   await showModalBottomSheet(
     context: context,
-    backgroundColor: Colors.white,
+    backgroundColor: AppTheme.surface(context),
     isScrollControlled: true,
     shape: const RoundedRectangleBorder(
       borderRadius: BorderRadius.vertical(top: Radius.circular(20)),
     ),
     builder: (ctx) {
+      final surfaceColor = AppTheme.surface(ctx);
+      final bentoBorder = AppTheme.bentoBorder(ctx);
+      final headlineColor = AppTheme.headline(ctx);
+      final mutedColor = AppTheme.muted(ctx);
+      final brandColor = AppTheme.brand(ctx);
+      final brandSoftBg = AppTheme.brandSoftBg(ctx);
+      final iconBg = AppTheme.iconTileBg(ctx);
+      final primaryCtaFg = AppTheme.primaryCtaFg(ctx);
+
       return StatefulBuilder(
         builder: (context, setModalState) {
           return SafeArea(
@@ -266,7 +289,7 @@ Future<void> showAssignFormMasterSheet(BuildContext context, ClassesData cls) as
                           height: 4,
                           margin: const EdgeInsets.only(bottom: 12),
                           decoration: BoxDecoration(
-                            color: const Color(0xFFCBD5E1),
+                            color: bentoBorder,
                             borderRadius: BorderRadius.circular(2),
                           ),
                         ),
@@ -280,15 +303,15 @@ Future<void> showAssignFormMasterSheet(BuildContext context, ClassesData cls) as
                             height: 38,
                             alignment: Alignment.center,
                             decoration: BoxDecoration(
-                              color: AppColors.primaryDark,
+                              color: brandColor,
                               borderRadius: BorderRadius.circular(10),
                             ),
                             child: Text(
                               cls.numericLevel == 0 ? 'K' : '${cls.numericLevel}',
-                              style: const TextStyle(
+                              style: TextStyle(
                                 fontSize: 15,
                                 fontWeight: FontWeight.w900,
-                                color: Colors.white,
+                                color: primaryCtaFg,
                               ),
                             ),
                           ),
@@ -299,17 +322,17 @@ Future<void> showAssignFormMasterSheet(BuildContext context, ClassesData cls) as
                               children: [
                                 Text(
                                   'Assign Form Master • ${cls.name}',
-                                  style: const TextStyle(
+                                  style: TextStyle(
                                     fontSize: 15,
                                     fontWeight: FontWeight.w800,
-                                    color: AppColors.textPrimary,
+                                    color: headlineColor,
                                   ),
                                 ),
                                 Text(
                                   '$enrolledCount Enrolled Students • Select in-charge teacher',
-                                  style: const TextStyle(
+                                  style: TextStyle(
                                     fontSize: 11.5,
-                                    color: AppColors.textSecondary,
+                                    color: mutedColor,
                                   ),
                                 ),
                               ],
@@ -318,15 +341,16 @@ Future<void> showAssignFormMasterSheet(BuildContext context, ClassesData cls) as
                           Container(
                             padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3.5),
                             decoration: BoxDecoration(
-                              color: const Color(0xFFF1F5F9),
+                              color: iconBg,
                               borderRadius: BorderRadius.circular(8),
+                              border: Border.all(color: bentoBorder),
                             ),
                             child: Text(
                               '${teachers.length} Staff',
-                              style: const TextStyle(
+                              style: TextStyle(
                                 fontSize: 10.5,
                                 fontWeight: FontWeight.w800,
-                                color: AppColors.textSecondary,
+                                color: mutedColor,
                               ),
                             ),
                           ),
@@ -336,22 +360,26 @@ Future<void> showAssignFormMasterSheet(BuildContext context, ClassesData cls) as
                       if (teachers.length > 4) ...[
                         const SizedBox(height: 10),
                         TextField(
-                          style: const TextStyle(fontSize: 12.5, fontWeight: FontWeight.w600),
+                          style: TextStyle(fontSize: 12.5, fontWeight: FontWeight.w600, color: headlineColor),
                           decoration: InputDecoration(
                             hintText: 'Search teacher by name or designation...',
-                            hintStyle: const TextStyle(fontSize: 12, color: AppColors.textMuted),
-                            prefixIcon: const Icon(Icons.search_rounded, size: 18, color: AppColors.primaryDark),
+                            hintStyle: TextStyle(fontSize: 12, color: mutedColor),
+                            prefixIcon: Icon(Icons.search_rounded, size: 18, color: brandColor),
                             isDense: true,
                             contentPadding: const EdgeInsets.symmetric(horizontal: 10, vertical: 9),
                             filled: true,
-                            fillColor: const Color(0xFFF8FAFC),
+                            fillColor: iconBg,
                             border: OutlineInputBorder(
                               borderRadius: BorderRadius.circular(10),
-                              borderSide: const BorderSide(color: AppColors.border),
+                              borderSide: BorderSide(color: bentoBorder),
                             ),
                             enabledBorder: OutlineInputBorder(
                               borderRadius: BorderRadius.circular(10),
-                              borderSide: const BorderSide(color: AppColors.border),
+                              borderSide: BorderSide(color: bentoBorder),
+                            ),
+                            focusedBorder: OutlineInputBorder(
+                              borderRadius: BorderRadius.circular(10),
+                              borderSide: BorderSide(color: brandColor, width: 1.5),
                             ),
                           ),
                           onChanged: (v) => setModalState(() => searchQuery = v),
@@ -359,7 +387,7 @@ Future<void> showAssignFormMasterSheet(BuildContext context, ClassesData cls) as
                       ],
 
                       const SizedBox(height: 10),
-                      const Divider(height: 1, color: Color(0xFFE2E8F0)),
+                      Divider(height: 1, color: bentoBorder),
                       const SizedBox(height: 8),
 
                       // Compact Faculty List
@@ -378,7 +406,7 @@ Future<void> showAssignFormMasterSheet(BuildContext context, ClassesData cls) as
                             final assignedClasses = assignedClassesByTeacher[t.id] ?? const [];
 
                             return Material(
-                              color: isAssigned ? const Color(0xFFF0FDF4) : Colors.white,
+                              color: isAssigned ? brandSoftBg : surfaceColor,
                               borderRadius: BorderRadius.circular(11),
                               child: InkWell(
                                 borderRadius: BorderRadius.circular(11),
@@ -396,7 +424,7 @@ Future<void> showAssignFormMasterSheet(BuildContext context, ClassesData cls) as
                                   decoration: BoxDecoration(
                                     borderRadius: BorderRadius.circular(11),
                                     border: Border.all(
-                                      color: isAssigned ? AppColors.primary : const Color(0xFFE2E8F0),
+                                      color: isAssigned ? brandColor : bentoBorder,
                                       width: isAssigned ? 1.5 : 1.0,
                                     ),
                                   ),
@@ -409,9 +437,10 @@ Future<void> showAssignFormMasterSheet(BuildContext context, ClassesData cls) as
                                         alignment: Alignment.center,
                                         decoration: BoxDecoration(
                                           color: isAssigned
-                                              ? AppColors.primaryDark
-                                              : (isHT ? const Color(0xFFFEF3C7) : const Color(0xFFF1F5F9)),
+                                              ? brandColor
+                                              : (isHT ? const Color(0xFFFEF3C7) : iconBg),
                                           borderRadius: BorderRadius.circular(9),
+                                          border: isAssigned ? null : Border.all(color: bentoBorder),
                                         ),
                                         child: Text(
                                           initials,
@@ -419,8 +448,8 @@ Future<void> showAssignFormMasterSheet(BuildContext context, ClassesData cls) as
                                             fontSize: 12,
                                             fontWeight: FontWeight.w900,
                                             color: isAssigned
-                                                ? Colors.white
-                                                : (isHT ? const Color(0xFFB45309) : AppColors.primaryDark),
+                                                ? primaryCtaFg
+                                                : (isHT ? const Color(0xFFB45309) : brandColor),
                                           ),
                                         ),
                                       ),
@@ -439,7 +468,7 @@ Future<void> showAssignFormMasterSheet(BuildContext context, ClassesData cls) as
                                                     style: TextStyle(
                                                       fontSize: 13,
                                                       fontWeight: FontWeight.w800,
-                                                      color: isAssigned ? AppColors.primaryDark : AppColors.textPrimary,
+                                                      color: isAssigned ? brandColor : headlineColor,
                                                     ),
                                                   ),
                                                 ),
@@ -447,7 +476,7 @@ Future<void> showAssignFormMasterSheet(BuildContext context, ClassesData cls) as
                                                 Container(
                                                   padding: const EdgeInsets.symmetric(horizontal: 5.5, vertical: 1.5),
                                                   decoration: BoxDecoration(
-                                                    color: isHT ? const Color(0xFFFEF3C7) : const Color(0xFFEFF6FF),
+                                                    color: isHT ? const Color(0xFFFEF3C7) : brandSoftBg,
                                                     borderRadius: BorderRadius.circular(5),
                                                   ),
                                                   child: Text(
@@ -455,7 +484,7 @@ Future<void> showAssignFormMasterSheet(BuildContext context, ClassesData cls) as
                                                     style: TextStyle(
                                                       fontSize: 9,
                                                       fontWeight: FontWeight.w800,
-                                                      color: isHT ? const Color(0xFFB45309) : const Color(0xFF1D4ED8),
+                                                      color: isHT ? const Color(0xFFB45309) : brandColor,
                                                     ),
                                                   ),
                                                 ),
@@ -471,7 +500,7 @@ Future<void> showAssignFormMasterSheet(BuildContext context, ClassesData cls) as
                                               style: TextStyle(
                                                 fontSize: 11,
                                                 fontWeight: assignedClasses.isNotEmpty ? FontWeight.w600 : FontWeight.normal,
-                                                color: isAssigned ? const Color(0xFF166534) : AppColors.textSecondary,
+                                                color: isAssigned ? brandColor : mutedColor,
                                               ),
                                             ),
                                           ],
@@ -482,20 +511,20 @@ Future<void> showAssignFormMasterSheet(BuildContext context, ClassesData cls) as
                                         Container(
                                           padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
                                           decoration: BoxDecoration(
-                                            color: AppColors.primaryDark,
+                                            color: brandColor,
                                             borderRadius: BorderRadius.circular(7),
                                           ),
-                                          child: const Row(
+                                          child: Row(
                                             mainAxisSize: MainAxisSize.min,
                                             children: [
-                                              Icon(Icons.check_rounded, size: 13, color: Colors.white),
-                                              SizedBox(width: 3),
+                                              Icon(Icons.check_rounded, size: 13, color: primaryCtaFg),
+                                              const SizedBox(width: 3),
                                               Text(
                                                 'Assigned',
                                                 style: TextStyle(
                                                   fontSize: 10.5,
                                                   fontWeight: FontWeight.w800,
-                                                  color: Colors.white,
+                                                  color: primaryCtaFg,
                                                 ),
                                               ),
                                             ],
@@ -505,16 +534,16 @@ Future<void> showAssignFormMasterSheet(BuildContext context, ClassesData cls) as
                                         Container(
                                           padding: const EdgeInsets.symmetric(horizontal: 9, vertical: 4.5),
                                           decoration: BoxDecoration(
-                                            color: const Color(0xFFF8FAFC),
+                                            color: iconBg,
                                             borderRadius: BorderRadius.circular(7),
-                                            border: Border.all(color: const Color(0xFFCBD5E1)),
+                                            border: Border.all(color: bentoBorder),
                                           ),
-                                          child: const Text(
+                                          child: Text(
                                             'Assign',
                                             style: TextStyle(
                                               fontSize: 11,
                                               fontWeight: FontWeight.w800,
-                                              color: AppColors.primaryDark,
+                                              color: brandColor,
                                             ),
                                           ),
                                         ),

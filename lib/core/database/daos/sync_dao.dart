@@ -8,7 +8,9 @@ part 'sync_dao.g.dart';
 class SyncDao extends DatabaseAccessor<AppDatabase> with _$SyncDaoMixin {
   SyncDao(super.db);
 
-  // Enqueue a local mutation into sync queue (can be called inside an existing transaction)
+  // Enqueue a local mutation into sync queue with automatic outbox compaction:
+  // If a pending/failed mutation already exists for the same (targetTable, recordId)
+  // or idempotencyKey, coalesce into a single latest-state row to minimize D1 writes.
   Future<void> enqueue({
     required String targetTable,
     required String recordId,
@@ -19,18 +21,30 @@ class SyncDao extends DatabaseAccessor<AppDatabase> with _$SyncDaoMixin {
   }) async {
     final now = DateTime.now().millisecondsSinceEpoch;
 
-    final existing = await (select(syncQueue)
+    final existingByKey = await (select(syncQueue)
           ..where((t) => t.idempotencyKey.equals(idempotencyKey)))
         .getSingleOrNull();
 
-    if (existing != null) {
-      await (update(syncQueue)..where((t) => t.id.equals(existing.id))).write(
+    final existingPendingForRecord = existingByKey ??
+        await (select(syncQueue)
+              ..where((t) =>
+                  t.targetTable.equals(targetTable) &
+                  t.recordId.equals(recordId) &
+                  (t.status.equals('pending') | t.status.equals('failed')))
+              ..orderBy([(t) => OrderingTerm.desc(t.createdAt)])
+              ..limit(1))
+            .getSingleOrNull();
+
+    if (existingPendingForRecord != null) {
+      await (update(syncQueue)..where((t) => t.id.equals(existingPendingForRecord.id))).write(
         SyncQueueCompanion(
           operation: Value(operation),
           payloadJson: Value(payloadJson),
+          idempotencyKey: Value(idempotencyKey),
           clientRevision: Value(clientRevision),
           createdAt: Value(now),
           status: const Value('pending'),
+          retryCount: const Value(0),
           errorMessage: const Value(null),
         ),
       );

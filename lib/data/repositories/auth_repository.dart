@@ -204,12 +204,52 @@ class AuthRepository {
 
   /// Verifies a plain text PIN against a stored hash (supports salted hash and legacy plaintext '1234')
   static bool verifyPin({required String inputPin, required String storedHash}) {
+    if (storedHash.isEmpty) return false;
     if (storedHash.startsWith('sha256:')) {
       final computed = hashPin(inputPin);
       return computed == storedHash;
     }
-    // Backward compatibility for existing plaintext 4-digit PINs and default '1234'
+    // Backward compatibility for existing plaintext 4-digit PINs
     return inputPin == storedHash;
+  }
+
+  /// Salted SHA-256 verifier for offline password sign-in on this device
+  static String _hashOfflinePassword(String userId, String password) {
+    const salt = 'kpk_primary_school_offline_pw_2026';
+    final bytes = utf8.encode('$salt:$userId:$password');
+    return 'sha256:${sha256.convert(bytes).toString()}';
+  }
+
+  Future<void> _saveOfflinePasswordVerifier(String userId, String password) async {
+    if (userId.isEmpty || password.isEmpty) return;
+    final prefs = await SharedPreferences.getInstance();
+    await prefs.setString('offline_pw_$userId', _hashOfflinePassword(userId, password));
+  }
+
+  Future<void> _verifyOfflineCredentials({
+    required User localUser,
+    String? password,
+    String? pin,
+  }) async {
+    if (pin != null && pin.isNotEmpty) {
+      final stored = localUser.pinCodeHash ?? '';
+      if (!verifyPin(inputPin: pin, storedHash: stored)) {
+        throw Exception('Invalid PIN. Please verify your 4-digit PIN.');
+      }
+      return;
+    }
+    if (password != null && password.isNotEmpty) {
+      final prefs = await SharedPreferences.getInstance();
+      final storedVerifier = prefs.getString('offline_pw_${localUser.id}');
+      if (storedVerifier == null || storedVerifier.isEmpty) {
+        throw Exception('Please connect to the internet once to verify your password on this device.');
+      }
+      if (storedVerifier != _hashOfflinePassword(localUser.id, password)) {
+        throw Exception('Invalid credentials. Please verify your password.');
+      }
+      return;
+    }
+    throw Exception('Please enter your password or 4-digit PIN to sign in offline.');
   }
 
   String baseUrl = 'https://api.maktabflow.com'; // Cloudflare Production API
@@ -321,6 +361,10 @@ class AuthRepository {
     // Write sensitive token to flutter_secure_storage
     try {
       await _secureStorage.write(key: _prefTokenKey, value: token);
+      // Also preserve real JWT for biometric re-unlock after logout
+      if (token.isNotEmpty && !token.startsWith('biometric_token_') && token.contains('.')) {
+        await _secureStorage.write(key: _prefBiometricTokenKey, value: token);
+      }
     } catch (_) {}
 
     final prefs = await SharedPreferences.getInstance();
@@ -329,6 +373,44 @@ class AuthRepository {
     await prefs.setString(_prefUserKey, jsonEncode(user.toJson()));
     await prefs.setString(_prefSchoolKey, jsonEncode(school));
     await prefs.setInt(_prefLastAuthEpochKey, DateTime.now().millisecondsSinceEpoch);
+    if (user.isEmailVerified) {
+      await prefs.setBool('verified_uid_${user.id}', true);
+      final lowerEmail = user.email.trim().toLowerCase();
+      if (lowerEmail.isNotEmpty) {
+        await prefs.setBool('verified_email_$lowerEmail', true);
+      }
+    }
+  }
+
+  /// Checks whether this user or email was previously verified on this device.
+  Future<bool> isLocallyVerifiedEmail(String userId, String? email) async {
+    final prefs = await SharedPreferences.getInstance();
+    if (prefs.getBool('verified_uid_$userId') == true) return true;
+    final lowerEmail = (email ?? '').trim().toLowerCase();
+    if (lowerEmail.isNotEmpty && prefs.getBool('verified_email_$lowerEmail') == true) {
+      return true;
+    }
+    return false;
+  }
+
+  static const _prefBiometricTokenKey = 'biometric_jwt_token';
+
+  /// Retrieves the hardware-encrypted real JWT saved for biometric unlock.
+  Future<String?> getBiometricJwtToken() async {
+    try {
+      final token = await _secureStorage.read(key: _prefBiometricTokenKey);
+      if (token != null && token.isNotEmpty && !token.startsWith('biometric_token_')) {
+        return token;
+      }
+    } catch (_) {}
+    return null;
+  }
+
+  /// Clears biometric JWT when biometric login is explicitly disabled.
+  Future<void> clearBiometricJwtToken() async {
+    try {
+      await _secureStorage.delete(key: _prefBiometricTokenKey);
+    } catch (_) {}
   }
 
   // Clear user session without wiping local database
@@ -411,8 +493,9 @@ class AuthRepository {
     final aEmail = (adminEmail?.trim() ?? '').toLowerCase();
     final aPin = (adminPin != null && adminPin.trim().length == 4) ? adminPin.trim() : '1234';
 
+    http.Response? response;
     try {
-      final response = await http
+      response = await http
           .post(
             Uri.parse('$baseUrl/api/v1/auth/register-school'),
             headers: {'Content-Type': 'application/json'},
@@ -432,8 +515,12 @@ class AuthRepository {
             }),
           )
           .timeout(const Duration(seconds: 8));
+    } catch (_) {
+      // Genuine network failure / timeout — proceed below to offline fallback
+    }
 
-      if (response.statusCode == 200) {
+    if (response != null) {
+      if (response.statusCode == 200 || response.statusCode == 201) {
         final data = jsonDecode(response.body);
         final isPending = data['pendingApproval'] == true;
         final msg = data['message'] as String? ?? 'School registration submitted.';
@@ -463,34 +550,29 @@ class AuthRepository {
           schoolCode: sCode,
         );
       } else {
-        final err = jsonDecode(response.body)['error'] ?? 'Registration failed';
+        Map<String, dynamic> resJson = {};
+        try {
+          resJson = jsonDecode(response.body) as Map<String, dynamic>;
+        } catch (_) {}
+        final err = resJson['error']?.toString() ?? 'Registration failed (${response.statusCode})';
         throw Exception(err);
       }
-    } catch (e) {
-      if (e is Exception && e.toString().contains('already registered')) {
-        rethrow;
-      }
-      final errStr = e.toString().replaceAll('Exception: ', '');
-      if (errStr.contains('required') || errStr.contains('Registration failed')) {
-        rethrow;
-      }
-
-      // Offline fallback: when no internet connection is available in remote areas,
-      // create the school, head teacher admin, and standard primary classes locally in SQLite.
-      return await _saveSchoolToLocalDb(
-        schoolName: sName,
-        schoolCode: sCode,
-        adminName: aName,
-        adminPhone: aPhone,
-        adminEmail: aEmail,
-        adminPassword: adminPassword,
-        adminPin: aPin,
-        district: district?.trim() ?? 'Peshawar',
-        tehsil: tehsil?.trim() ?? 'City Peshawar',
-        circleOffice: circleOffice?.trim() ?? '',
-        isOfflineMode: true,
-      );
     }
+
+    // Offline fallback: only reached when no internet connection is available in remote areas.
+    return await _saveSchoolToLocalDb(
+      schoolName: sName,
+      schoolCode: sCode,
+      adminName: aName,
+      adminPhone: aPhone,
+      adminEmail: aEmail,
+      adminPassword: adminPassword,
+      adminPin: aPin,
+      district: district?.trim() ?? 'Peshawar',
+      tehsil: tehsil?.trim() ?? 'City Peshawar',
+      circleOffice: circleOffice?.trim() ?? '',
+      isOfflineMode: true,
+    );
   }
 
   Future<SchoolRegistrationResult> _saveSchoolToLocalDb({
@@ -516,6 +598,19 @@ class AuthRepository {
         ? remoteAdminId
         : 'usr_admin_${schoolCode.toLowerCase()}';
     final email = adminEmail;
+
+    if (isOfflineMode) {
+      final allSchools = await db.select(db.schools).get();
+      if (allSchools.any((s) => s.code.trim().toUpperCase() == schoolCode.toUpperCase())) {
+        throw Exception('School with Code "$schoolCode" is already registered on this device.');
+      }
+      if (email.isNotEmpty) {
+        final allUsers = await db.select(db.users).get();
+        if (allUsers.any((u) => (u.email ?? '').trim().toLowerCase() == email.toLowerCase())) {
+          throw Exception('The email "$email" is already registered on this device. Please sign in with your existing account or use a different email.');
+        }
+      }
+    }
 
     // 1. School record
     await db.into(db.schools).insertOnConflictUpdate(
@@ -558,21 +653,26 @@ class AuthRepository {
             email: Value(email),
             phone: Value(adminPhone),
             role: 'admin',
-            pinCodeHash: Value(adminPin),
+            pinCodeHash: Value(hashPin(adminPin)),
             designation: const Value('Head Teacher'),
             createdAt: now,
             updatedAt: now,
           ),
         );
 
-    // 4. KPK Primary Classes (Kachi, Class 1 to Class 5)
+    if (adminPassword != null && adminPassword.isNotEmpty) {
+      await _saveOfflinePasswordVerifier(adminId, adminPassword);
+    }
+
+    // 4. Default Primary Classes (NURSERY, KG, Grade 1 to Grade 5)
     final kpkClasses = [
-      {'id': 'cls_${schoolCode.toLowerCase()}_kachi', 'name': 'Class Kachi (کچی)', 'level': 0},
-      {'id': 'cls_${schoolCode.toLowerCase()}_1', 'name': 'Class Pakki / 1st (پکی)', 'level': 1},
-      {'id': 'cls_${schoolCode.toLowerCase()}_2', 'name': 'Class 2nd (دوم)', 'level': 2},
-      {'id': 'cls_${schoolCode.toLowerCase()}_3', 'name': 'Class 3rd (سوم)', 'level': 3},
-      {'id': 'cls_${schoolCode.toLowerCase()}_4', 'name': 'Class 4th (چہارم)', 'level': 4},
-      {'id': 'cls_${schoolCode.toLowerCase()}_5', 'name': 'Class 5th (پنجم)', 'level': 5},
+      {'id': 'cls_${schoolCode.toLowerCase()}_nursery', 'name': 'NURSERY', 'level': 0},
+      {'id': 'cls_${schoolCode.toLowerCase()}_kg', 'name': 'KG', 'level': 1},
+      {'id': 'cls_${schoolCode.toLowerCase()}_1', 'name': 'Grade 1', 'level': 2},
+      {'id': 'cls_${schoolCode.toLowerCase()}_2', 'name': 'Grade 2', 'level': 3},
+      {'id': 'cls_${schoolCode.toLowerCase()}_3', 'name': 'Grade 3', 'level': 4},
+      {'id': 'cls_${schoolCode.toLowerCase()}_4', 'name': 'Grade 4', 'level': 5},
+      {'id': 'cls_${schoolCode.toLowerCase()}_5', 'name': 'Grade 5', 'level': 6},
     ];
 
     for (final c in kpkClasses) {
@@ -711,6 +811,9 @@ class AuthRepository {
               ),
             );
 
+        if (password != null && password.isNotEmpty) {
+          await _saveOfflinePasswordVerifier(user.id, password);
+        }
         await saveSession(token: token, user: user, school: school);
         return user;
       } else {
@@ -792,6 +895,7 @@ class AuthRepository {
           for (final u in matchingUsers) {
             final s = await (db.select(db.schools)..where((t) => t.id.equals(u.schoolId))).getSingleOrNull();
             if (s != null && s.code.toUpperCase() == targetCode) {
+              await _verifyOfflineCredentials(localUser: u, password: password, pin: pin);
               return _createSessionForLocalUser(u);
             }
           }
@@ -814,6 +918,7 @@ class AuthRepository {
         }
 
         // Single school match:
+        await _verifyOfflineCredentials(localUser: matchingUsers.first, password: password, pin: pin);
         return _createSessionForLocalUser(matchingUsers.first);
       }
 
@@ -824,6 +929,7 @@ class AuthRepository {
 
   Future<UserModel> _createSessionForLocalUser(User localUser) async {
     final school = await (db.select(db.schools)..where((t) => t.id.equals(localUser.schoolId))).getSingleOrNull();
+    final verified = await isLocallyVerifiedEmail(localUser.id, localUser.email);
     final model = UserModel(
       id: localUser.id,
       schoolId: localUser.schoolId,
@@ -835,6 +941,7 @@ class AuthRepository {
       avatarUrl: localUser.avatarUrl,
       cnic: localUser.cnic,
       designation: localUser.designation,
+      isEmailVerified: verified,
     );
 
     await saveSession(

@@ -5,6 +5,7 @@ import 'package:shared_preferences/shared_preferences.dart';
 import '../../core/database/app_database.dart';
 import '../../core/database/daos/sync_dao.dart';
 import '../../core/services/cloud_storage_service.dart';
+import '../../core/utils/api_logger.dart';
 import 'auth_repository.dart';
 
 enum SyncStatus { idle, syncing, success, offline, error }
@@ -210,7 +211,18 @@ class SyncRepository {
                   }
                 }
               } else {
-                await syncDao.markFailed(qId, p['error'] ?? 'Unknown sync failure');
+                final errMsg = (p['error'] ?? 'Unknown sync failure').toString();
+                final orig = pendingById[qId];
+                final isMissingOptionalTable =
+                    orig?.targetTable == 'teacher_goshwara_profiles' &&
+                    errMsg.toLowerCase().contains('no such table');
+                if (isMissingOptionalTable) {
+                  // Backend D1 hasn't added teacher_goshwara_profiles yet; keep local SQLite copy
+                  // and clear from outbox so users don't see a permanent sync error.
+                  syncedIds.add(qId);
+                } else {
+                  await syncDao.markFailed(qId, errMsg);
+                }
               }
             }
           }
@@ -220,18 +232,31 @@ class SyncRepository {
             totalSynced += syncedIds.length;
           }
         } else {
-          throw Exception('Server rejected sync: ${response.statusCode}');
+          ApiLogger.logHttpError('POST', Uri.parse('$baseUrl/api/v1/sync/push'), response, tag: 'SYNC PUSH');
+          final status = response.statusCode;
+          final isTransientHttp = status == 401 || status == 408 || status == 429 || status >= 500;
+          if (!isTransientHttp) {
+            for (final item in pending) {
+              await syncDao.markFailed(item.id, 'HTTP $status: ${response.body}');
+            }
+          }
+          throw Exception('Server rejected sync (HTTP $status)');
         }
       } catch (e) {
+        ApiLogger.logException('POST', Uri.parse('$baseUrl/api/v1/sync/push'), e, tag: 'SYNC PUSH');
         final errStr = e.toString().toLowerCase();
-        final isNetworkError = errStr.contains('socketexception') ||
+        final isTransient = errStr.contains('socketexception') ||
             errStr.contains('timeoutexception') ||
             errStr.contains('clientexception') ||
             errStr.contains('failed host lookup') ||
             errStr.contains('connection refused') ||
-            errStr.contains('network is unreachable');
+            errStr.contains('network is unreachable') ||
+            errStr.contains('http 401') ||
+            errStr.contains('http 408') ||
+            errStr.contains('http 429') ||
+            errStr.contains('http 5');
 
-        if (!isNetworkError) {
+        if (!isTransient && !errStr.contains('server rejected sync')) {
           for (final item in pending) {
             await syncDao.markFailed(item.id, e.toString());
           }
@@ -254,7 +279,10 @@ class SyncRepository {
 
     final prefs = await SharedPreferences.getInstance();
     final cursorKey = 'sync_pull_cursor_$schoolId';
-    final sinceTimestamp = forceFull ? 0 : (prefs.getInt(cursorKey) ?? 0);
+    final rawCursor = forceFull ? 0 : (prefs.getInt(cursorKey) ?? 0);
+    // 5-second overlap window prevents missing concurrent writes or minor clock skew
+    // (safe & idempotent because merges use insertOnConflictUpdate / revision checks).
+    final sinceTimestamp = rawCursor > 5000 ? rawCursor - 5000 : 0;
 
     try {
       final response = await http
@@ -668,8 +696,8 @@ class SyncRepository {
             final g = raw as Map<String, dynamic>;
             await db.customStatement('''
               INSERT INTO teacher_goshwara_profiles
-                (user_id, father_name, personal_no, dob, academic_qualification, professional_qualification, appointment_date, transfer_in_date, current_bps, bps_award_date, basic_pay, village, union_council, district, employment_type, updated_at, revision)
-              VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                (user_id, father_name, personal_no, dob, academic_qualification, professional_qualification, appointment_date, transfer_in_date, current_bps, bps_award_date, basic_pay, village, union_council, district, employment_type, is_teaching, updated_at, revision)
+              VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
               ON CONFLICT(user_id) DO UPDATE SET
                 father_name = excluded.father_name,
                 personal_no = excluded.personal_no,
@@ -685,6 +713,7 @@ class SyncRepository {
                 union_council = excluded.union_council,
                 district = excluded.district,
                 employment_type = excluded.employment_type,
+                is_teaching = excluded.is_teaching,
                 updated_at = excluded.updated_at,
                 revision = excluded.revision
               WHERE excluded.revision >= teacher_goshwara_profiles.revision
@@ -704,6 +733,7 @@ class SyncRepository {
               (g['union_council'] ?? '').toString(),
               (g['district'] ?? '').toString(),
               (g['employment_type'] ?? 'permanent').toString(),
+              (g['is_teaching'] == 0 || g['is_teaching'] == false) ? 0 : 1,
               int.tryParse(g['updated_at']?.toString() ?? '0') ?? 0,
               int.tryParse(g['revision']?.toString() ?? '1') ?? 1,
             ]);

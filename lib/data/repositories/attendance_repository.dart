@@ -1,8 +1,11 @@
+import 'dart:async';
 import 'dart:convert';
 import 'package:drift/drift.dart';
+import 'package:http/http.dart' as http;
 import '../../core/database/app_database.dart';
 import '../../core/database/daos/attendance_dao.dart';
 import '../../core/database/daos/sync_dao.dart';
+import '../../core/utils/api_logger.dart';
 import '../../core/utils/idempotency.dart';
 import 'sync_repository.dart';
 
@@ -451,18 +454,32 @@ class AttendanceRepository {
       );
 
       if (decision == 'approved') {
-        await markAttendance(
-          schoolId: request.schoolId,
-          studentId: request.studentId,
-          classId: request.classId,
-          sectionId: request.sectionId,
-          date: request.date,
-          status: request.proposedStatus,
-          markedByUserId: reviewedByUserId,
-          markingMethod: 'manual',
-          remarks: 'Approved Correction: ${request.reason}',
-          editReason: 'Head Teacher Approved Correction (${request.reason})',
-        );
+        final isReopenReq = request.proposedStatus == 'reopen_register' ||
+            request.studentId == '__reopen_register__';
+        if (isReopenReq) {
+          await updateSessionStatus(
+            schoolId: request.schoolId,
+            classId: request.classId,
+            sectionId: request.sectionId,
+            date: request.date,
+            status: 'draft',
+            userId: reviewedByUserId,
+            notes: 'Reopen approved for ${request.requestedByName}: ${request.reason}',
+          );
+        } else {
+          await markAttendance(
+            schoolId: request.schoolId,
+            studentId: request.studentId,
+            classId: request.classId,
+            sectionId: request.sectionId,
+            date: request.date,
+            status: request.proposedStatus,
+            markedByUserId: reviewedByUserId,
+            markingMethod: 'manual',
+            remarks: 'Approved Correction: ${request.reason}',
+            editReason: 'Head Teacher Approved Correction (${request.reason})',
+          );
+        }
       }
     });
 
@@ -499,5 +516,80 @@ class AttendanceRepository {
       startDate: startDate,
       endDate: endDate,
     );
+  }
+
+  /// Fetches pending or reviewed student leave requests submitted by parents
+  Future<List<Map<String, dynamic>>> getLeaveRequests({
+    required String schoolId,
+    String? classId,
+    String? date,
+    String status = 'pending',
+  }) async {
+    try {
+      final token = await (syncRepository?.authRepository.getAuthToken());
+      final baseUrl = syncRepository?.baseUrl ?? 'https://api.maktabflow.com';
+      final queryParams = <String, String>{
+        'status': status,
+      };
+      if (classId != null && classId.isNotEmpty) queryParams['classId'] = classId;
+      if (date != null && date.isNotEmpty) queryParams['date'] = date;
+
+      final uri = Uri.parse('$baseUrl/api/v1/teachers/leave-requests').replace(queryParameters: queryParams);
+      final res = await http.get(
+        uri,
+        headers: {
+          'Content-Type': 'application/json',
+          if (token != null) 'Authorization': 'Bearer $token',
+        },
+      ).timeout(const Duration(seconds: 15));
+
+      if (res.statusCode == 200) {
+        final data = jsonDecode(res.body);
+        final list = (data['requests'] as List?) ?? [];
+        return list.map((e) => Map<String, dynamic>.from(e as Map)).toList();
+      } else {
+        ApiLogger.logHttpError('GET', uri, res, tag: 'TEACHER LEAVES');
+      }
+    } on TimeoutException {
+      // Non-critical background fetch; silently fall back to empty list on slow networks
+      return [];
+    } catch (e) {
+      ApiLogger.logException('GET', Uri.parse('${syncRepository?.baseUrl ?? 'https://api.maktabflow.com'}/api/v1/teachers/leave-requests'), e, tag: 'TEACHER LEAVES');
+    }
+    return [];
+  }
+
+  /// Review (Approve / Reject) a parent-submitted student leave request
+  Future<bool> reviewLeaveRequest({
+    required String requestId,
+    required String action, // 'approve' | 'reject'
+    String? remarks,
+  }) async {
+    final baseUrl = syncRepository?.baseUrl ?? 'https://api.maktabflow.com';
+    final uri = Uri.parse('$baseUrl/api/v1/teachers/leave-requests/$requestId/review');
+    try {
+      final token = await (syncRepository?.authRepository.getAuthToken());
+      final res = await http.post(
+        uri,
+        headers: {
+          'Content-Type': 'application/json',
+          if (token != null) 'Authorization': 'Bearer $token',
+        },
+        body: jsonEncode({
+          'action': action,
+          'remarks': remarks ?? '',
+        }),
+      ).timeout(const Duration(seconds: 10));
+
+      if (res.statusCode == 200) {
+        final data = jsonDecode(res.body);
+        return data['success'] == true;
+      } else {
+        ApiLogger.logHttpError('POST', uri, res, tag: 'LEAVE REVIEW');
+      }
+    } catch (e) {
+      ApiLogger.logException('POST', uri, e, tag: 'LEAVE REVIEW');
+    }
+    return false;
   }
 }

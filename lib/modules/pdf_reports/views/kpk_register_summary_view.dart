@@ -19,7 +19,7 @@ class KpkMonthlyRegisterSummaryView extends StatelessWidget {
     final attCtrl = Get.find<AttendanceController>();
 
     return Scaffold(
-      backgroundColor: const Color(0xFFF8FAFC),
+      backgroundColor: AppTheme.canvas(context),
       appBar: AppBar(
         title: const Column(
           crossAxisAlignment: CrossAxisAlignment.start,

@@ -1,11 +1,14 @@
 import 'dart:async';
 import 'dart:ui' as ui;
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:get/get.dart';
 import '../../../core/theme/app_theme.dart';
 import '../../../data/repositories/auth_repository.dart';
 import '../auth_controller.dart';
 import '../../home/views/main_navigation_shell.dart';
+import '../../parent/parent_controller.dart';
+import '../../parent/views/parent_portal_view.dart';
 import 'register_school_view.dart';
 
 class LoginView extends StatefulWidget {
@@ -31,8 +34,6 @@ class _LoginViewState extends State<LoginView> {
     super.initState();
     final controller = Get.find<AuthController>();
     final current = controller.currentUser.value;
-    // Show quick PIN unlock on open ONLY IF an existing cached session was already present
-    // waiting to be unlocked (e.g. app lock/returning user). Otherwise default to Full Sign In.
     _useFullSignIn = (current == null || current.name.isEmpty);
   }
 
@@ -45,170 +46,502 @@ class _LoginViewState extends State<LoginView> {
     super.dispose();
   }
 
+  // ---------------------------------------------------------------------------
+  // Editorial + Bento Parent CNIC Login Sheet
+  // ---------------------------------------------------------------------------
+  void _showParentCnicLoginSheet() {
+    final cnicCtrl = TextEditingController();
+    final passCtrl = TextEditingController();
+    bool obscure = true;
+    final parentCtrl = Get.isRegistered<ParentController>()
+        ? Get.find<ParentController>()
+        : Get.put(ParentController());
+    parentCtrl.errorMessage.value = '';
+
+    showModalBottomSheet(
+      context: context,
+      isScrollControlled: true,
+      backgroundColor: AppTheme.canvas(context),
+      showDragHandle: true,
+      shape: const RoundedRectangleBorder(
+        borderRadius: BorderRadius.vertical(top: Radius.circular(24)),
+      ),
+      builder: (ctx) => StatefulBuilder(
+        builder: (context, setModal) {
+          final bentoBg = AppTheme.bentoBg(context);
+          final bentoBorder = AppTheme.bentoBorder(context);
+          final headline = AppTheme.headline(context);
+          final muted = AppTheme.muted(context);
+
+          return Padding(
+            padding: EdgeInsets.fromLTRB(
+              20,
+              0,
+              20,
+              MediaQuery.of(context).viewInsets.bottom + 24,
+            ),
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Container(
+                  padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
+                  decoration: BoxDecoration(
+                    color: AppTheme.brandSoftBg(context),
+                    borderRadius: BorderRadius.circular(20),
+                  ),
+                  child: Text(
+                    'FAMILY ACCESS • والدین پورٹل',
+                    style: TextStyle(
+                      fontSize: 10.5,
+                      fontWeight: FontWeight.w800,
+                      color: AppTheme.onBrandSoftBg(context),
+                    ),
+                  ),
+                ),
+                const SizedBox(height: 8),
+                Text(
+                  'Parent Portal Login',
+                  style: TextStyle(
+                    fontSize: 18,
+                    fontWeight: FontWeight.w800,
+                    color: headline,
+                    letterSpacing: -0.3,
+                  ),
+                ),
+                const SizedBox(height: 4),
+                Text(
+                  'Enter Father/Guardian CNIC to view all your children. First time? Use your child\'s Roll Number as password.',
+                  style: TextStyle(fontSize: 12.5, color: muted, height: 1.35),
+                ),
+                const SizedBox(height: 16),
+                TextField(
+                  controller: cnicCtrl,
+                  keyboardType: TextInputType.number,
+                  style: TextStyle(fontSize: 14, color: headline, fontWeight: FontWeight.w600),
+                  decoration: InputDecoration(
+                    labelText: 'Father / Guardian CNIC',
+                    hintText: '17301-1234567-1',
+                    prefixIcon: Icon(Icons.credit_card_rounded, size: 19, color: muted),
+                    filled: true,
+                    fillColor: bentoBg,
+                    border: OutlineInputBorder(
+                      borderRadius: BorderRadius.circular(14),
+                      borderSide: BorderSide(color: bentoBorder),
+                    ),
+                    enabledBorder: OutlineInputBorder(
+                      borderRadius: BorderRadius.circular(14),
+                      borderSide: BorderSide(color: bentoBorder),
+                    ),
+                  ),
+                ),
+                const SizedBox(height: 12),
+                TextField(
+                  controller: passCtrl,
+                  obscureText: obscure,
+                  style: TextStyle(fontSize: 14, color: headline, fontWeight: FontWeight.w600),
+                  decoration: InputDecoration(
+                    labelText: 'Password (or Child Roll No)',
+                    prefixIcon: Icon(Icons.lock_outline_rounded, size: 19, color: muted),
+                    suffixIcon: IconButton(
+                      icon: Icon(
+                        obscure ? Icons.visibility_off_outlined : Icons.visibility_outlined,
+                        size: 18,
+                        color: muted,
+                      ),
+                      onPressed: () => setModal(() => obscure = !obscure),
+                    ),
+                    filled: true,
+                    fillColor: bentoBg,
+                    border: OutlineInputBorder(
+                      borderRadius: BorderRadius.circular(14),
+                      borderSide: BorderSide(color: bentoBorder),
+                    ),
+                    enabledBorder: OutlineInputBorder(
+                      borderRadius: BorderRadius.circular(14),
+                      borderSide: BorderSide(color: bentoBorder),
+                    ),
+                  ),
+                ),
+                Obx(() {
+                  final err = parentCtrl.errorMessage.value;
+                  if (err.isEmpty) return const SizedBox.shrink();
+                  return Padding(
+                    padding: const EdgeInsets.only(top: 10),
+                    child: Text(
+                      err,
+                      style: const TextStyle(fontSize: 12, fontWeight: FontWeight.w600, color: Color(0xFFDC2626)),
+                    ),
+                  );
+                }),
+                const SizedBox(height: 18),
+                Obx(() {
+                  final loading = parentCtrl.isLoading.value;
+                  return SizedBox(
+                    width: double.infinity,
+                    height: 52,
+                    child: ElevatedButton(
+                      style: ElevatedButton.styleFrom(
+                        backgroundColor: AppTheme.primaryCtaBg(context),
+                        foregroundColor: AppTheme.primaryCtaFg(context),
+                        elevation: 0,
+                        shape: const StadiumBorder(),
+                      ),
+                      onPressed: loading
+                          ? null
+                          : () async {
+                              final ok = await parentCtrl.loginWithCnic(
+                                cnic: cnicCtrl.text,
+                                password: passCtrl.text,
+                              );
+                              if (ok && ctx.mounted) {
+                                Navigator.pop(ctx);
+                                Get.offAll(() => const ParentPortalView());
+                              }
+                            },
+                      child: loading
+                          ? SizedBox(
+                              width: 18,
+                              height: 18,
+                              child: CircularProgressIndicator(
+                                color: AppTheme.primaryCtaFg(context),
+                                strokeWidth: 2,
+                              ),
+                            )
+                          : const Text(
+                              'Sign In to Parent Portal',
+                              style: TextStyle(fontWeight: FontWeight.w800, fontSize: 14.5),
+                            ),
+                    ),
+                  );
+                }),
+              ],
+            ),
+          );
+        },
+      ),
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
     final controller = Get.find<AuthController>();
+    final themeCtrl = Get.find<ThemeController>();
+    final canvas = AppTheme.canvas(context);
+    final bentoBg = AppTheme.bentoBg(context);
+    final bentoBorder = AppTheme.bentoBorder(context);
+    final headline = AppTheme.headline(context);
+    final muted = AppTheme.muted(context);
 
-    return Scaffold(
-      body: Container(
-        width: double.infinity,
-        height: double.infinity,
-        decoration: const BoxDecoration(
-          gradient: LinearGradient(
-            colors: [Color(0xFF0F5132), Color(0xFF064E3B), Color(0xFF022C22)],
-            begin: Alignment.topCenter,
-            end: Alignment.bottomCenter,
-          ),
-        ),
-        child: SafeArea(
-          child: Center(
-            child: SingleChildScrollView(
-              padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 24),
-              child: ConstrainedBox(
-                constraints: const BoxConstraints(maxWidth: 480),
-                child: Column(
-                  mainAxisSize: MainAxisSize.min,
+    return AnnotatedRegion<SystemUiOverlayStyle>(
+      value: AppTheme.overlayStyle(context),
+      child: Scaffold(
+        backgroundColor: canvas,
+        body: SafeArea(
+          child: Column(
+            children: [
+              // 1. Minimalist Top Header Bar (Brand Capsule + Parent Pill + Theme Toggle)
+              Padding(
+                padding: const EdgeInsets.fromLTRB(20, 10, 20, 6),
+                child: Row(
                   children: [
-                    // Modern Professional Header
-                    _buildHeader(),
-
-                    const SizedBox(height: 22),
-
-                    // Main Sign In Card: Quick PIN / Biometrics if returning user, or Full Sign-in form
-                    Card(
-                      elevation: 10,
-                      shadowColor: Colors.black38,
-                      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(18)),
-                      child: Padding(
-                        padding: const EdgeInsets.all(24.0),
-                        child: Obx(() {
-                          final cachedUser = controller.currentUser.value;
-                          final hasCached = cachedUser != null && cachedUser.name.isNotEmpty;
-
-                          // CRITICAL UX FIX: If user is actively authenticating with email/password
-                          // or has chosen full sign-in form, NEVER render the PIN unlock card.
-                          // Email/Password login authenticates directly to MainNavigationShell.
-                          if (hasCached && !_useFullSignIn && !_isAuthenticating) {
-                            return _buildQuickPinUnlockCard(context, controller, cachedUser);
-                          }
-                          return _buildSignInForm(context, controller, showSwitchBack: hasCached && !_isAuthenticating);
-                        }),
-                      ),
-                    ),
-
-                    const SizedBox(height: 18),
-
-                    // Discreet Demo Access & Footer
-                    _buildFooter(context, controller),
+                    const Spacer(),
+                    Obx(() => GestureDetector(
+                          onTap: () {
+                            HapticFeedback.selectionClick();
+                            themeCtrl.toggleTheme();
+                          },
+                          child: Container(
+                            width: 34,
+                            height: 34,
+                            alignment: Alignment.center,
+                            decoration: BoxDecoration(
+                              color: bentoBg,
+                              shape: BoxShape.circle,
+                              border: Border.all(color: bentoBorder),
+                            ),
+                            child: Icon(
+                              themeCtrl.isDark.value ? Icons.light_mode_rounded : Icons.dark_mode_outlined,
+                              size: 16,
+                              color: headline,
+                            ),
+                          ),
+                        )),
                   ],
                 ),
               ),
-            ),
+
+              // 2. Scrollable Editorial Body + Soft Bento Form + 2-Column Bento Quick Cards
+              Expanded(
+                child: Center(
+                  child: SingleChildScrollView(
+                    padding: const EdgeInsets.fromLTRB(20, 12, 20, 20),
+                    child: ConstrainedBox(
+                      constraints: const BoxConstraints(maxWidth: 460),
+                      child: Obx(() {
+                        final cachedUser = controller.currentUser.value;
+                        final hasCached = cachedUser != null && cachedUser.name.isNotEmpty;
+                        final isQuickPin = hasCached && !_useFullSignIn && !_isAuthenticating;
+
+                        return Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            // One UI Brand Logo Squircle
+                            Container(
+                              width: 60,
+                              height: 60,
+                              padding: const EdgeInsets.all(8),
+                              decoration: BoxDecoration(
+                                color: Colors.white,
+                                borderRadius: BorderRadius.circular(18),
+                              ),
+                              child: Image.asset(
+                                'assets/images/app_logo.png',
+                                fit: BoxFit.contain,
+                              ),
+                            ),
+                            const SizedBox(height: 18),
+
+                            // Calm One UI Heading
+                            Text(
+                              isQuickPin
+                                  ? 'Welcome back, ${cachedUser.name}'
+                                  : 'Sign in to MaktabFlow',
+                              style: TextStyle(
+                                fontSize: 24,
+                                fontWeight: FontWeight.w700,
+                                color: headline,
+                                letterSpacing: -0.5,
+                                height: 1.15,
+                              ),
+                            ),
+                            const SizedBox(height: 6),
+                            Text(
+                              isQuickPin
+                                  ? 'Enter your 4-digit offline PIN or use biometrics to unlock.'
+                                  : 'School attendance, registers & administration.',
+                              style: TextStyle(
+                                fontSize: 13.5,
+                                fontWeight: FontWeight.w500,
+                                color: muted,
+                                height: 1.4,
+                              ),
+                            ),
+                            const SizedBox(height: 20),
+
+                            // Samsung One UI Borderless 24px Squircle Auth Card
+                            Container(
+                              padding: const EdgeInsets.all(20),
+                              decoration: BoxDecoration(
+                                color: AppTheme.surface(context),
+                                borderRadius: BorderRadius.circular(24),
+                              ),
+                              child: isQuickPin
+                                  ? _buildQuickPinUnlockCard(context, controller, cachedUser)
+                                  : _buildSignInForm(
+                                      context,
+                                      controller,
+                                      showSwitchBack: hasCached && !_isAuthenticating,
+                                    ),
+                            ),
+
+                            const SizedBox(height: 12),
+
+                            // 2-Column Bento Quick Access Tiles (Parent Portal & Register School)
+                            Row(
+                              children: [
+                                Expanded(
+                                  child: _authBentoTile(
+                                    context: context,
+                                    icon: Icons.family_restroom_rounded,
+                                    iconColor: AppTheme.brand(context),
+                                    title: 'Parent Portal',
+                                    subtitle: 'CNIC & Roll # Login',
+                                    onTap: _showParentCnicLoginSheet,
+                                  ),
+                                ),
+                                const SizedBox(width: 12),
+                                Expanded(
+                                  child: _authBentoTile(
+                                    context: context,
+                                    icon: Icons.domain_add_rounded,
+                                    iconColor: AppColors.present,
+                                    title: 'New School?',
+                                    subtitle: 'Register institution',
+                                    onTap: () async {
+                                      final result = await Navigator.push<Map<String, String>>(
+                                        context,
+                                        MaterialPageRoute(builder: (_) => const RegisterSchoolView()),
+                                      );
+                                      if (result != null) {
+                                        setState(() {
+                                          if (result['identifier'] != null) {
+                                            _loginIdentifierCtrl.text = result['identifier']!;
+                                          }
+                                          if (result['emis'] != null) {
+                                            _loginEmisCtrl.text = result['emis']!;
+                                          }
+                                        });
+                                      }
+                                    },
+                                  ),
+                                ),
+                              ],
+                            ),
+                          ],
+                        );
+                      }),
+                    ),
+                  ),
+                ),
+              ),
+            ],
           ),
         ),
       ),
     );
   }
 
-  /// Fast, effortless offline PIN & Biometric unlock for returning school staff
+  Widget _authBentoTile({
+    required BuildContext context,
+    required IconData icon,
+    required Color iconColor,
+    required String title,
+    required String subtitle,
+    required VoidCallback onTap,
+  }) {
+    final bentoBg = AppTheme.bentoBg(context);
+    final bentoBorder = AppTheme.bentoBorder(context);
+    final headline = AppTheme.headline(context);
+    final muted = AppTheme.muted(context);
+    final iconTileBg = AppTheme.iconTileBg(context);
+    final brand = AppTheme.brand(context);
+
+    return GestureDetector(
+      onTap: () {
+        HapticFeedback.selectionClick();
+        onTap();
+      },
+      child: Container(
+        height: 98,
+        padding: const EdgeInsets.all(13),
+        decoration: BoxDecoration(
+          color: bentoBg,
+          borderRadius: BorderRadius.circular(18),
+          border: Border.all(color: bentoBorder),
+        ),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          mainAxisAlignment: MainAxisAlignment.spaceBetween,
+          children: [
+            Row(
+              mainAxisAlignment: MainAxisAlignment.spaceBetween,
+              children: [
+                Container(
+                  width: 32,
+                  height: 32,
+                  decoration: BoxDecoration(
+                    color: iconTileBg,
+                    borderRadius: BorderRadius.circular(9),
+                    boxShadow: [
+                      BoxShadow(
+                        color: Colors.black.withValues(alpha: 0.04),
+                        blurRadius: 5,
+                        offset: const Offset(0, 2),
+                      ),
+                    ],
+                  ),
+                  child: Icon(icon, size: 17, color: iconColor),
+                ),
+                Container(
+                  width: 22,
+                  height: 22,
+                  decoration: BoxDecoration(
+                    color: brand,
+                    shape: BoxShape.circle,
+                  ),
+                  child: Icon(Icons.arrow_outward_rounded, size: 13, color: AppTheme.primaryCtaFg(context)),
+                ),
+              ],
+            ),
+            Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(
+                  title,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: TextStyle(
+                    fontSize: 13.5,
+                    fontWeight: FontWeight.w800,
+                    color: headline,
+                  ),
+                ),
+                Text(
+                  subtitle,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: TextStyle(
+                    fontSize: 11,
+                    fontWeight: FontWeight.w500,
+                    color: muted,
+                  ),
+                ),
+              ],
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+
+  /// Fast offline PIN & Biometric unlock inside the Soft Bento Card
   Widget _buildQuickPinUnlockCard(BuildContext context, AuthController controller, UserModel user) {
-    final initial = user.name.isNotEmpty ? user.name[0].toUpperCase() : 'T';
+    final headline = AppTheme.headline(context);
+    final muted = AppTheme.muted(context);
+    final iconTileBg = AppTheme.iconTileBg(context);
+    final bentoBorder = AppTheme.bentoBorder(context);
 
     return Column(
       mainAxisSize: MainAxisSize.min,
-      crossAxisAlignment: CrossAxisAlignment.center,
+      crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
-        // User Avatar & Welcome Badge
-        Container(
-          width: 64,
-          height: 64,
-          decoration: BoxDecoration(
-            color: const Color(0xFFDCFCE7),
-            shape: BoxShape.circle,
-            border: Border.all(color: AppColors.primary, width: 2),
-            boxShadow: [
-              BoxShadow(
-                color: AppColors.primaryDark.withValues(alpha: 0.15),
-                blurRadius: 10,
-                offset: const Offset(0, 3),
-              ),
-            ],
-          ),
-          child: Center(
-            child: Text(
-              initial,
-              style: const TextStyle(
-                fontSize: 26,
-                fontWeight: FontWeight.w900,
-                color: AppColors.primaryDark,
-              ),
-            ),
-          ),
-        ),
-        const SizedBox(height: 12),
-        Text(
-          'Welcome Back, ${user.name}',
-          textAlign: TextAlign.center,
-          style: const TextStyle(
-            fontSize: 17,
-            fontWeight: FontWeight.w800,
-            color: AppColors.textPrimary,
-          ),
-        ),
-        const SizedBox(height: 3),
-        Text(
-          user.designation?.isNotEmpty == true
-              ? '${user.designation} • ${user.role.toUpperCase()}'
-              : 'Institutional Staff • ${user.role.toUpperCase()}',
-          textAlign: TextAlign.center,
-          style: const TextStyle(fontSize: 12, color: AppColors.textSecondary),
-        ),
-
-        const SizedBox(height: 20),
-
-        // 4-Digit Quick PIN Input Field
         TextFormField(
           controller: _quickPinCtrl,
           keyboardType: TextInputType.number,
           maxLength: 4,
           obscureText: true,
           textAlign: TextAlign.center,
-          style: const TextStyle(fontSize: 24, letterSpacing: 10, fontWeight: FontWeight.w800),
+          style: TextStyle(fontSize: 24, letterSpacing: 12, fontWeight: FontWeight.w800, color: headline),
           decoration: InputDecoration(
             labelText: '4-Digit Offline PIN',
             hintText: '••••',
             counterText: '',
-            prefixIcon: const Icon(Icons.pin_rounded, color: AppColors.primary, size: 22),
-            border: OutlineInputBorder(borderRadius: BorderRadius.circular(12)),
-            isDense: true,
+            filled: true,
+            fillColor: iconTileBg,
+            prefixIcon: Icon(Icons.pin_rounded, color: muted, size: 20),
+            border: OutlineInputBorder(
+              borderRadius: BorderRadius.circular(14),
+              borderSide: BorderSide(color: bentoBorder),
+            ),
+            enabledBorder: OutlineInputBorder(
+              borderRadius: BorderRadius.circular(14),
+              borderSide: BorderSide(color: bentoBorder),
+            ),
           ),
         ),
-
-        const SizedBox(height: 16),
-
-        // Submit PIN Unlock
+        const SizedBox(height: 14),
         Obx(() {
           final isLoading = controller.isLoading.value || _isAuthenticating;
           return SizedBox(
             width: double.infinity,
-            height: 48,
-            child: ElevatedButton.icon(
+            height: 52,
+            child: ElevatedButton(
               style: ElevatedButton.styleFrom(
-                backgroundColor: AppColors.primaryDark,
-                foregroundColor: Colors.white,
-                shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
-                elevation: 2,
-              ),
-              icon: isLoading
-                  ? const SizedBox(
-                      width: 18,
-                      height: 18,
-                      child: CircularProgressIndicator(strokeWidth: 2.2, color: Colors.white),
-                    )
-                  : const Icon(Icons.lock_open_rounded, size: 20),
-              label: Text(
-                isLoading ? 'UNLOCKING PORTAL...' : 'UNLOCK PORTAL',
-                style: const TextStyle(fontWeight: FontWeight.w800, fontSize: 13.5, letterSpacing: 0.5),
+                backgroundColor: AppTheme.primaryCtaBg(context),
+                foregroundColor: AppTheme.primaryCtaFg(context),
+                shape: const StadiumBorder(),
+                elevation: 0,
               ),
               onPressed: isLoading
                   ? null
@@ -219,8 +552,6 @@ class _LoginViewState extends State<LoginView> {
                           'Invalid PIN',
                           'Please enter your 4-digit PIN (default: 1234)',
                           snackPosition: SnackPosition.BOTTOM,
-                          backgroundColor: const Color(0xFFFEF3C7),
-                          colorText: const Color(0xFF92400E),
                         );
                         return;
                       }
@@ -235,41 +566,48 @@ class _LoginViewState extends State<LoginView> {
                             'Incorrect PIN',
                             'The PIN entered is incorrect. Default is 1234 or tap Switch User below.',
                             snackPosition: SnackPosition.BOTTOM,
-                            backgroundColor: const Color(0xFFFEE2E2),
-                            colorText: const Color(0xFF991B1B),
                           );
                         }
                       } catch (_) {
                         if (mounted) setState(() => _isAuthenticating = false);
                       }
                     },
+              child: isLoading
+                  ? SizedBox(
+                      width: 18,
+                      height: 18,
+                      child: CircularProgressIndicator(
+                        strokeWidth: 2,
+                        color: AppTheme.primaryCtaFg(context),
+                      ),
+                    )
+                  : const Text(
+                      'Unlock Portal',
+                      style: TextStyle(fontWeight: FontWeight.w800, fontSize: 14.5),
+                    ),
             ),
           );
         }),
-
-        // Biometric Quick Unlock (Fingerprint / Face)
         Obx(() {
           final enabled = controller.isBiometricEnabled.value;
           if (!enabled) return const SizedBox.shrink();
-
           final isLoading = controller.isLoading.value || _isAuthenticating;
-
           return Padding(
-            padding: const EdgeInsets.only(top: 10.0),
+            padding: const EdgeInsets.only(top: 10),
             child: SizedBox(
               width: double.infinity,
               height: 46,
               child: OutlinedButton.icon(
                 style: OutlinedButton.styleFrom(
-                  foregroundColor: const Color(0xFF0F766E),
-                  side: const BorderSide(color: Color(0xFF0F766E), width: 1.4),
-                  shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
-                  backgroundColor: const Color(0xFFF0FDFA),
+                  foregroundColor: headline,
+                  side: BorderSide(color: bentoBorder),
+                  shape: const StadiumBorder(),
+                  backgroundColor: iconTileBg,
                 ),
-                icon: const Icon(Icons.fingerprint_rounded, size: 22),
+                icon: const Icon(Icons.fingerprint_rounded, size: 20),
                 label: const Text(
-                  'UNLOCK WITH FINGERPRINT',
-                  style: TextStyle(fontWeight: FontWeight.w800, fontSize: 12.5, letterSpacing: 0.3),
+                  'Unlock with Fingerprint',
+                  style: TextStyle(fontWeight: FontWeight.w700, fontSize: 13),
                 ),
                 onPressed: isLoading
                     ? null
@@ -290,181 +628,141 @@ class _LoginViewState extends State<LoginView> {
             ),
           );
         }),
-
-        const SizedBox(height: 16),
-
-        // Switch User / Use Full Password Option
-        TextButton.icon(
-          onPressed: () {
-            setState(() {
-              _useFullSignIn = true;
-              _isAuthenticating = false;
-              _loginIdentifierCtrl.text = user.email.isNotEmpty ? user.email : '';
-            });
-          },
-          icon: const Icon(Icons.switch_account_rounded, size: 16, color: AppColors.primary),
-          label: const Text(
-            'Switch User or Sign In with Password',
-            style: TextStyle(fontSize: 12.5, fontWeight: FontWeight.w700, color: AppColors.primary),
+        const SizedBox(height: 10),
+        Center(
+          child: TextButton(
+            onPressed: () {
+              setState(() {
+                _useFullSignIn = true;
+                _isAuthenticating = false;
+                _loginIdentifierCtrl.text = user.email.isNotEmpty ? user.email : '';
+              });
+            },
+            child: Text(
+              'Switch Account or Sign In with Password',
+              style: TextStyle(fontSize: 12.5, fontWeight: FontWeight.w700, color: headline),
+            ),
           ),
         ),
       ],
     );
   }
 
-  Widget _buildHeader() {
-    return Column(
-      children: [
-        Container(
-          width: 64,
-          height: 64,
-          decoration: BoxDecoration(
-            color: Colors.white,
-            borderRadius: BorderRadius.circular(18),
-            boxShadow: [
-              BoxShadow(
-                color: Colors.black.withValues(alpha: 0.18),
-                blurRadius: 18,
-                offset: const Offset(0, 6),
-              ),
-            ],
-          ),
-          child: const Icon(Icons.school_rounded, size: 34, color: AppColors.primaryDark),
-        ),
-        const SizedBox(height: 16),
-        const Text(
-          'School Attendance',
-          style: TextStyle(
-            fontSize: 24,
-            fontWeight: FontWeight.w800,
-            color: Colors.white,
-            letterSpacing: -0.4,
-          ),
-          textAlign: TextAlign.center,
-        ),
-        const SizedBox(height: 4),
-        Text(
-          'Attendance & Student Management',
-          style: TextStyle(
-            fontSize: 13,
-            color: Colors.white.withValues(alpha: 0.78),
-            fontWeight: FontWeight.w500,
-          ),
-          textAlign: TextAlign.center,
-        ),
-      ],
-    );
-  }
-
-  InputDecoration _loginFieldDecoration({
+  InputDecoration _bentoFieldDecoration({
+    required BuildContext context,
     required String label,
     required String hint,
     required IconData icon,
     Widget? suffix,
   }) {
+    final muted = AppTheme.muted(context);
+    final headline = AppTheme.headline(context);
+    final iconTileBg = AppTheme.iconTileBg(context);
+    final bentoBorder = AppTheme.bentoBorder(context);
+
     return InputDecoration(
       labelText: label,
       hintText: hint,
-      labelStyle: const TextStyle(fontSize: 13, color: AppColors.textSecondary, fontWeight: FontWeight.w600),
-      hintStyle: TextStyle(fontSize: 13, color: Colors.grey.shade400),
-      prefixIcon: Icon(icon, color: AppColors.primaryDark, size: 20),
+      labelStyle: TextStyle(fontSize: 13, color: muted, fontWeight: FontWeight.w600),
+      hintStyle: TextStyle(fontSize: 13, color: muted.withValues(alpha: 0.6)),
+      prefixIcon: Icon(icon, color: headline, size: 19),
       suffixIcon: suffix,
       filled: true,
-      fillColor: const Color(0xFFF8FAFC),
+      fillColor: iconTileBg,
       contentPadding: const EdgeInsets.symmetric(horizontal: 14, vertical: 14),
       border: OutlineInputBorder(
-        borderRadius: BorderRadius.circular(12),
-        borderSide: const BorderSide(color: Color(0xFFE2E8F0)),
+        borderRadius: BorderRadius.circular(14),
+        borderSide: BorderSide(color: bentoBorder),
       ),
       enabledBorder: OutlineInputBorder(
-        borderRadius: BorderRadius.circular(12),
-        borderSide: const BorderSide(color: Color(0xFFE2E8F0)),
+        borderRadius: BorderRadius.circular(14),
+        borderSide: BorderSide(color: bentoBorder),
       ),
       focusedBorder: OutlineInputBorder(
-        borderRadius: BorderRadius.circular(12),
-        borderSide: const BorderSide(color: AppColors.primaryDark, width: 1.6),
+        borderRadius: BorderRadius.circular(14),
+        borderSide: BorderSide(color: headline, width: 1.4),
       ),
     );
   }
 
   Widget _buildSignInForm(BuildContext context, AuthController controller, {bool showSwitchBack = false}) {
+    final headline = AppTheme.headline(context);
+    final muted = AppTheme.muted(context);
+    final iconTileBg = AppTheme.iconTileBg(context);
+    final bentoBorder = AppTheme.bentoBorder(context);
+
     return Form(
       key: _signInFormKey,
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
-          Row(
-            mainAxisAlignment: MainAxisAlignment.spaceBetween,
-            children: [
-              const Text(
-                'Sign In',
-                style: TextStyle(
-                  fontSize: 20,
-                  fontWeight: FontWeight.w800,
-                  color: AppColors.textPrimary,
-                  letterSpacing: -0.3,
-                ),
-              ),
-              if (showSwitchBack)
-                TextButton(
-                  style: TextButton.styleFrom(visualDensity: VisualDensity.compact),
-                  onPressed: () {
+          if (showSwitchBack)
+            Align(
+              alignment: Alignment.centerRight,
+              child: Padding(
+                padding: const EdgeInsets.only(bottom: 8),
+                child: GestureDetector(
+                  onTap: () {
                     setState(() {
                       _useFullSignIn = false;
                       _isAuthenticating = false;
                     });
                   },
-                  child: const Text('Use PIN', style: TextStyle(fontSize: 12.5, fontWeight: FontWeight.w700, color: AppColors.primaryDark)),
+                  child: Text(
+                    'Use 4-Digit PIN →',
+                    style: TextStyle(fontSize: 12, fontWeight: FontWeight.w800, color: headline),
+                  ),
                 ),
-            ],
-          ),
-          const SizedBox(height: 4),
-          Text(
-            'Enter your email and password',
-            style: TextStyle(fontSize: 12.5, color: Colors.grey.shade600),
-          ),
-          const SizedBox(height: 20),
+              ),
+            ),
 
-          // Email Address
+          // Email Address or CNIC
           TextFormField(
             controller: _loginIdentifierCtrl,
             enabled: !_isAuthenticating,
             keyboardType: TextInputType.emailAddress,
-            autofillHints: const [AutofillHints.email],
+            autofillHints: const [AutofillHints.username, AutofillHints.email],
             textInputAction: TextInputAction.next,
-            decoration: _loginFieldDecoration(
-              label: 'Email Address',
-              hint: 'name@example.com',
-              icon: Icons.email_outlined,
+            style: TextStyle(fontSize: 14, fontWeight: FontWeight.w600, color: headline),
+            decoration: _bentoFieldDecoration(
+              context: context,
+              label: 'Email or CNIC',
+              hint: 'Email or CNIC',
+              icon: Icons.badge_outlined,
             ),
             validator: (v) {
               if (v == null || v.trim().isEmpty) {
-                return 'Please enter your email address';
+                return 'Please enter your email or CNIC';
               }
               final val = v.trim();
-              if (!val.contains('@') || !val.contains('.') || val.length < 5) {
-                return 'Please enter a valid email address';
+              final digitsOnly = val.replaceAll(RegExp(r'[^0-9]'), '');
+              final isValidEmail = val.contains('@') && val.contains('.') && val.length >= 5;
+              final isValidCnic = digitsOnly.length == 13 && !val.contains('@');
+              if (!isValidEmail && !isValidCnic) {
+                return 'Enter a valid email or 13-digit CNIC';
               }
               return null;
             },
           ),
-          const SizedBox(height: 14),
+          const SizedBox(height: 12),
 
-          // Password Field with Show/Hide Toggle
+          // Password Field
           TextFormField(
             controller: _loginPassCtrl,
             obscureText: _obscurePassword,
             enabled: !_isAuthenticating,
             autofillHints: const [AutofillHints.password],
-            decoration: _loginFieldDecoration(
+            style: TextStyle(fontSize: 14, fontWeight: FontWeight.w600, color: headline),
+            decoration: _bentoFieldDecoration(
+              context: context,
               label: 'Password',
               hint: 'Enter your password',
               icon: Icons.lock_outline_rounded,
               suffix: IconButton(
                 icon: Icon(
                   _obscurePassword ? Icons.visibility_off_outlined : Icons.visibility_outlined,
-                  color: Colors.grey.shade600,
-                  size: 20,
+                  color: muted,
+                  size: 19,
                 ),
                 onPressed: () => setState(() => _obscurePassword = !_obscurePassword),
               ),
@@ -484,42 +782,30 @@ class _LoginViewState extends State<LoginView> {
                 padding: const EdgeInsets.only(top: 6, bottom: 2),
               ),
               onPressed: _isAuthenticating ? null : () => _openForgotPasswordDialog(context, controller),
-              child: const Text(
+              child: Text(
                 'Forgot password?',
                 style: TextStyle(
-                  fontSize: 12.5,
+                  fontSize: 12,
                   fontWeight: FontWeight.w700,
-                  color: AppColors.primaryDark,
+                  color: headline,
                 ),
               ),
             ),
           ),
+          const SizedBox(height: 10),
 
-          const SizedBox(height: 16),
-
-          // Sign In Submit Button
+          // Pill-Shaped Primary Sign In CTA (Matches Mockup)
           Obx(() {
             final isLoading = _isAuthenticating || controller.isLoading.value;
             return SizedBox(
               width: double.infinity,
-              height: 50,
-              child: ElevatedButton.icon(
+              height: 52,
+              child: ElevatedButton(
                 style: ElevatedButton.styleFrom(
-                  backgroundColor: AppColors.primaryDark,
-                  foregroundColor: Colors.white,
-                  shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
+                  backgroundColor: AppTheme.primaryCtaBg(context),
+                  foregroundColor: AppTheme.primaryCtaFg(context),
+                  shape: const StadiumBorder(),
                   elevation: 0,
-                ),
-                icon: isLoading
-                    ? const SizedBox(
-                        width: 18,
-                        height: 18,
-                        child: CircularProgressIndicator(strokeWidth: 2.2, color: Colors.white),
-                      )
-                    : const Icon(Icons.login_rounded, size: 19),
-                label: Text(
-                  isLoading ? 'Signing in...' : 'Sign In',
-                  style: const TextStyle(fontWeight: FontWeight.w800, fontSize: 14.5, letterSpacing: 0.2),
                 ),
                 onPressed: isLoading
                     ? null
@@ -559,11 +845,24 @@ class _LoginViewState extends State<LoginView> {
                           }
                         }
                       },
+                child: isLoading
+                    ? SizedBox(
+                        width: 18,
+                        height: 18,
+                        child: CircularProgressIndicator(
+                          strokeWidth: 2,
+                          color: AppTheme.primaryCtaFg(context),
+                        ),
+                      )
+                    : const Text(
+                        'Sign In',
+                        style: TextStyle(fontWeight: FontWeight.w800, fontSize: 14.5),
+                      ),
               ),
             );
           }),
 
-          // Biometric Quick Unlock (Fingerprint / Face)
+          // Biometric Quick Unlock
           Obx(() {
             final enabled = controller.isBiometricEnabled.value;
             final userMeta = controller.biometricUserInfo;
@@ -571,26 +870,24 @@ class _LoginViewState extends State<LoginView> {
 
             final isLoading = _isAuthenticating || controller.isLoading.value;
             final userName = userMeta['name'];
-            final displayName = (userName != null && userName.isNotEmpty)
-                ? ' ($userName)'
-                : '';
+            final displayName = (userName != null && userName.isNotEmpty) ? ' ($userName)' : '';
 
             return Padding(
-              padding: const EdgeInsets.only(top: 12.0),
+              padding: const EdgeInsets.only(top: 10),
               child: SizedBox(
                 width: double.infinity,
-                height: 48,
+                height: 46,
                 child: OutlinedButton.icon(
                   style: OutlinedButton.styleFrom(
-                    foregroundColor: const Color(0xFF0F766E),
-                    side: const BorderSide(color: Color(0xFF0F766E), width: 1.4),
-                    shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
-                    backgroundColor: const Color(0xFFF0FDFA),
+                    foregroundColor: headline,
+                    side: BorderSide(color: bentoBorder),
+                    shape: const StadiumBorder(),
+                    backgroundColor: iconTileBg,
                   ),
-                  icon: const Icon(Icons.fingerprint_rounded, size: 22),
+                  icon: const Icon(Icons.fingerprint_rounded, size: 20),
                   label: Text(
                     'Unlock with Biometrics$displayName',
-                    style: const TextStyle(fontWeight: FontWeight.w800, fontSize: 13),
+                    style: const TextStyle(fontWeight: FontWeight.w700, fontSize: 12.5),
                     overflow: TextOverflow.ellipsis,
                   ),
                   onPressed: isLoading
@@ -612,136 +909,65 @@ class _LoginViewState extends State<LoginView> {
               ),
             );
           }),
-
-          const SizedBox(height: 20),
-          Divider(color: Colors.grey.shade200, height: 1),
-          const SizedBox(height: 16),
-
-          // Register Link
-          Center(
-            child: Wrap(
-              alignment: WrapAlignment.center,
-              crossAxisAlignment: WrapCrossAlignment.center,
-              children: [
-                Text(
-                  'New school? ',
-                  style: TextStyle(fontSize: 13, color: Colors.grey.shade600),
-                ),
-                GestureDetector(
-                  onTap: () async {
-                    final result = await Navigator.push<Map<String, String>>(
-                      context,
-                      MaterialPageRoute(builder: (_) => const RegisterSchoolView()),
-                    );
-                    if (result != null) {
-                      setState(() {
-                        if (result['identifier'] != null) _loginIdentifierCtrl.text = result['identifier']!;
-                        if (result['emis'] != null) _loginEmisCtrl.text = result['emis']!;
-                      });
-                    }
-                  },
-                  child: const Text(
-                    'Register your school',
-                    style: TextStyle(
-                      fontSize: 13,
-                      fontWeight: FontWeight.w800,
-                      color: AppColors.primaryDark,
-                    ),
-                  ),
-                ),
-              ],
-            ),
-          ),
         ],
       ),
     );
   }
 
-  // Multi-Tenant School Workspace Selector Modal
   void _showSchoolWorkspaceSelector(
     BuildContext context,
     AuthController controller,
     String identifier,
     String password,
   ) {
+    final canvas = AppTheme.canvas(context);
+    final bentoBg = AppTheme.bentoBg(context);
+    final headline = AppTheme.headline(context);
+    final muted = AppTheme.muted(context);
+
     showModalBottomSheet(
       context: context,
-      backgroundColor: Colors.white,
+      backgroundColor: canvas,
+      showDragHandle: true,
       shape: const RoundedRectangleBorder(
-        borderRadius: BorderRadius.vertical(top: Radius.circular(20)),
+        borderRadius: BorderRadius.vertical(top: Radius.circular(24)),
       ),
       builder: (ctx) => Padding(
-        padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 22),
+        padding: const EdgeInsets.fromLTRB(20, 0, 20, 22),
         child: Column(
           mainAxisSize: MainAxisSize.min,
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
-            Row(
-              children: [
-                Container(
-                  padding: const EdgeInsets.all(8),
-                  decoration: BoxDecoration(
-                    color: AppColors.primary.withValues(alpha: 0.1),
-                    shape: BoxShape.circle,
-                  ),
-                  child: const Icon(Icons.domain_rounded, color: AppColors.primary, size: 24),
-                ),
-                const SizedBox(width: 12),
-                const Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Text(
-                      'Select School Workspace',
-                      style: TextStyle(fontSize: 16, fontWeight: FontWeight.bold, color: AppColors.textPrimary),
-                    ),
-                    Text(
-                      'Your account is enrolled in multiple institutions:',
-                      style: TextStyle(fontSize: 12, color: AppColors.textSecondary),
-                    ),
-                  ],
-                ),
-              ],
+            Text(
+              'Select School Workspace',
+              style: TextStyle(fontSize: 18, fontWeight: FontWeight.w800, color: headline),
+            ),
+            const SizedBox(height: 2),
+            Text(
+              'Your account is enrolled in multiple institutions:',
+              style: TextStyle(fontSize: 12.5, color: muted),
             ),
             const SizedBox(height: 14),
-            const Divider(),
             Flexible(
               child: ListView.separated(
                 shrinkWrap: true,
                 itemCount: controller.multipleSchoolTenants.length,
-                separatorBuilder: (ctx, _) => const Divider(height: 1),
+                separatorBuilder: (ctx, _) => const SizedBox(height: 8),
                 itemBuilder: (ctx, index) {
                   final school = controller.multipleSchoolTenants[index];
                   return ListTile(
-                    contentPadding: const EdgeInsets.symmetric(vertical: 4, horizontal: 4),
-                    leading: CircleAvatar(
-                      backgroundColor: AppColors.primaryLight,
-                      child: const Icon(Icons.school_outlined, color: AppColors.primaryDark),
-                    ),
+                    shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14)),
+                    tileColor: bentoBg,
+                    leading: Icon(Icons.school_outlined, color: AppTheme.brand(context)),
                     title: Text(
                       school.schoolName,
-                      style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 13.5),
+                      style: TextStyle(fontWeight: FontWeight.w800, fontSize: 13.5, color: headline),
                     ),
-                    subtitle: Row(
-                      children: [
-                        Container(
-                          padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 1.5),
-                          decoration: BoxDecoration(
-                            color: const Color(0xFFF1F5F9),
-                            borderRadius: BorderRadius.circular(4),
-                          ),
-                          child: Text(
-                            school.schoolCode,
-                            style: const TextStyle(fontSize: 10.5, fontWeight: FontWeight.bold, color: Color(0xFF475569)),
-                          ),
-                        ),
-                        const SizedBox(width: 8),
-                        Text(
-                          school.userRole.toUpperCase(),
-                          style: const TextStyle(fontSize: 10.5, color: AppColors.textSecondary, fontWeight: FontWeight.w600),
-                        ),
-                      ],
+                    subtitle: Text(
+                      '${school.schoolCode} • ${school.userRole.toUpperCase()}',
+                      style: TextStyle(fontSize: 11.5, color: muted, fontWeight: FontWeight.w600),
                     ),
-                    trailing: const Icon(Icons.chevron_right_rounded, color: AppColors.textSecondary),
+                    trailing: Icon(Icons.chevron_right_rounded, color: muted),
                     onTap: () async {
                       Navigator.pop(ctx);
                       setState(() {
@@ -772,95 +998,6 @@ class _LoginViewState extends State<LoginView> {
       ),
     );
   }
-
-  Widget _buildFooter(BuildContext context, AuthController controller) {
-    return Column(
-      children: [
-        Container(
-          width: double.infinity,
-          padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
-          decoration: BoxDecoration(
-            color: Colors.white.withValues(alpha: 0.10),
-            borderRadius: BorderRadius.circular(14),
-            border: Border.all(color: Colors.white.withValues(alpha: 0.22)),
-          ),
-          child: Row(
-            children: [
-              Container(
-                padding: const EdgeInsets.all(8),
-                decoration: BoxDecoration(
-                  color: Colors.white.withValues(alpha: 0.16),
-                  borderRadius: BorderRadius.circular(10),
-                ),
-                child: const Icon(Icons.account_balance_rounded, color: Colors.white, size: 20),
-              ),
-              const SizedBox(width: 12),
-              Expanded(
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    const Text(
-                      'KP E&SED Circle SDEO / EDO Portal',
-                      style: TextStyle(
-                        fontSize: 12.5,
-                        fontWeight: FontWeight.w800,
-                        color: Colors.white,
-                      ),
-                    ),
-                    Text(
-                      'District & Circle inspection, Male/Female parity & Goshwara stats',
-                      style: TextStyle(
-                        fontSize: 10.5,
-                        color: Colors.white.withValues(alpha: 0.78),
-                      ),
-                    ),
-                  ],
-                ),
-              ),
-              const SizedBox(width: 8),
-              ElevatedButton(
-                style: ElevatedButton.styleFrom(
-                  backgroundColor: Colors.white,
-                  foregroundColor: const Color(0xFF0F3D26),
-                  visualDensity: VisualDensity.compact,
-                  padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
-                  shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(9)),
-                  elevation: 0,
-                ),
-                onPressed: _isAuthenticating
-                    ? null
-                    : () async {
-                        setState(() => _isAuthenticating = true);
-                        try {
-                          final ok = await controller.loginAsSdeoExecutivePortal();
-                          if (ok) {
-                            Get.offAll(() => const MainNavigationShell());
-                          } else {
-                            if (mounted) setState(() => _isAuthenticating = false);
-                          }
-                        } catch (_) {
-                          if (mounted) setState(() => _isAuthenticating = false);
-                        }
-                      },
-                child: const Text(
-                  'Open Portal',
-                  style: TextStyle(fontSize: 11.5, fontWeight: FontWeight.w900),
-                ),
-              ),
-            ],
-          ),
-        ),
-        const SizedBox(height: 14),
-        Text(
-          '© 2026 School Management System • All rights reserved',
-          style: TextStyle(fontSize: 11, color: Colors.white.withValues(alpha: 0.6)),
-          textAlign: TextAlign.center,
-        ),
-      ],
-    );
-  }
-
-
 
   void _openForgotPasswordDialog(BuildContext context, AuthController controller) {
     showGeneralDialog(
@@ -1013,12 +1150,20 @@ class _ForgotPasswordDialogState extends State<_ForgotPasswordDialog> {
   @override
   Widget build(BuildContext context) {
     final isSuccess = _emailStep == 2;
+    final surfaceColor = AppTheme.surface(context);
+    final bentoBorder = AppTheme.bentoBorder(context);
+    final headlineColor = AppTheme.headline(context);
+    final mutedColor = AppTheme.muted(context);
+    final brandColor = AppTheme.brand(context);
+    final brandSoftBg = AppTheme.brandSoftBg(context);
+    final iconBg = AppTheme.iconTileBg(context);
+    final isDark = AppTheme.isDark(context);
 
     return AlertDialog(
-      backgroundColor: Colors.white,
+      backgroundColor: surfaceColor,
       surfaceTintColor: Colors.transparent,
       elevation: 20,
-      shadowColor: Colors.black.withValues(alpha: 0.3),
+      shadowColor: Colors.black.withValues(alpha: isDark ? 0.6 : 0.25),
       insetPadding: const EdgeInsets.symmetric(horizontal: 8, vertical: 24),
       shape: RoundedRectangleBorder(
         borderRadius: BorderRadius.circular(16),
@@ -1033,7 +1178,7 @@ class _ForgotPasswordDialogState extends State<_ForgotPasswordDialog> {
           Container(
             padding: const EdgeInsets.all(7),
             decoration: BoxDecoration(
-              color: AppColors.primary.withValues(alpha: 0.1),
+              color: brandSoftBg,
               borderRadius: BorderRadius.circular(8),
             ),
             child: Icon(
@@ -1042,21 +1187,19 @@ class _ForgotPasswordDialogState extends State<_ForgotPasswordDialog> {
                   : _recoveryMode == 1
                       ? Icons.badge_outlined
                       : Icons.lock_reset_rounded,
-              color: isSuccess ? const Color(0xFF15803D) : AppColors.primary,
+              color: isSuccess ? const Color(0xFF15803D) : brandColor,
               size: 20,
             ),
           ),
           const SizedBox(width: 10),
           Expanded(
             child: Text(
-              isSuccess
-                  ? 'Password Updated'
-                  : 'Reset Password',
-              style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 16, color: AppColors.textPrimary),
+              isSuccess ? 'Password Updated' : 'Reset Password',
+              style: TextStyle(fontWeight: FontWeight.bold, fontSize: 16, color: headlineColor),
             ),
           ),
           IconButton(
-            icon: const Icon(Icons.close, size: 18, color: Colors.grey),
+            icon: Icon(Icons.close, size: 18, color: mutedColor),
             onPressed: () => Navigator.pop(context),
             visualDensity: VisualDensity.compact,
             padding: EdgeInsets.zero,
@@ -1070,15 +1213,15 @@ class _ForgotPasswordDialogState extends State<_ForgotPasswordDialog> {
           child: Column(
             mainAxisSize: MainAxisSize.min,
             crossAxisAlignment: CrossAxisAlignment.stretch,
-
             children: [
               if (!isSuccess) ...[
                 // Clean Method Selector Segmented Tabs
                 Container(
                   padding: const EdgeInsets.all(3),
                   decoration: BoxDecoration(
-                    color: const Color(0xFFF1F5F9),
+                    color: iconBg,
                     borderRadius: BorderRadius.circular(10),
+                    border: Border.all(color: bentoBorder),
                   ),
                   child: Row(
                     children: [
@@ -1097,9 +1240,9 @@ class _ForgotPasswordDialogState extends State<_ForgotPasswordDialog> {
                             duration: const Duration(milliseconds: 180),
                             padding: const EdgeInsets.symmetric(vertical: 8),
                             decoration: BoxDecoration(
-                              color: _recoveryMode == 0 ? Colors.white : Colors.transparent,
+                              color: _recoveryMode == 0 ? surfaceColor : Colors.transparent,
                               borderRadius: BorderRadius.circular(8),
-                              boxShadow: _recoveryMode == 0
+                              boxShadow: _recoveryMode == 0 && !isDark
                                   ? [BoxShadow(color: Colors.black.withValues(alpha: 0.05), blurRadius: 4, offset: const Offset(0, 1))]
                                   : null,
                             ),
@@ -1110,7 +1253,7 @@ class _ForgotPasswordDialogState extends State<_ForgotPasswordDialog> {
                                 Icon(
                                   Icons.email_outlined,
                                   size: 15,
-                                  color: _recoveryMode == 0 ? AppColors.primaryDark : AppColors.textSecondary,
+                                  color: _recoveryMode == 0 ? brandColor : mutedColor,
                                 ),
                                 const SizedBox(width: 6),
                                 Text(
@@ -1118,7 +1261,7 @@ class _ForgotPasswordDialogState extends State<_ForgotPasswordDialog> {
                                   style: TextStyle(
                                     fontSize: 12.5,
                                     fontWeight: _recoveryMode == 0 ? FontWeight.bold : FontWeight.w500,
-                                    color: _recoveryMode == 0 ? AppColors.primaryDark : AppColors.textSecondary,
+                                    color: _recoveryMode == 0 ? brandColor : mutedColor,
                                   ),
                                 ),
                               ],
@@ -1140,9 +1283,9 @@ class _ForgotPasswordDialogState extends State<_ForgotPasswordDialog> {
                             duration: const Duration(milliseconds: 180),
                             padding: const EdgeInsets.symmetric(vertical: 8),
                             decoration: BoxDecoration(
-                              color: _recoveryMode == 1 ? Colors.white : Colors.transparent,
+                              color: _recoveryMode == 1 ? surfaceColor : Colors.transparent,
                               borderRadius: BorderRadius.circular(8),
-                              boxShadow: _recoveryMode == 1
+                              boxShadow: _recoveryMode == 1 && !isDark
                                   ? [BoxShadow(color: Colors.black.withValues(alpha: 0.05), blurRadius: 4, offset: const Offset(0, 1))]
                                   : null,
                             ),
@@ -1153,7 +1296,7 @@ class _ForgotPasswordDialogState extends State<_ForgotPasswordDialog> {
                                 Icon(
                                   Icons.badge_outlined,
                                   size: 15,
-                                  color: _recoveryMode == 1 ? AppColors.primaryDark : AppColors.textSecondary,
+                                  color: _recoveryMode == 1 ? brandColor : mutedColor,
                                 ),
                                 const SizedBox(width: 6),
                                 Text(
@@ -1161,7 +1304,7 @@ class _ForgotPasswordDialogState extends State<_ForgotPasswordDialog> {
                                   style: TextStyle(
                                     fontSize: 12.5,
                                     fontWeight: _recoveryMode == 1 ? FontWeight.bold : FontWeight.w500,
-                                    color: _recoveryMode == 1 ? AppColors.primaryDark : AppColors.textSecondary,
+                                    color: _recoveryMode == 1 ? brandColor : mutedColor,
                                   ),
                                 ),
                               ],
@@ -1192,6 +1335,15 @@ class _ForgotPasswordDialogState extends State<_ForgotPasswordDialog> {
 
   // --- METHOD 1: VIA EMAIL (OTP) ---
   Widget _buildEmailStep1() {
+    final headlineColor = AppTheme.headline(context);
+    final mutedColor = AppTheme.muted(context);
+    final brandColor = AppTheme.brand(context);
+    final brandSoftBg = AppTheme.brandSoftBg(context);
+    final onBrandSoftBg = AppTheme.onBrandSoftBg(context);
+    final iconBg = AppTheme.iconTileBg(context);
+    final bentoBorder = AppTheme.bentoBorder(context);
+    final surfaceColor = AppTheme.surface(context);
+
     return Form(
       key: _emailStep1FormKey,
       child: Column(
@@ -1200,19 +1352,24 @@ class _ForgotPasswordDialogState extends State<_ForgotPasswordDialog> {
         children: [
           Text(
             'Enter your registered email address to receive a 6-digit security code.',
-            style: TextStyle(fontSize: 12, height: 1.4, color: Colors.grey.shade700),
+            style: TextStyle(fontSize: 12, height: 1.4, color: mutedColor),
           ),
           const SizedBox(height: 12),
           TextFormField(
             controller: _emailCtrl,
             keyboardType: TextInputType.emailAddress,
-            style: const TextStyle(fontSize: 13),
+            style: TextStyle(fontSize: 13, color: headlineColor),
             decoration: InputDecoration(
               labelText: 'Email *',
               hintText: 'Email address',
-              labelStyle: const TextStyle(fontSize: 12.5),
-              prefixIcon: const Icon(Icons.email_outlined, size: 18, color: AppColors.primary),
-              border: OutlineInputBorder(borderRadius: BorderRadius.circular(8)),
+              labelStyle: TextStyle(fontSize: 12.5, color: mutedColor),
+              hintStyle: TextStyle(fontSize: 12.5, color: mutedColor.withValues(alpha: 0.7)),
+              prefixIcon: Icon(Icons.email_outlined, size: 18, color: brandColor),
+              filled: true,
+              fillColor: iconBg,
+              border: OutlineInputBorder(borderRadius: BorderRadius.circular(8), borderSide: BorderSide(color: bentoBorder)),
+              enabledBorder: OutlineInputBorder(borderRadius: BorderRadius.circular(8), borderSide: BorderSide(color: bentoBorder)),
+              focusedBorder: OutlineInputBorder(borderRadius: BorderRadius.circular(8), borderSide: BorderSide(color: brandColor, width: 1.5)),
               contentPadding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
               isDense: true,
             ),
@@ -1231,30 +1388,35 @@ class _ForgotPasswordDialogState extends State<_ForgotPasswordDialog> {
             Container(
               padding: const EdgeInsets.all(10),
               decoration: BoxDecoration(
-                color: const Color(0xFFF0FDF4),
+                color: brandSoftBg,
                 borderRadius: BorderRadius.circular(8),
-                border: Border.all(color: const Color(0xFFBBF7D0)),
+                border: Border.all(color: brandColor.withValues(alpha: 0.3)),
               ),
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
-                  const Text(
+                  Text(
                     'Select Your School',
-                    style: TextStyle(fontWeight: FontWeight.bold, fontSize: 11.5, color: Color(0xFF166534)),
+                    style: TextStyle(fontWeight: FontWeight.bold, fontSize: 11.5, color: onBrandSoftBg),
                   ),
                   const SizedBox(height: 4),
                   DropdownButtonFormField<SchoolTenantOption>(
                     initialValue: _selectedSchool,
                     isExpanded: true,
-                    decoration: const InputDecoration(
+                    dropdownColor: surfaceColor,
+                    style: TextStyle(fontSize: 12, color: headlineColor),
+                    decoration: InputDecoration(
                       isDense: true,
-                      contentPadding: EdgeInsets.symmetric(horizontal: 10, vertical: 8),
-                      border: OutlineInputBorder(),
+                      filled: true,
+                      fillColor: iconBg,
+                      contentPadding: const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
+                      border: OutlineInputBorder(borderRadius: BorderRadius.circular(8), borderSide: BorderSide(color: bentoBorder)),
+                      enabledBorder: OutlineInputBorder(borderRadius: BorderRadius.circular(8), borderSide: BorderSide(color: bentoBorder)),
                     ),
                     items: _matchingSchools.map((s) {
                       return DropdownMenuItem<SchoolTenantOption>(
                         value: s,
-                        child: Text('${s.schoolName} (${s.schoolCode})', style: const TextStyle(fontSize: 12)),
+                        child: Text('${s.schoolName} (${s.schoolCode})', style: TextStyle(fontSize: 12, color: headlineColor)),
                       );
                     }).toList(),
                     onChanged: (val) {
@@ -1274,6 +1436,14 @@ class _ForgotPasswordDialogState extends State<_ForgotPasswordDialog> {
   }
 
   Widget _buildEmailStep2() {
+    final headlineColor = AppTheme.headline(context);
+    final mutedColor = AppTheme.muted(context);
+    final brandColor = AppTheme.brand(context);
+    final brandSoftBg = AppTheme.brandSoftBg(context);
+    final onBrandSoftBg = AppTheme.onBrandSoftBg(context);
+    final iconBg = AppTheme.iconTileBg(context);
+    final bentoBorder = AppTheme.bentoBorder(context);
+
     return Form(
       key: _emailStep2FormKey,
       child: Column(
@@ -1283,18 +1453,18 @@ class _ForgotPasswordDialogState extends State<_ForgotPasswordDialog> {
           Container(
             padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
             decoration: BoxDecoration(
-              color: const Color(0xFFEFF6FF),
+              color: brandSoftBg,
               borderRadius: BorderRadius.circular(8),
-              border: Border.all(color: const Color(0xFFBFDBFE)),
+              border: Border.all(color: brandColor.withValues(alpha: 0.3)),
             ),
             child: Row(
               children: [
-                const Icon(Icons.mark_email_read_outlined, size: 16, color: Color(0xFF2563EB)),
+                Icon(Icons.mark_email_read_outlined, size: 16, color: brandColor),
                 const SizedBox(width: 8),
                 Expanded(
                   child: Text(
                     'Code sent to: ${_emailCtrl.text.trim()}',
-                    style: const TextStyle(fontSize: 11, color: Color(0xFF1E40AF), fontWeight: FontWeight.w500),
+                    style: TextStyle(fontSize: 11, color: onBrandSoftBg, fontWeight: FontWeight.w600),
                     maxLines: 1,
                     overflow: TextOverflow.ellipsis,
                   ),
@@ -1305,6 +1475,7 @@ class _ForgotPasswordDialogState extends State<_ForgotPasswordDialog> {
                     padding: EdgeInsets.zero,
                     visualDensity: VisualDensity.compact,
                     minimumSize: Size.zero,
+                    foregroundColor: brandColor,
                     tapTargetSize: MaterialTapTargetSize.shrinkWrap,
                   ),
                   child: const Text('Change', style: TextStyle(fontSize: 11, fontWeight: FontWeight.bold)),
@@ -1319,29 +1490,30 @@ class _ForgotPasswordDialogState extends State<_ForgotPasswordDialog> {
             autofillHints: const [AutofillHints.oneTimeCode],
             maxLength: 6,
             textAlign: TextAlign.center,
-            style: const TextStyle(
+            style: TextStyle(
               fontSize: 22,
               fontWeight: FontWeight.w800,
               letterSpacing: 10,
-              color: AppColors.textPrimary,
+              color: headlineColor,
             ),
             decoration: InputDecoration(
               labelText: '6-Digit Verification Code *',
+              labelStyle: TextStyle(color: mutedColor),
               hintText: '••••••',
-              hintStyle: TextStyle(color: Colors.grey.shade400, letterSpacing: 10),
+              hintStyle: TextStyle(color: mutedColor.withValues(alpha: 0.5), letterSpacing: 10),
               helperText: 'Check your email inbox or spam folder',
-              helperStyle: const TextStyle(fontSize: 10.5),
+              helperStyle: TextStyle(fontSize: 10.5, color: mutedColor),
               counterText: '',
               filled: true,
-              fillColor: const Color(0xFFF8FAFC),
-              border: OutlineInputBorder(borderRadius: BorderRadius.circular(12)),
+              fillColor: iconBg,
+              border: OutlineInputBorder(borderRadius: BorderRadius.circular(12), borderSide: BorderSide(color: bentoBorder)),
               enabledBorder: OutlineInputBorder(
                 borderRadius: BorderRadius.circular(12),
-                borderSide: const BorderSide(color: Color(0xFFCBD5E1)),
+                borderSide: BorderSide(color: bentoBorder),
               ),
               focusedBorder: OutlineInputBorder(
                 borderRadius: BorderRadius.circular(12),
-                borderSide: const BorderSide(color: AppColors.primary, width: 1.8),
+                borderSide: BorderSide(color: brandColor, width: 1.8),
               ),
               contentPadding: const EdgeInsets.symmetric(horizontal: 14, vertical: 14),
             ),
@@ -1367,7 +1539,7 @@ class _ForgotPasswordDialogState extends State<_ForgotPasswordDialog> {
                 style: TextStyle(
                   fontSize: 11,
                   fontWeight: FontWeight.w600,
-                  color: _canResend ? AppColors.primary : Colors.grey,
+                  color: _canResend ? brandColor : mutedColor,
                 ),
               ),
             ),
@@ -1376,16 +1548,22 @@ class _ForgotPasswordDialogState extends State<_ForgotPasswordDialog> {
           TextFormField(
             controller: _newPassCtrl,
             obscureText: _obscureNewPass,
-            style: const TextStyle(fontSize: 13),
+            style: TextStyle(fontSize: 13, color: headlineColor),
             decoration: InputDecoration(
               labelText: 'New Password *',
               hintText: 'Min 6 chars',
-              prefixIcon: const Icon(Icons.lock_outline_rounded, size: 18, color: AppColors.primary),
+              labelStyle: TextStyle(fontSize: 12.5, color: mutedColor),
+              hintStyle: TextStyle(fontSize: 12.5, color: mutedColor.withValues(alpha: 0.7)),
+              filled: true,
+              fillColor: iconBg,
+              prefixIcon: Icon(Icons.lock_outline_rounded, size: 18, color: brandColor),
               suffixIcon: IconButton(
-                icon: Icon(_obscureNewPass ? Icons.visibility_off_outlined : Icons.visibility_outlined, size: 16),
+                icon: Icon(_obscureNewPass ? Icons.visibility_off_outlined : Icons.visibility_outlined, size: 16, color: mutedColor),
                 onPressed: () => setState(() => _obscureNewPass = !_obscureNewPass),
               ),
-              border: OutlineInputBorder(borderRadius: BorderRadius.circular(8)),
+              border: OutlineInputBorder(borderRadius: BorderRadius.circular(8), borderSide: BorderSide(color: bentoBorder)),
+              enabledBorder: OutlineInputBorder(borderRadius: BorderRadius.circular(8), borderSide: BorderSide(color: bentoBorder)),
+              focusedBorder: OutlineInputBorder(borderRadius: BorderRadius.circular(8), borderSide: BorderSide(color: brandColor, width: 1.5)),
               contentPadding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
               isDense: true,
             ),
@@ -1395,16 +1573,22 @@ class _ForgotPasswordDialogState extends State<_ForgotPasswordDialog> {
           TextFormField(
             controller: _confirmPassCtrl,
             obscureText: _obscureConfirmPass,
-            style: const TextStyle(fontSize: 13),
+            style: TextStyle(fontSize: 13, color: headlineColor),
             decoration: InputDecoration(
               labelText: 'Confirm Password *',
               hintText: 'Confirm',
-              prefixIcon: const Icon(Icons.lock_clock_outlined, size: 18, color: AppColors.primary),
+              labelStyle: TextStyle(fontSize: 12.5, color: mutedColor),
+              hintStyle: TextStyle(fontSize: 12.5, color: mutedColor.withValues(alpha: 0.7)),
+              filled: true,
+              fillColor: iconBg,
+              prefixIcon: Icon(Icons.lock_clock_outlined, size: 18, color: brandColor),
               suffixIcon: IconButton(
-                icon: Icon(_obscureConfirmPass ? Icons.visibility_off_outlined : Icons.visibility_outlined, size: 16),
+                icon: Icon(_obscureConfirmPass ? Icons.visibility_off_outlined : Icons.visibility_outlined, size: 16, color: mutedColor),
                 onPressed: () => setState(() => _obscureConfirmPass = !_obscureConfirmPass),
               ),
-              border: OutlineInputBorder(borderRadius: BorderRadius.circular(8)),
+              border: OutlineInputBorder(borderRadius: BorderRadius.circular(8), borderSide: BorderSide(color: bentoBorder)),
+              enabledBorder: OutlineInputBorder(borderRadius: BorderRadius.circular(8), borderSide: BorderSide(color: bentoBorder)),
+              focusedBorder: OutlineInputBorder(borderRadius: BorderRadius.circular(8), borderSide: BorderSide(color: brandColor, width: 1.5)),
               contentPadding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
               isDense: true,
             ),
@@ -1421,6 +1605,12 @@ class _ForgotPasswordDialogState extends State<_ForgotPasswordDialog> {
 
   // --- METHOD 2: VIA SECURITY PIN (Instant & Works Offline/Online) ---
   Widget _buildCnicRecoveryForm() {
+    final headlineColor = AppTheme.headline(context);
+    final mutedColor = AppTheme.muted(context);
+    final brandColor = AppTheme.brand(context);
+    final iconBg = AppTheme.iconTileBg(context);
+    final bentoBorder = AppTheme.bentoBorder(context);
+
     return Form(
       key: _cnicFormKey,
       child: Column(
@@ -1430,18 +1620,18 @@ class _ForgotPasswordDialogState extends State<_ForgotPasswordDialog> {
           Container(
             padding: const EdgeInsets.all(9),
             decoration: BoxDecoration(
-              color: const Color(0xFFF8FAFC),
+              color: iconBg,
               borderRadius: BorderRadius.circular(8),
-              border: Border.all(color: const Color(0xFFE2E8F0)),
+              border: Border.all(color: bentoBorder),
             ),
             child: Row(
               children: [
-                const Icon(Icons.verified_user_outlined, size: 16, color: Color(0xFF334155)),
+                Icon(Icons.verified_user_outlined, size: 16, color: mutedColor),
                 const SizedBox(width: 8),
                 Expanded(
                   child: Text(
                     'Works offline. Enter your email and 4-digit Security PIN to instantly reset your password.',
-                    style: TextStyle(fontSize: 11, color: Colors.blueGrey.shade800, height: 1.3),
+                    style: TextStyle(fontSize: 11, color: mutedColor, height: 1.3),
                   ),
                 ),
               ],
@@ -1451,12 +1641,18 @@ class _ForgotPasswordDialogState extends State<_ForgotPasswordDialog> {
           TextFormField(
             controller: _cnicCtrl,
             keyboardType: TextInputType.emailAddress,
-            style: const TextStyle(fontSize: 13),
+            style: TextStyle(fontSize: 13, color: headlineColor),
             decoration: InputDecoration(
               labelText: 'Email Address *',
               hintText: 'your@email.com',
-              prefixIcon: const Icon(Icons.email_outlined, size: 18, color: AppColors.primary),
-              border: OutlineInputBorder(borderRadius: BorderRadius.circular(8)),
+              labelStyle: TextStyle(fontSize: 12.5, color: mutedColor),
+              hintStyle: TextStyle(fontSize: 12.5, color: mutedColor.withValues(alpha: 0.7)),
+              filled: true,
+              fillColor: iconBg,
+              prefixIcon: Icon(Icons.email_outlined, size: 18, color: brandColor),
+              border: OutlineInputBorder(borderRadius: BorderRadius.circular(8), borderSide: BorderSide(color: bentoBorder)),
+              enabledBorder: OutlineInputBorder(borderRadius: BorderRadius.circular(8), borderSide: BorderSide(color: bentoBorder)),
+              focusedBorder: OutlineInputBorder(borderRadius: BorderRadius.circular(8), borderSide: BorderSide(color: brandColor, width: 1.5)),
               contentPadding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
               isDense: true,
             ),
@@ -1472,17 +1668,23 @@ class _ForgotPasswordDialogState extends State<_ForgotPasswordDialog> {
             keyboardType: TextInputType.number,
             maxLength: 4,
             obscureText: _obscureCurrentPin,
-            style: const TextStyle(fontSize: 13),
+            style: TextStyle(fontSize: 13, color: headlineColor),
             decoration: InputDecoration(
               labelText: '4-Digit PIN *',
               hintText: '4-digit PIN',
               counterText: '',
-              prefixIcon: const Icon(Icons.pin_outlined, size: 18, color: AppColors.primary),
+              labelStyle: TextStyle(fontSize: 12.5, color: mutedColor),
+              hintStyle: TextStyle(fontSize: 12.5, color: mutedColor.withValues(alpha: 0.7)),
+              filled: true,
+              fillColor: iconBg,
+              prefixIcon: Icon(Icons.pin_outlined, size: 18, color: brandColor),
               suffixIcon: IconButton(
-                icon: Icon(_obscureCurrentPin ? Icons.visibility_off_outlined : Icons.visibility_outlined, size: 16),
+                icon: Icon(_obscureCurrentPin ? Icons.visibility_off_outlined : Icons.visibility_outlined, size: 16, color: mutedColor),
                 onPressed: () => setState(() => _obscureCurrentPin = !_obscureCurrentPin),
               ),
-              border: OutlineInputBorder(borderRadius: BorderRadius.circular(8)),
+              border: OutlineInputBorder(borderRadius: BorderRadius.circular(8), borderSide: BorderSide(color: bentoBorder)),
+              enabledBorder: OutlineInputBorder(borderRadius: BorderRadius.circular(8), borderSide: BorderSide(color: bentoBorder)),
+              focusedBorder: OutlineInputBorder(borderRadius: BorderRadius.circular(8), borderSide: BorderSide(color: brandColor, width: 1.5)),
               contentPadding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
               isDense: true,
             ),
@@ -1492,16 +1694,22 @@ class _ForgotPasswordDialogState extends State<_ForgotPasswordDialog> {
           TextFormField(
             controller: _cnicNewPassCtrl,
             obscureText: _obscureCnicNewPass,
-            style: const TextStyle(fontSize: 13),
+            style: TextStyle(fontSize: 13, color: headlineColor),
             decoration: InputDecoration(
               labelText: 'New Password *',
               hintText: 'Min 6 chars',
-              prefixIcon: const Icon(Icons.lock_outline_rounded, size: 18, color: AppColors.primary),
+              labelStyle: TextStyle(fontSize: 12.5, color: mutedColor),
+              hintStyle: TextStyle(fontSize: 12.5, color: mutedColor.withValues(alpha: 0.7)),
+              filled: true,
+              fillColor: iconBg,
+              prefixIcon: Icon(Icons.lock_outline_rounded, size: 18, color: brandColor),
               suffixIcon: IconButton(
-                icon: Icon(_obscureCnicNewPass ? Icons.visibility_off_outlined : Icons.visibility_outlined, size: 16),
+                icon: Icon(_obscureCnicNewPass ? Icons.visibility_off_outlined : Icons.visibility_outlined, size: 16, color: mutedColor),
                 onPressed: () => setState(() => _obscureCnicNewPass = !_obscureCnicNewPass),
               ),
-              border: OutlineInputBorder(borderRadius: BorderRadius.circular(8)),
+              border: OutlineInputBorder(borderRadius: BorderRadius.circular(8), borderSide: BorderSide(color: bentoBorder)),
+              enabledBorder: OutlineInputBorder(borderRadius: BorderRadius.circular(8), borderSide: BorderSide(color: bentoBorder)),
+              focusedBorder: OutlineInputBorder(borderRadius: BorderRadius.circular(8), borderSide: BorderSide(color: brandColor, width: 1.5)),
               contentPadding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
               isDense: true,
             ),
@@ -1511,15 +1719,21 @@ class _ForgotPasswordDialogState extends State<_ForgotPasswordDialog> {
           TextFormField(
             controller: _cnicConfirmPassCtrl,
             obscureText: _obscureCnicConfirmPass,
-            style: const TextStyle(fontSize: 13),
+            style: TextStyle(fontSize: 13, color: headlineColor),
             decoration: InputDecoration(
               labelText: 'Confirm New Password *',
-              prefixIcon: const Icon(Icons.lock_clock_outlined, size: 18, color: AppColors.primary),
+              labelStyle: TextStyle(fontSize: 12.5, color: mutedColor),
+              hintStyle: TextStyle(fontSize: 12.5, color: mutedColor.withValues(alpha: 0.7)),
+              filled: true,
+              fillColor: iconBg,
+              prefixIcon: Icon(Icons.lock_clock_outlined, size: 18, color: brandColor),
               suffixIcon: IconButton(
-                icon: Icon(_obscureCnicConfirmPass ? Icons.visibility_off_outlined : Icons.visibility_outlined, size: 16),
+                icon: Icon(_obscureCnicConfirmPass ? Icons.visibility_off_outlined : Icons.visibility_outlined, size: 16, color: mutedColor),
                 onPressed: () => setState(() => _obscureCnicConfirmPass = !_obscureCnicConfirmPass),
               ),
-              border: OutlineInputBorder(borderRadius: BorderRadius.circular(8)),
+              border: OutlineInputBorder(borderRadius: BorderRadius.circular(8), borderSide: BorderSide(color: bentoBorder)),
+              enabledBorder: OutlineInputBorder(borderRadius: BorderRadius.circular(8), borderSide: BorderSide(color: bentoBorder)),
+              focusedBorder: OutlineInputBorder(borderRadius: BorderRadius.circular(8), borderSide: BorderSide(color: brandColor, width: 1.5)),
               contentPadding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
               isDense: true,
             ),
@@ -1533,12 +1747,12 @@ class _ForgotPasswordDialogState extends State<_ForgotPasswordDialog> {
           Row(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
-              const Icon(Icons.info_outline_rounded, size: 13, color: AppColors.textSecondary),
+              Icon(Icons.info_outline_rounded, size: 13, color: mutedColor),
               const SizedBox(width: 5),
               Expanded(
                 child: Text(
                   'Forgot your PIN? Your Head Teacher can reset your credentials from Staff Settings.',
-                  style: TextStyle(fontSize: 10.5, color: Colors.grey.shade600, height: 1.25),
+                  style: TextStyle(fontSize: 10.5, color: mutedColor, height: 1.25),
                 ),
               ),
             ],
@@ -1550,28 +1764,32 @@ class _ForgotPasswordDialogState extends State<_ForgotPasswordDialog> {
 
   // --- STEP 3: SUCCESS ---
   Widget _buildSuccessView() {
+    final headlineColor = AppTheme.headline(context);
+    final mutedColor = AppTheme.muted(context);
+    final isDark = AppTheme.isDark(context);
+
     return Column(
       mainAxisSize: MainAxisSize.min,
       children: [
         const SizedBox(height: 6),
         Container(
           padding: const EdgeInsets.all(12),
-          decoration: const BoxDecoration(
-            color: Color(0xFFDCFCE7),
+          decoration: BoxDecoration(
+            color: isDark ? const Color(0xFF14532D) : const Color(0xFFDCFCE7),
             shape: BoxShape.circle,
           ),
-          child: const Icon(Icons.check_circle_rounded, color: Color(0xFF15803D), size: 40),
+          child: Icon(Icons.check_circle_rounded, color: isDark ? const Color(0xFF86EFAC) : const Color(0xFF15803D), size: 40),
         ),
         const SizedBox(height: 12),
-        const Text(
+        Text(
           'Password Reset Successful',
-          style: TextStyle(fontSize: 15.5, fontWeight: FontWeight.bold, color: Color(0xFF1E293B)),
+          style: TextStyle(fontSize: 15.5, fontWeight: FontWeight.bold, color: headlineColor),
           textAlign: TextAlign.center,
         ),
         const SizedBox(height: 6),
         Text(
           'Your password has been updated. You can now sign in with your new credentials.',
-          style: TextStyle(fontSize: 12, height: 1.4, color: Colors.grey.shade600),
+          style: TextStyle(fontSize: 12, height: 1.4, color: mutedColor),
           textAlign: TextAlign.center,
         ),
         const SizedBox(height: 6),
@@ -1580,6 +1798,10 @@ class _ForgotPasswordDialogState extends State<_ForgotPasswordDialog> {
   }
 
   List<Widget> _buildActions() {
+    final mutedColor = AppTheme.muted(context);
+    final ctaBg = AppTheme.primaryCtaBg(context);
+    final ctaFg = AppTheme.primaryCtaFg(context);
+
     if (_emailStep == 2) {
       return [
         SizedBox(
@@ -1587,8 +1809,8 @@ class _ForgotPasswordDialogState extends State<_ForgotPasswordDialog> {
           height: 38,
           child: ElevatedButton(
             style: ElevatedButton.styleFrom(
-              backgroundColor: AppColors.primary,
-              foregroundColor: Colors.white,
+              backgroundColor: ctaBg,
+              foregroundColor: ctaFg,
               elevation: 0,
               shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(8)),
             ),
@@ -1611,15 +1833,15 @@ class _ForgotPasswordDialogState extends State<_ForgotPasswordDialog> {
           style: TextButton.styleFrom(
             visualDensity: VisualDensity.compact,
             padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
-            foregroundColor: Colors.grey.shade700,
+            foregroundColor: mutedColor,
           ),
           onPressed: () => Navigator.pop(context),
           child: const Text('Cancel', style: TextStyle(fontSize: 12.5)),
         ),
         ElevatedButton(
           style: ElevatedButton.styleFrom(
-            backgroundColor: AppColors.primary,
-            foregroundColor: Colors.white,
+            backgroundColor: ctaBg,
+            foregroundColor: ctaFg,
             elevation: 0,
             visualDensity: VisualDensity.compact,
             padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 9),
@@ -1627,7 +1849,7 @@ class _ForgotPasswordDialogState extends State<_ForgotPasswordDialog> {
           ),
           onPressed: _isLoading ? null : _handleCnicResetSubmit,
           child: _isLoading
-              ? const SizedBox(width: 14, height: 14, child: CircularProgressIndicator(color: Colors.white, strokeWidth: 2))
+              ? SizedBox(width: 14, height: 14, child: CircularProgressIndicator(color: ctaFg, strokeWidth: 2))
               : const Text('Update Password', style: TextStyle(fontSize: 12.5, fontWeight: FontWeight.w600)),
         ),
       ];
@@ -1640,15 +1862,15 @@ class _ForgotPasswordDialogState extends State<_ForgotPasswordDialog> {
           style: TextButton.styleFrom(
             visualDensity: VisualDensity.compact,
             padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
-            foregroundColor: Colors.grey.shade700,
+            foregroundColor: mutedColor,
           ),
           onPressed: () => Navigator.pop(context),
           child: const Text('Cancel', style: TextStyle(fontSize: 12.5)),
         ),
         ElevatedButton(
           style: ElevatedButton.styleFrom(
-            backgroundColor: AppColors.primary,
-            foregroundColor: Colors.white,
+            backgroundColor: ctaBg,
+            foregroundColor: ctaFg,
             elevation: 0,
             visualDensity: VisualDensity.compact,
             padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 9),
@@ -1656,7 +1878,7 @@ class _ForgotPasswordDialogState extends State<_ForgotPasswordDialog> {
           ),
           onPressed: _isLoading ? null : _handleRequestCode,
           child: _isLoading
-              ? const SizedBox(width: 14, height: 14, child: CircularProgressIndicator(color: Colors.white, strokeWidth: 2))
+              ? SizedBox(width: 14, height: 14, child: CircularProgressIndicator(color: ctaFg, strokeWidth: 2))
               : const Text('Send Code', style: TextStyle(fontSize: 12.5, fontWeight: FontWeight.w600)),
         ),
       ];
@@ -1668,15 +1890,15 @@ class _ForgotPasswordDialogState extends State<_ForgotPasswordDialog> {
         style: TextButton.styleFrom(
           visualDensity: VisualDensity.compact,
           padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
-          foregroundColor: Colors.grey.shade700,
+          foregroundColor: mutedColor,
         ),
         onPressed: () => setState(() => _emailStep = 0),
         child: const Text('Back', style: TextStyle(fontSize: 12.5)),
       ),
       ElevatedButton(
         style: ElevatedButton.styleFrom(
-          backgroundColor: AppColors.primary,
-          foregroundColor: Colors.white,
+          backgroundColor: ctaBg,
+          foregroundColor: ctaFg,
           elevation: 0,
           visualDensity: VisualDensity.compact,
           padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 9),
@@ -1684,7 +1906,7 @@ class _ForgotPasswordDialogState extends State<_ForgotPasswordDialog> {
         ),
         onPressed: _isLoading ? null : _handleEmailResetSubmit,
         child: _isLoading
-            ? const SizedBox(width: 14, height: 14, child: CircularProgressIndicator(color: Colors.white, strokeWidth: 2))
+            ? SizedBox(width: 14, height: 14, child: CircularProgressIndicator(color: ctaFg, strokeWidth: 2))
             : const Text('Reset Password', style: TextStyle(fontSize: 12.5, fontWeight: FontWeight.w600)),
       ),
     ];

@@ -11,6 +11,7 @@ import '../../data/repositories/attendance_repository.dart';
 import '../../data/repositories/student_repository.dart';
 import '../attendance/attendance_controller.dart';
 import '../auth/auth_controller.dart';
+import '../students/students_controller.dart';
 import 'pdf_generator_service.dart';
 
 /// Payload container for offloading heavy PDF rendering to a background isolate via compute()
@@ -39,8 +40,12 @@ class PdfGenerationPayload {
   final String? customConduct;
   final String? customDob;
   final String? customNationality;
+  final String? customStudentUrduName;
   final bool isDuplicateSlc;
   final List<Map<String, dynamic>>? goshwaraTeachers;
+  final GoshwaraTemplate goshwaraTemplate;
+  final Map<String, String>? struckOffRemarks;
+  final Map<String, DateTime>? exitDatesByStudentId;
   final Uint8List? regularFontBytes;
   final Uint8List? boldFontBytes;
   final Uint8List? kpesedLogoBytes;
@@ -71,8 +76,12 @@ class PdfGenerationPayload {
     this.customConduct,
     this.customDob,
     this.customNationality,
+    this.customStudentUrduName,
     this.isDuplicateSlc = false,
     this.goshwaraTeachers,
+    this.goshwaraTemplate = GoshwaraTemplate.officialRegister,
+    this.struckOffRemarks,
+    this.exitDatesByStudentId,
     this.regularFontBytes,
     this.boldFontBytes,
     this.kpesedLogoBytes,
@@ -107,8 +116,12 @@ Future<Uint8List> _pdfGenerationWorker(PdfGenerationPayload payload) async {
     customConduct: payload.customConduct,
     customDob: payload.customDob,
     customNationality: payload.customNationality,
+    customStudentUrduName: payload.customStudentUrduName,
     isDuplicateSlc: payload.isDuplicateSlc,
     goshwaraTeachers: payload.goshwaraTeachers,
+    goshwaraTemplate: payload.goshwaraTemplate,
+    struckOffRemarks: payload.struckOffRemarks,
+    exitDatesByStudentId: payload.exitDatesByStudentId,
     regularFontBytes: payload.regularFontBytes,
     boldFontBytes: payload.boldFontBytes,
     kpesedLogoBytes: payload.kpesedLogoBytes,
@@ -126,13 +139,19 @@ class PdfReportsController extends GetxController {
   });
 
   final Rx<ReportType> selectedReportType = ReportType.monthlyMatrix.obs;
+  final Rx<GoshwaraTemplate> selectedGoshwaraTemplate = GoshwaraTemplate.officialRegister.obs;
   final Rx<DateTime> startDate = DateTime(DateTime.now().year, DateTime.now().month, 1).obs;
   final Rx<DateTime> endDate = DateTime.now().obs;
   final Rx<Student?> selectedStudent = Rx<Student?>(null);
   final RxString selectedPreset = 'this_month'.obs;
 
   final RxBool isGenerating = false.obs;
+  final RxInt sectionPeriodStudentCount = 0.obs;
   final Rx<KpkMonthlySummary?> reportPeriodSummary = Rx<KpkMonthlySummary?>(null);
+
+  bool get isCurrentUserAdmin =>
+      Get.isRegistered<AuthController>() &&
+      (Get.find<AuthController>().currentUser.value?.isAdmin ?? false);
 
   // School Leaving Certificate (SLC / Dakhil Kharij) custom parameters
   final RxString customFileNumber = ''.obs;
@@ -143,6 +162,7 @@ class PdfReportsController extends GetxController {
   final RxString customConduct = 'EXCELLENT / GOOD'.obs;
   final RxString customDob = ''.obs;
   final RxString customNationality = ''.obs;
+  final RxString customStudentUrduName = ''.obs;
   final RxBool isDuplicateSlc = false.obs;
 
   @override
@@ -164,11 +184,17 @@ class PdfReportsController extends GetxController {
     final attendanceCtrl = Get.find<AttendanceController>();
     final schoolClass = attendanceCtrl.selectedClass.value;
     final section = attendanceCtrl.selectedSection.value;
-    if (schoolClass == null || section == null) return;
+    if (schoolClass == null || section == null) {
+      sectionPeriodStudentCount.value = 0;
+      return;
+    }
 
     final authCtrl = Get.find<AuthController>();
     final schoolId = authCtrl.currentUser.value?.schoolId;
-    if (schoolId == null || schoolId.isEmpty) return;
+    if (schoolId == null || schoolId.isEmpty) {
+      sectionPeriodStudentCount.value = 0;
+      return;
+    }
 
     final startStr = DateFormat('yyyy-MM-dd').format(startDate.value);
     final endStr = DateFormat('yyyy-MM-dd').format(endDate.value);
@@ -184,6 +210,23 @@ class PdfReportsController extends GetxController {
       schoolId: schoolId,
       includeInactive: true,
     );
+    final nonActiveIds = allSectionStudents
+        .where((s) => s.status != 'active')
+        .map((s) => s.id)
+        .toList();
+    final extMap = nonActiveIds.isEmpty
+        ? const <String, StudentExtendedInfoModel>{}
+        : await studentRepository.getExtendedInfoMapForStudents(nonActiveIds);
+    final exitDates = StudentRepository.buildExitDatesMap(allSectionStudents, extMap);
+
+    final periodStudents = PdfGeneratorService.filterAndReindexStudentsForPeriod(
+      activeStudents: students,
+      allSectionStudents: allSectionStudents,
+      startDate: startDate.value,
+      exitDatesByStudentId: exitDates,
+    );
+    sectionPeriodStudentCount.value = periodStudents.length;
+
     final records = await attendanceRepository.getAttendanceForDateRange(
       schoolId: schoolId,
       classId: schoolClass.id,
@@ -203,6 +246,7 @@ class PdfReportsController extends GetxController {
       startDate: startDate.value,
       endDate: endDate.value,
       academicYearStart: school != null ? DateTime.tryParse(school.academicYearStart) : null,
+      exitDatesByStudentId: exitDates,
     );
   }
 
@@ -484,7 +528,9 @@ class PdfReportsController extends GetxController {
             'father': prof.fatherName.isNotEmpty ? prof.fatherName : '-',
             'post': (t.designation != null && t.designation!.isNotEmpty)
                 ? (t.designation!.contains('(') ? t.designation!.split('(').last.replaceAll(')', '').trim() : t.designation)
-                : 'PST',
+                : (prof.isTeaching ? 'PST' : 'Non-Teaching'),
+            'designation': t.designation ?? '',
+            'is_teaching': prof.isTeaching,
             'personal_no': prof.personalNo.isNotEmpty ? prof.personalNo : (t.cnic ?? '-'),
             'cnic': t.cnic ?? '-',
             'dob': prof.dob.isNotEmpty ? prof.dob : '-',
@@ -516,6 +562,47 @@ class PdfReportsController extends GetxController {
 
     final preloadedAssets = await PdfGeneratorService.preloadPdfAssets();
 
+    // Build exit dates and report remarks for all non-active students (SLC Issued + Struck Off)
+    final nonActiveStudents = allSectionStudents.where((s) => s.status != 'active').toList();
+    final nonActiveExtMap = nonActiveStudents.isEmpty
+        ? const <String, StudentExtendedInfoModel>{}
+        : await studentRepository.getExtendedInfoMapForStudents(
+            nonActiveStudents.map((s) => s.id).toList(),
+          );
+    final exitDatesByStudentId = StudentRepository.buildExitDatesMap(
+      allSectionStudents,
+      nonActiveExtMap,
+    );
+
+    Map<String, String>? struckOffRemarks;
+    if (selectedReportType.value == ReportType.monthlyMatrix ||
+        selectedReportType.value == ReportType.classRegister) {
+      struckOffRemarks = <String, String>{};
+      for (final s in nonActiveStudents) {
+        final ext = nonActiveExtMap[s.id];
+        final reason = (ext?.leavingReason ?? '').trim();
+        final slcNo = (ext?.slcNumber ?? '').trim();
+        if (s.status == 'transferred' || s.status == 'graduated') {
+          if (reason.isNotEmpty) {
+            struckOffRemarks[s.id] = 'SLC: $reason';
+          } else if (slcNo.isNotEmpty) {
+            struckOffRemarks[s.id] = 'SLC #$slcNo';
+          } else {
+            struckOffRemarks[s.id] = s.status == 'graduated' ? 'SLC (Graduated)' : 'SLC Issued';
+          }
+        } else {
+          struckOffRemarks[s.id] = reason.isEmpty ? 'Struck Off' : reason;
+        }
+      }
+    }
+
+    // Security enforcement: only Admin / Head Teacher can generate an Original SLC.
+    // Form Masters / Teachers are always restricted to Duplicate (مثنیٰ) copies.
+    final effectiveIsDuplicateSlc =
+        (selectedReportType.value == ReportType.schoolLeavingCertificate && !isCurrentUserAdmin)
+            ? true
+            : isDuplicateSlc.value;
+
     final payload = PdfGenerationPayload(
       type: selectedReportType.value,
       school: school,
@@ -541,8 +628,12 @@ class PdfReportsController extends GetxController {
       customConduct: customConduct.value.trim().isNotEmpty ? customConduct.value.trim() : null,
       customDob: customDob.value.trim().isNotEmpty ? customDob.value.trim() : null,
       customNationality: customNationality.value.trim(),
-      isDuplicateSlc: isDuplicateSlc.value,
+      customStudentUrduName: customStudentUrduName.value.trim(),
+      isDuplicateSlc: effectiveIsDuplicateSlc,
       goshwaraTeachers: goshwaraTeachersList,
+      goshwaraTemplate: selectedGoshwaraTemplate.value,
+      struckOffRemarks: struckOffRemarks,
+      exitDatesByStudentId: exitDatesByStudentId,
       regularFontBytes: preloadedAssets.regularFontBytes,
       boldFontBytes: preloadedAssets.boldFontBytes,
       kpesedLogoBytes: preloadedAssets.kpesedLogoBytes,
@@ -551,13 +642,35 @@ class PdfReportsController extends GetxController {
 
     final pdfBytes = await compute(_pdfGenerationWorker, payload);
 
-    final sanitizedClass = schoolClass.name.replaceAll(RegExp(r'[^a-zA-Z0-9]'), '_');
-    final sanitizedSec = section.name.replaceAll(RegExp(r'[^a-zA-Z0-9]'), '_');
-    final filename = selectedReportType.value == ReportType.schoolLeavingCertificate && targetStudent != null
-        ? '${school.code}_SLC_${targetStudent.admissionNumber}_${targetStudent.fullName.replaceAll(RegExp(r'[^a-zA-Z0-9]'), '_')}.pdf'
-        : (selectedReportType.value == ReportType.monthlyGoshwara
-            ? '${school.code}_Monthly_Goshwara_$startStr.pdf'
-            : '${school.code}_${sanitizedClass}_${sanitizedSec}_$startStr.pdf');
+    String sanitize(String input) =>
+        input.trim().replaceAll(RegExp(r'[^a-zA-Z0-9]+'), '_').replaceAll(RegExp(r'^_+|_+$'), '');
+
+    final sanitizedSchool = sanitize(school.code.isNotEmpty ? school.code : school.name);
+    final sanitizedClass = sanitize(schoolClass.name);
+    final sanitizedSec = sanitize(section.name);
+    final monthStr = DateFormat('yyyy-MM').format(startDate.value);
+    final periodStr = startStr == endStr ? startStr : '${startStr}_to_$endStr';
+
+    final filename = switch (selectedReportType.value) {
+      ReportType.classRegister =>
+        '${sanitizedSchool}_Class_Register_${sanitizedClass}_${sanitizedSec}_$periodStr.pdf',
+      ReportType.monthlyMatrix =>
+        '${sanitizedSchool}_Monthly_Matrix_${sanitizedClass}_${sanitizedSec}_$monthStr.pdf',
+      ReportType.dailySheet =>
+        '${sanitizedSchool}_Daily_RollCall_${sanitizedClass}_${sanitizedSec}_$startStr.pdf',
+      ReportType.individualStudent when targetStudent != null =>
+        '${sanitizedSchool}_Student_Transcript_${sanitize(targetStudent.admissionNumber)}_${sanitize(targetStudent.fullName)}_$periodStr.pdf',
+      ReportType.individualStudent =>
+        '${sanitizedSchool}_Student_Transcript_${sanitizedClass}_${sanitizedSec}_$periodStr.pdf',
+      ReportType.administrativeSummary =>
+        '${sanitizedSchool}_Admin_Summary_$periodStr.pdf',
+      ReportType.monthlyGoshwara =>
+        '${sanitizedSchool}_Monthly_Goshwara_$monthStr.pdf',
+      ReportType.schoolLeavingCertificate when targetStudent != null =>
+        '${sanitizedSchool}_SLC_${sanitize(targetStudent.admissionNumber)}_${sanitize(targetStudent.fullName)}.pdf',
+      ReportType.schoolLeavingCertificate =>
+        '${sanitizedSchool}_SLC_${sanitizedClass}_$startStr.pdf',
+    };
 
     return (bytes: pdfBytes, filename: filename);
   }
@@ -829,5 +942,32 @@ class PdfReportsController extends GetxController {
   /// Saves Student Leaving Certificate metadata via GetX Controller
   Future<void> saveStudentLeavingCertificate(StudentExtendedInfoModel info) async {
     await studentRepository.saveStudentExtendedInfo(info);
+  }
+
+  /// Admin-only atomic SLC issuance:
+  /// Marks the student as `'transferred'` (or `'graduated'`), persists SLC number,
+  /// leaving date, and official report remark, and refreshes all dependent controllers.
+  Future<Student> issueOfficialSlc({
+    required Student student,
+    required StudentExtendedInfoModel extendedInfo,
+    String newStatus = 'transferred',
+  }) async {
+    if (!isCurrentUserAdmin) {
+      throw Exception('Only the Head Teacher (Admin) can issue an Original School Leaving Certificate.');
+    }
+    final updated = await studentRepository.issueSchoolLeavingCertificate(
+      student: student,
+      extendedInfo: extendedInfo,
+      newStatus: newStatus,
+    );
+    selectedStudent.value = updated;
+    if (Get.isRegistered<AttendanceController>()) {
+      await Get.find<AttendanceController>().loadStudentsAndAttendance();
+    }
+    if (Get.isRegistered<StudentsController>()) {
+      await Get.find<StudentsController>().loadStudents();
+    }
+    await refreshReportPeriodSummary();
+    return updated;
   }
 }

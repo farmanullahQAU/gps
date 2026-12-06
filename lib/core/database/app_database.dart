@@ -38,7 +38,7 @@ class AppDatabase extends _$AppDatabase {
   AppDatabase([QueryExecutor? e]) : super(e ?? openConnection());
 
   @override
-  int get schemaVersion => 2;
+  int get schemaVersion => 3;
 
   Future<void> _createExtendedKpkTables() async {
     await customStatement('''
@@ -184,6 +184,7 @@ class AppDatabase extends _$AppDatabase {
         union_council TEXT NOT NULL DEFAULT '',
         district TEXT NOT NULL DEFAULT '',
         employment_type TEXT NOT NULL DEFAULT 'permanent',
+        is_teaching INTEGER NOT NULL DEFAULT 1,
         updated_at INTEGER NOT NULL DEFAULT 0,
         revision INTEGER NOT NULL DEFAULT 1
       )
@@ -191,6 +192,9 @@ class AppDatabase extends _$AppDatabase {
   }
 
   Future<void> _migrateUserColumns() async {
+    try {
+      await customStatement('ALTER TABLE teacher_goshwara_profiles ADD COLUMN is_teaching INTEGER NOT NULL DEFAULT 1');
+    } catch (_) {}
     try {
       await customStatement('ALTER TABLE users ADD COLUMN avatar_url TEXT');
     } catch (_) {}
@@ -337,6 +341,9 @@ class AppDatabase extends _$AppDatabase {
         if (from < 2) {
           await _createExtendedKpkTables();
         }
+        if (from < 3) {
+          await _migrateGoshwaraV3Columns();
+        }
         await _migrateUserColumns();
       },
       beforeOpen: (details) async {
@@ -349,10 +356,31 @@ class AppDatabase extends _$AppDatabase {
         // Skip on normal app open to avoid 45+ failing ALTER TABLE calls.
         if (details.wasCreated || details.hadUpgrade) {
           await _createExtendedKpkTables();
+          await _migrateGoshwaraV3Columns();
           await _migrateUserColumns();
         }
       },
     );
+  }
+
+  /// Idempotent v3 migration: adds the 4 facility toggles & 5 construction fund columns to `school_settings`.
+  Future<void> _migrateGoshwaraV3Columns() async {
+    const alters = [
+      "ALTER TABLE school_settings ADD COLUMN facility_electricity_meter INTEGER NOT NULL DEFAULT 1",
+      "ALTER TABLE school_settings ADD COLUMN facility_electricity_fitting INTEGER NOT NULL DEFAULT 1",
+      "ALTER TABLE school_settings ADD COLUMN facility_water_bore INTEGER NOT NULL DEFAULT 0",
+      "ALTER TABLE school_settings ADD COLUMN facility_store INTEGER NOT NULL DEFAULT 0",
+      "ALTER TABLE school_settings ADD COLUMN construction_fund_room TEXT NOT NULL DEFAULT ''",
+      "ALTER TABLE school_settings ADD COLUMN construction_fund_boundary_wall TEXT NOT NULL DEFAULT ''",
+      "ALTER TABLE school_settings ADD COLUMN construction_fund_group_latrine TEXT NOT NULL DEFAULT ''",
+      "ALTER TABLE school_settings ADD COLUMN construction_fund_water_supply TEXT NOT NULL DEFAULT ''",
+      "ALTER TABLE school_settings ADD COLUMN construction_fund_electricity TEXT NOT NULL DEFAULT ''",
+    ];
+    for (final sql in alters) {
+      try {
+        await customStatement(sql);
+      } catch (_) {}
+    }
   }
 
   // Clear all data (for testing / account switch)

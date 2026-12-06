@@ -1,6 +1,7 @@
 import 'dart:convert';
 import 'package:collection/collection.dart';
 import 'package:drift/drift.dart';
+import 'package:shared_preferences/shared_preferences.dart';
 import '../../core/database/app_database.dart';
 import '../../core/database/daos/student_dao.dart';
 import '../../core/database/daos/sync_dao.dart';
@@ -112,6 +113,40 @@ class StudentRepository {
     return sortByRollNumber(list);
   }
 
+  /// Paginated Dakhil Kharij Register query (ascending numeric Admission Number).
+  Future<List<Student>> getDakhilKharijPage({
+    required String schoolId,
+    String? query,
+    String? statusFilter,
+    String? classId,
+    int limit = 30,
+    int offset = 0,
+  }) {
+    return studentDao.getDakhilKharijPage(
+      schoolId: schoolId,
+      query: query,
+      statusFilter: statusFilter,
+      classId: classId,
+      limit: limit,
+      offset: offset,
+    );
+  }
+
+  /// Fast SQLite counts for Dakhil Kharij Register KPIs and pagination.
+  Future<({int total, int active, int slcIssued, int struckOff, int filtered})> getDakhilKharijCounts({
+    required String schoolId,
+    String? query,
+    String? statusFilter,
+    String? classId,
+  }) {
+    return studentDao.getDakhilKharijCounts(
+      schoolId: schoolId,
+      query: query,
+      statusFilter: statusFilter,
+      classId: classId,
+    );
+  }
+
   // Lookup by QR token
   Future<Student?> getStudentByQrToken(String token) {
     return studentDao.getStudentByQrToken(token);
@@ -130,6 +165,56 @@ class StudentRepository {
   // Get extended KPK student info
   Future<StudentExtendedInfoModel> getExtendedInfo(String studentId) {
     return studentDao.getExtendedInfo(studentId);
+  }
+
+  // Batch-load extended KPK student info for multiple students
+  Future<Map<String, StudentExtendedInfoModel>> getExtendedInfoMapForStudents(
+    List<String> studentIds,
+  ) {
+    return studentDao.getExtendedInfoMap(studentIds);
+  }
+
+  /// Parses YYYY-MM-DD or DD-MM-YYYY or DD/MM/YYYY date strings safely.
+  static DateTime? parseFlexibleDateString(String? raw) {
+    if (raw == null || raw.trim().isEmpty) return null;
+    final trimmed = raw.trim();
+    final iso = DateTime.tryParse(trimmed);
+    if (iso != null) return DateTime(iso.year, iso.month, iso.day);
+    final parts = trimmed.split(RegExp(r'[-/]'));
+    if (parts.length == 3) {
+      final a = int.tryParse(parts[0]);
+      final b = int.tryParse(parts[1]);
+      final c = int.tryParse(parts[2]);
+      if (a != null && b != null && c != null) {
+        if (parts[0].length == 4 && b >= 1 && b <= 12 && c >= 1 && c <= 31) {
+          return DateTime(a, b, c);
+        }
+        if (parts[2].length == 4 && b >= 1 && b <= 12 && a >= 1 && a <= 31) {
+          return DateTime(c, b, a);
+        }
+      }
+    }
+    return null;
+  }
+
+  /// Builds studentId -> exit DateTime map for non-active students (SLC issued or struck off),
+  /// preferring explicit `leavingDate` from extended info and falling back to `student.updatedAt`.
+  static Map<String, DateTime> buildExitDatesMap(
+    List<Student> students,
+    Map<String, StudentExtendedInfoModel> extMap,
+  ) {
+    final result = <String, DateTime>{};
+    for (final s in students) {
+      if (s.status == 'active') continue;
+      final parsedLeaving = parseFlexibleDateString(extMap[s.id]?.leavingDate);
+      if (parsedLeaving != null) {
+        result[s.id] = parsedLeaving;
+      } else if (s.updatedAt > 0) {
+        final dt = DateTime.fromMillisecondsSinceEpoch(s.updatedAt);
+        result[s.id] = DateTime(dt.year, dt.month, dt.day);
+      }
+    }
+    return result;
   }
 
   // Get holidays in date range
@@ -375,6 +460,7 @@ class StudentRepository {
     String? vaccineFirstDoseDate,
     String? vaccineSecondDoseDate,
     String? leavingDate,
+    String? leavingReason,
     String? slcNumber,
   }) async {
     final isDup = await isDuplicateAdmissionNumber(
@@ -422,18 +508,31 @@ class StudentRepository {
 
       final ext = await studentDao.getExtendedInfo(existing.id);
       final nextExtRev = ext.revision + 1;
+      final resolvedLeavingDate = leavingDate ??
+          (status != 'active'
+              ? ((ext.leavingDate ?? '').trim().isNotEmpty
+                  ? ext.leavingDate
+                  : DateTime.now().toIso8601String().substring(0, 10))
+              : ext.leavingDate);
+      final resolvedLeavingReason =
+          (leavingReason != null && leavingReason.trim().isNotEmpty)
+              ? leavingReason.trim()
+              : ext.leavingReason;
       final updatedExt = StudentExtendedInfoModel(
         studentId: existing.id,
         studentBForm: resolvedCnic?.trim() ?? ext.studentBForm,
         fatherCnic: fatherCnic?.trim() ?? ext.fatherCnic,
+        motherName: ext.motherName,
         isVaccinated: isVaccinated ?? ext.isVaccinated,
         vaccineFirstDoseDate: vaccineFirstDoseDate?.trim() ?? ext.vaccineFirstDoseDate,
         vaccineSecondDoseDate: vaccineSecondDoseDate?.trim() ?? ext.vaccineSecondDoseDate,
         domicileDistrict: ext.domicileDistrict,
-        leavingDate: leavingDate ?? (status != 'active' ? DateTime.now().toIso8601String().substring(0, 10) : ext.leavingDate),
+        leavingDate: resolvedLeavingDate,
+        leavingReason: resolvedLeavingReason,
         slcNumber: slcNumber ?? ext.slcNumber,
         freeBooksIssued: ext.freeBooksIssued,
         revokedQrTokens: ext.revokedQrTokens,
+        updatedAt: now,
         revision: nextExtRev,
       );
       await studentDao.upsertExtendedInfo(updatedExt);
@@ -446,6 +545,7 @@ class StudentRepository {
           'student_id': existing.id,
           'student_b_form': updatedExt.studentBForm,
           'father_cnic': updatedExt.fatherCnic,
+          'mother_name': updatedExt.motherName,
           'is_vaccinated': updatedExt.isVaccinated ? 1 : 0,
           'vaccine_first_dose_date': updatedExt.vaccineFirstDoseDate,
           'vaccine_second_dose_date': updatedExt.vaccineSecondDoseDate,
@@ -518,8 +618,9 @@ class StudentRepository {
           'is_vaccinated': updated.isVaccinated ? 1 : 0,
           'vaccine_first_dose_date': updated.vaccineFirstDoseDate,
           'vaccine_second_dose_date': updated.vaccineSecondDoseDate,
-          'leaving_date': leavingDate,
-          'slc_number': slcNumber,
+          'leaving_date': resolvedLeavingDate,
+          'leaving_reason': resolvedLeavingReason,
+          'slc_number': slcNumber ?? updatedExt.slcNumber,
           'updated_at': now,
           'revision': nextRev,
         }),
@@ -557,8 +658,403 @@ class StudentRepository {
     return updated;
   }
 
+  /// Atomically issues an Official School Leaving Certificate (SLC) for a student:
+  /// - Marks student status as `'transferred'` (or `'graduated'` for Class 5 graduates)
+  /// - Records SLC serial number, normalized ISO leaving date, and official report remark/reason
+  /// - Keeps the student in the attendance register for the month of issuance only (mirroring Struck-Off)
+  ///   and removes them from active roll sequence starting the next calendar month.
+  Future<Student> issueSchoolLeavingCertificate({
+    required Student student,
+    required StudentExtendedInfoModel extendedInfo,
+    String newStatus = 'transferred',
+  }) async {
+    final now = DateTime.now().millisecondsSinceEpoch;
+    final nextStudentRev = student.revision + 1;
+    final parsedLeaving = parseFlexibleDateString(extendedInfo.leavingDate) ?? DateTime.now();
+    final isoLeavingDate =
+        '${parsedLeaving.year.toString().padLeft(4, '0')}-${parsedLeaving.month.toString().padLeft(2, '0')}-${parsedLeaving.day.toString().padLeft(2, '0')}';
+
+    final updated = await db.transaction(() async {
+      final existingExt = await studentDao.getExtendedInfo(student.id);
+      final nextExtRev = existingExt.revision + 1;
+
+      final updatedExt = StudentExtendedInfoModel(
+        studentId: student.id,
+        studentBForm: extendedInfo.studentBForm ?? existingExt.studentBForm,
+        fatherCnic: extendedInfo.fatherCnic ?? existingExt.fatherCnic,
+        motherName: extendedInfo.motherName ?? existingExt.motherName,
+        domicileDistrict: (extendedInfo.domicileDistrict ?? '').trim().isNotEmpty
+            ? extendedInfo.domicileDistrict!.trim()
+            : existingExt.domicileDistrict,
+        leavingDate: isoLeavingDate,
+        leavingReason: (extendedInfo.leavingReason ?? '').trim().isNotEmpty
+            ? extendedInfo.leavingReason!.trim()
+            : existingExt.leavingReason,
+        slcNumber: (extendedInfo.slcNumber ?? '').trim().isNotEmpty
+            ? extendedInfo.slcNumber!.trim()
+            : existingExt.slcNumber,
+        freeBooksIssued: existingExt.freeBooksIssued,
+        isVaccinated: existingExt.isVaccinated,
+        vaccineFirstDoseDate: existingExt.vaccineFirstDoseDate,
+        vaccineSecondDoseDate: existingExt.vaccineSecondDoseDate,
+        revokedQrTokens: existingExt.revokedQrTokens,
+        updatedAt: now,
+        revision: nextExtRev,
+      );
+      await studentDao.upsertExtendedInfo(updatedExt);
+
+      final updatedStudent = student.copyWith(
+        status: newStatus,
+        updatedAt: now,
+        revision: nextStudentRev,
+      );
+      await db.update(db.students).replace(updatedStudent);
+
+      await syncDao.enqueue(
+        targetTable: 'student_extended_info',
+        recordId: student.id,
+        operation: 'UPDATE',
+        payloadJson: jsonEncode({
+          'student_id': student.id,
+          'student_b_form': updatedExt.studentBForm,
+          'father_cnic': updatedExt.fatherCnic,
+          'mother_name': updatedExt.motherName,
+          'domicile_district': updatedExt.domicileDistrict,
+          'leaving_date': updatedExt.leavingDate,
+          'leaving_reason': updatedExt.leavingReason,
+          'slc_number': updatedExt.slcNumber,
+          'free_books_issued': updatedExt.freeBooksIssued ? 1 : 0,
+          'is_vaccinated': updatedExt.isVaccinated ? 1 : 0,
+          'vaccine_first_dose_date': updatedExt.vaccineFirstDoseDate,
+          'vaccine_second_dose_date': updatedExt.vaccineSecondDoseDate,
+          'previous_qr_tokens_json': updatedExt.revokedQrTokens,
+          'updated_at': now,
+          'revision': nextExtRev,
+        }),
+        idempotencyKey: 'ext_${student.id}',
+        clientRevision: nextExtRev,
+      );
+
+      await syncDao.enqueue(
+        targetTable: 'students',
+        recordId: updatedStudent.id,
+        operation: 'UPDATE',
+        payloadJson: jsonEncode({
+          'id': updatedStudent.id,
+          'school_id': updatedStudent.schoolId,
+          'class_id': updatedStudent.classId,
+          'section_id': updatedStudent.sectionId,
+          'admission_number': updatedStudent.admissionNumber,
+          'roll_number': updatedStudent.rollNumber,
+          'full_name': updatedStudent.fullName,
+          'father_or_guardian_name': updatedStudent.fatherOrGuardianName,
+          'gender': updatedStudent.gender,
+          'status': updatedStudent.status,
+          'qr_token': updatedStudent.qrToken,
+          'photo_url': updatedStudent.photoUrl,
+          'student_cnic': updatedStudent.studentCnic,
+          'father_cnic': updatedStudent.fatherCnic,
+          'is_vaccinated': updatedStudent.isVaccinated ? 1 : 0,
+          'vaccine_first_dose_date': updatedStudent.vaccineFirstDoseDate,
+          'vaccine_second_dose_date': updatedStudent.vaccineSecondDoseDate,
+          'leaving_date': updatedExt.leavingDate,
+          'leaving_reason': updatedExt.leavingReason,
+          'slc_number': updatedExt.slcNumber,
+          'updated_at': now,
+          'revision': nextStudentRev,
+        }),
+        idempotencyKey: 'student_${updatedStudent.id}',
+        clientRevision: nextStudentRev,
+      );
+
+      return updatedStudent;
+    });
+
+    _triggerLiveSync();
+    return updated;
+  }
+
+  /// Suggests the next sequential Dakhil Kharij / Admission Number across the entire school.
+  Future<String> suggestNextAdmissionNumber(String schoolId) async {
+    final all = await getAllStudentsForSchool(schoolId, activeOnly: false);
+    int maxNum = 0;
+    for (final s in all) {
+      final digits = RegExp(r'\d+').allMatches(s.admissionNumber).map((m) => m.group(0)!).join();
+      final parsed = int.tryParse(digits);
+      if (parsed != null && parsed > maxNum) {
+        maxNum = parsed;
+      }
+    }
+    return (maxNum + 1).toString();
+  }
+
+  /// Atomically strikes off a student from the active class register with an official KPK reason
+  /// and effective date. The student stays in the current month's register with their remark and
+  /// is removed from active roll numbers starting the next calendar month.
+  Future<Student> strikeOffStudent({
+    required Student student,
+    required String reason,
+    required String leavingDateIso,
+  }) async {
+    final now = DateTime.now().millisecondsSinceEpoch;
+    final nextStudentRev = student.revision + 1;
+    final cleanReason = reason.trim();
+
+    final updated = await db.transaction(() async {
+      final existingExt = await studentDao.getExtendedInfo(student.id);
+      final nextExtRev = existingExt.revision + 1;
+
+      final updatedExt = StudentExtendedInfoModel(
+        studentId: student.id,
+        studentBForm: existingExt.studentBForm,
+        fatherCnic: existingExt.fatherCnic,
+        motherName: existingExt.motherName,
+        domicileDistrict: existingExt.domicileDistrict,
+        leavingDate: leavingDateIso,
+        leavingReason: cleanReason,
+        slcNumber: existingExt.slcNumber,
+        freeBooksIssued: existingExt.freeBooksIssued,
+        isVaccinated: existingExt.isVaccinated,
+        vaccineFirstDoseDate: existingExt.vaccineFirstDoseDate,
+        vaccineSecondDoseDate: existingExt.vaccineSecondDoseDate,
+        revokedQrTokens: existingExt.revokedQrTokens,
+        updatedAt: now,
+        revision: nextExtRev,
+      );
+      await studentDao.upsertExtendedInfo(updatedExt);
+
+      final updatedStudent = student.copyWith(
+        status: 'inactive',
+        updatedAt: now,
+        revision: nextStudentRev,
+      );
+      await db.update(db.students).replace(updatedStudent);
+
+      await syncDao.enqueue(
+        targetTable: 'student_extended_info',
+        recordId: student.id,
+        operation: 'UPDATE',
+        payloadJson: jsonEncode({
+          'student_id': student.id,
+          'student_b_form': updatedExt.studentBForm,
+          'father_cnic': updatedExt.fatherCnic,
+          'mother_name': updatedExt.motherName,
+          'domicile_district': updatedExt.domicileDistrict,
+          'leaving_date': updatedExt.leavingDate,
+          'leaving_reason': updatedExt.leavingReason,
+          'slc_number': updatedExt.slcNumber,
+          'free_books_issued': updatedExt.freeBooksIssued ? 1 : 0,
+          'is_vaccinated': updatedExt.isVaccinated ? 1 : 0,
+          'vaccine_first_dose_date': updatedExt.vaccineFirstDoseDate,
+          'vaccine_second_dose_date': updatedExt.vaccineSecondDoseDate,
+          'previous_qr_tokens_json': updatedExt.revokedQrTokens,
+          'updated_at': now,
+          'revision': nextExtRev,
+        }),
+        idempotencyKey: 'ext_${student.id}',
+        clientRevision: nextExtRev,
+      );
+
+      await syncDao.enqueue(
+        targetTable: 'students',
+        recordId: updatedStudent.id,
+        operation: 'UPDATE',
+        payloadJson: jsonEncode({
+          'id': updatedStudent.id,
+          'school_id': updatedStudent.schoolId,
+          'class_id': updatedStudent.classId,
+          'section_id': updatedStudent.sectionId,
+          'admission_number': updatedStudent.admissionNumber,
+          'roll_number': updatedStudent.rollNumber,
+          'full_name': updatedStudent.fullName,
+          'father_or_guardian_name': updatedStudent.fatherOrGuardianName,
+          'gender': updatedStudent.gender,
+          'status': updatedStudent.status,
+          'qr_token': updatedStudent.qrToken,
+          'photo_url': updatedStudent.photoUrl,
+          'student_cnic': updatedStudent.studentCnic,
+          'father_cnic': updatedStudent.fatherCnic,
+          'is_vaccinated': updatedStudent.isVaccinated ? 1 : 0,
+          'vaccine_first_dose_date': updatedStudent.vaccineFirstDoseDate,
+          'vaccine_second_dose_date': updatedStudent.vaccineSecondDoseDate,
+          'leaving_date': updatedExt.leavingDate,
+          'leaving_reason': updatedExt.leavingReason,
+          'updated_at': now,
+          'revision': nextStudentRev,
+        }),
+        idempotencyKey: 'student_${updatedStudent.id}',
+        clientRevision: nextStudentRev,
+      );
+
+      return updatedStudent;
+    });
+
+    _triggerLiveSync();
+    return updated;
+  }
+
+  static const String _kUrduNamePrefPrefix = 'student_urdu_name_';
+
+  /// Reads the optional persisted Urdu name for a student (used on SLC & wherever needed).
+  static Future<String> getStudentUrduName(String studentId) async {
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      return (prefs.getString('$_kUrduNamePrefPrefix$studentId') ?? '').trim();
+    } catch (_) {
+      return '';
+    }
+  }
+
+  /// Persists the optional Urdu name for a student so it is automatically reused everywhere.
+  static Future<void> saveStudentUrduName(String studentId, String urduName) async {
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      final clean = urduName.trim();
+      if (clean.isEmpty) {
+        await prefs.remove('$_kUrduNamePrefPrefix$studentId');
+      } else {
+        await prefs.setString('$_kUrduNamePrefPrefix$studentId', clean);
+      }
+    } catch (_) {}
+  }
+
+  /// Returns true if an inactive/struck-off Dakhil Kharij record has already been re-admitted
+  /// under a new Admission Number.
+  static bool isAlreadyReadmitted(StudentExtendedInfoModel? ext) {
+    final r = (ext?.leavingReason ?? '').trim();
+    return r.contains('Re-admitted (New Adm #');
+  }
+
+  /// Extracts the new Admission Number from an already-re-admitted struck-off record's remarks.
+  static String? extractReadmittedNewAdmNo(StudentExtendedInfoModel? ext) {
+    final r = (ext?.leavingReason ?? '').trim();
+    final m = RegExp(r'Re-admitted \(New Adm #([^•\)]+)').firstMatch(r);
+    return m?.group(1)?.trim();
+  }
+
+  /// Returns true if an active Dakhil Kharij record was created via KPK Re-Admission (`دوبارہ داخلہ`).
+  static bool isReadmittedEntry(StudentExtendedInfoModel? ext) {
+    final r = (ext?.leavingReason ?? '').trim();
+    return r.contains('Re-admitted (Prev Adm #');
+  }
+
+  /// Authentic KPK Re-Admission (`دوبارہ داخلہ`):
+  /// Keeps the previous struck-off record permanently in the Dakhil Kharij Register,
+  /// updates its remarks to `Re-admitted (New Adm #<new> • <date>)` (so it cannot be re-admitted again),
+  /// and enrolls the student as a NEW active entry with a NEW Admission / Dakhil Kharij Number
+  /// carrying `Re-admitted (Prev Adm #<old> • <date>)`.
+  Future<Student> readmitStruckOffStudentWithNewAdmissionNo({
+    required Student previousRecord,
+    required String newAdmissionNumber,
+    required String targetClassId,
+    required String targetSectionId,
+    required String readmissionDateIso,
+    String? readmissionRemarks,
+  }) async {
+    final cleanAdm = newAdmissionNumber.trim();
+    if (cleanAdm.isEmpty) {
+      throw Exception('New Admission / Dakhil Kharij Number is required.');
+    }
+
+    final prevExt = await studentDao.getExtendedInfo(previousRecord.id);
+    if (isAlreadyReadmitted(prevExt)) {
+      final existingNewAdm = extractReadmittedNewAdmNo(prevExt);
+      throw Exception(
+        existingNewAdm != null
+            ? 'This student record has already been re-admitted under Admission #$existingNewAdm.'
+            : 'This struck-off record has already been re-admitted.',
+      );
+    }
+
+    final prevParent = await studentDao.getParentContact(previousRecord.id);
+
+    final newStudent = await createStudent(
+      schoolId: previousRecord.schoolId,
+      classId: targetClassId,
+      sectionId: targetSectionId,
+      admissionNumber: cleanAdm,
+      fullName: previousRecord.fullName,
+      fatherOrGuardianName: previousRecord.fatherOrGuardianName,
+      gender: previousRecord.gender,
+      dateOfBirth: previousRecord.dateOfBirth,
+      admissionDate: readmissionDateIso,
+      parentPhone: prevParent?.phoneNumber ?? '',
+      studentCnic: previousRecord.studentCnic,
+      studentBForm: prevExt.studentBForm ?? previousRecord.studentCnic,
+      fatherCnic: previousRecord.fatherCnic ?? prevExt.fatherCnic,
+      isVaccinated: previousRecord.isVaccinated,
+      vaccineFirstDoseDate: previousRecord.vaccineFirstDoseDate,
+      vaccineSecondDoseDate: previousRecord.vaccineSecondDoseDate,
+      photoUrl: previousRecord.photoUrl,
+      domicileDistrict: prevExt.domicileDistrict,
+      freeBooksIssued: prevExt.freeBooksIssued,
+      triggerLiveSync: false,
+    );
+
+    final nowMs = DateTime.now().millisecondsSinceEpoch;
+    final origReason = (prevExt.leavingReason ?? '').trim();
+    final updatedOldRemarks = origReason.isNotEmpty
+        ? '$origReason • Re-admitted (New Adm #$cleanAdm • $readmissionDateIso)'
+        : 'Re-admitted (New Adm #$cleanAdm • $readmissionDateIso)';
+
+    // 1. Preserve the OLD struck-off record & its original struck-off reason permanently,
+    //    appending the KPK cross-reference to the new Admission Number so it cannot be re-admitted twice.
+    await saveStudentExtendedInfo(
+      StudentExtendedInfoModel(
+        studentId: previousRecord.id,
+        studentBForm: prevExt.studentBForm,
+        fatherCnic: prevExt.fatherCnic,
+        motherName: prevExt.motherName,
+        domicileDistrict: prevExt.domicileDistrict,
+        leavingReason: updatedOldRemarks,
+        leavingDate: prevExt.leavingDate,
+        slcNumber: prevExt.slcNumber,
+        freeBooksIssued: prevExt.freeBooksIssued,
+        isVaccinated: prevExt.isVaccinated,
+        vaccineFirstDoseDate: prevExt.vaccineFirstDoseDate,
+        vaccineSecondDoseDate: prevExt.vaccineSecondDoseDate,
+        revokedQrTokens: prevExt.revokedQrTokens,
+        updatedAt: nowMs,
+        revision: prevExt.revision + 1,
+      ),
+    );
+
+    // 2. Record clean KPK Re-admission cross-reference + optional Head Teacher remark on the NEW active entry.
+    final createdExt = await studentDao.getExtendedInfo(newStudent.id);
+    final customRemark = (readmissionRemarks ?? '').trim();
+    final newEntryRemarks = customRemark.isNotEmpty
+        ? 'Re-admitted (Prev Adm #${previousRecord.admissionNumber} • $readmissionDateIso) — $customRemark'
+        : 'Re-admitted (Prev Adm #${previousRecord.admissionNumber} • $readmissionDateIso)';
+    await saveStudentExtendedInfo(
+      StudentExtendedInfoModel(
+        studentId: newStudent.id,
+        studentBForm: createdExt.studentBForm,
+        fatherCnic: createdExt.fatherCnic,
+        motherName: prevExt.motherName,
+        domicileDistrict: createdExt.domicileDistrict,
+        leavingReason: newEntryRemarks,
+        freeBooksIssued: createdExt.freeBooksIssued,
+        isVaccinated: createdExt.isVaccinated,
+        vaccineFirstDoseDate: createdExt.vaccineFirstDoseDate,
+        vaccineSecondDoseDate: createdExt.vaccineSecondDoseDate,
+        revokedQrTokens: createdExt.revokedQrTokens,
+        updatedAt: nowMs,
+        revision: createdExt.revision + 1,
+      ),
+    );
+
+    await rearrangeSectionRollNumbers(
+      schoolId: previousRecord.schoolId,
+      classId: targetClassId,
+      sectionId: targetSectionId,
+      triggerLiveSync: true,
+    );
+
+    return newStudent;
+  }
+
   /// Reassigns contiguous roll numbers (`1, 2, 3, ..., N`) to all active students in a section
-  /// (and also purges any students who were struck off in previous calendar months from the active roll sequence).
+  /// (and also purges any students who were struck off or issued SLC in previous calendar months from the active roll sequence).
   /// Only updates and enqueues students whose `rollNumber` actually changed so it never causes unnecessary sync traffic.
   Future<int> rearrangeSectionRollNumbers({
     required String schoolId,
@@ -575,7 +1071,17 @@ class StudentRepository {
       includeInactive: true,
     );
 
-    final eligible = filterEligibleForMonth(allInSec, targetDate);
+    final nonActiveIds = allInSec.where((s) => s.status != 'active').map((s) => s.id).toList();
+    final extMap = nonActiveIds.isEmpty
+        ? const <String, StudentExtendedInfoModel>{}
+        : await getExtendedInfoMapForStudents(nonActiveIds);
+    final exitDates = buildExitDatesMap(allInSec, extMap);
+
+    final eligible = filterEligibleForMonth(
+      allInSec,
+      targetDate,
+      exitDatesByStudentId: exitDates,
+    );
     int updatedCount = 0;
     final now = DateTime.now().millisecondsSinceEpoch;
 
@@ -631,19 +1137,21 @@ class StudentRepository {
 
   /// Filters students eligible for roll-number sequence in [targetDate]'s month:
   /// - Active students are always included.
-  /// - Struck-off students remain in sequence during the month they were struck off,
-  ///   and are removed from sequence starting the 1st of the following month.
+  /// - Struck-off and SLC-issued (transferred / graduated) students remain in sequence
+  ///   during the month they exited, and are removed starting the 1st of the following month.
   static List<Student> filterEligibleForMonth(
     List<Student> sortedStudents,
-    DateTime targetDate,
-  ) {
+    DateTime targetDate, {
+    Map<String, DateTime>? exitDatesByStudentId,
+  }) {
     final sorted = sortByRollNumber(sortedStudents);
     return sorted.where((s) {
       if (s.isDeleted) return false;
       if (s.status == 'active') return true;
-      final struckDt = DateTime.fromMillisecondsSinceEpoch(s.updatedAt);
-      if (targetDate.year > struckDt.year ||
-          (targetDate.year == struckDt.year && targetDate.month > struckDt.month)) {
+      final exitDt = exitDatesByStudentId?[s.id] ??
+          DateTime.fromMillisecondsSinceEpoch(s.updatedAt);
+      if (targetDate.year > exitDt.year ||
+          (targetDate.year == exitDt.year && targetDate.month > exitDt.month)) {
         return false;
       }
       return true;
@@ -816,7 +1324,7 @@ class StudentRepository {
           admDate = parts[admDateIdx];
         }
         if (dobIdx != -1 && dobIdx < parts.length && parts[dobIdx].isNotEmpty) {
-          dob = parts[dobIdx];
+          dob = _normalizeDobToIso(parts[dobIdx]);
         }
         if (rollIdx != -1 && rollIdx < parts.length && parts[rollIdx].isNotEmpty) {
           rollNo = parts[rollIdx];
@@ -1536,7 +2044,7 @@ class StudentRepository {
             'updated_at': now,
             'revision': nextRev,
           }),
-          idempotencyKey: 'sec_${sec.id}',
+          idempotencyKey: 'sec_${sec.id}_$now',
           clientRevision: nextRev,
         );
       }
@@ -1579,16 +2087,19 @@ class StudentRepository {
       sourcePath: avatarUrl,
     );
 
+    final cleanEmail = email.trim().isEmpty ? null : email.trim().toLowerCase();
+    final cleanCnic = (cnic != null && cnic.trim().isNotEmpty) ? cnic.trim() : null;
+
     final userCompanion = UsersCompanion.insert(
       id: id,
       schoolId: schoolId,
       name: name.trim(),
-      email: Value(email.trim().toLowerCase()),
+      email: Value(cleanEmail),
       phone: Value(phone.trim()),
       role: role,
       pinCodeHash: Value(pinCode.trim()),
       avatarUrl: Value(persistedAvatar),
-      cnic: Value(cnic?.trim()),
+      cnic: Value(cleanCnic),
       designation: Value(designation?.trim() ?? 'Primary School Teacher (PST)'),
       isActive: const Value(true),
       createdAt: now,
@@ -1611,15 +2122,16 @@ class StudentRepository {
         'id': id,
         'school_id': schoolId,
         'name': name.trim(),
-        'email': email.trim().toLowerCase(),
+        'email': cleanEmail,
         'phone': phone.trim(),
         'role': role,
         'password_hash': (password != null && password.trim().isNotEmpty) ? password.trim() : 'Teacher@123',
         'pin_code_hash': pinCode.trim(),
         'avatar_url': persistedAvatar,
-        'cnic': cnic?.trim(),
+        'cnic': cleanCnic,
         'designation': designation?.trim() ?? 'Primary School Teacher (PST)',
         'is_active': 1,
+        'is_email_verified': (cleanEmail == null && cleanCnic != null) ? 1 : 0,
         'created_at': now,
         'updated_at': now,
         'revision': 1,
@@ -1641,11 +2153,13 @@ class StudentRepository {
     String? email,
     String? phone,
     String? role,
+    String? password,
     String? pinCode,
     String? avatarUrl,
     String? cnic,
     String? designation,
     bool? isActive,
+    bool? isTeaching,
     String? assignedClassId,
   }) async {
     final now = DateTime.now().millisecondsSinceEpoch;
@@ -1660,13 +2174,16 @@ class StudentRepository {
           )
         : null;
 
+    final cleanPassword = (password != null && password.trim().isNotEmpty) ? password.trim() : null;
+    final cleanPin = (pinCode != null && pinCode.trim().isNotEmpty) ? pinCode.trim() : null;
+
     await (db.update(db.users)..where((t) => t.id.equals(teacherId))).write(
       UsersCompanion(
         name: name != null ? Value(name.trim()) : const Value.absent(),
         email: email != null ? Value(email.trim().toLowerCase()) : const Value.absent(),
         phone: phone != null ? Value(phone.trim()) : const Value.absent(),
         role: role != null ? Value(role) : const Value.absent(),
-        pinCodeHash: pinCode != null ? Value(pinCode.trim()) : const Value.absent(),
+        pinCodeHash: cleanPin != null ? Value(cleanPin) : const Value.absent(),
         avatarUrl: persistedAvatar != null ? Value(persistedAvatar) : const Value.absent(),
         cnic: cnic != null ? Value(cnic.trim()) : const Value.absent(),
         designation: designation != null ? Value(designation.trim()) : const Value.absent(),
@@ -1676,31 +2193,72 @@ class StudentRepository {
       ),
     );
 
-    if (assignedClassId != null) {
+    // Clear any previously assigned sections (and enqueue backend sync) when unassigning or switching class
+    if (isTeaching == false || assignedClassId == '' || (assignedClassId != null && assignedClassId.isNotEmpty)) {
+      final prevSections = await (db.select(db.sections)..where((s) => s.teacherId.equals(teacherId))).get();
+      for (final sec in prevSections) {
+        if (isTeaching != false && assignedClassId != null && assignedClassId.isNotEmpty && sec.classId == assignedClassId) {
+          continue;
+        }
+        final nextRev = sec.revision + 1;
+        await (db.update(db.sections)..where((s) => s.id.equals(sec.id))).write(
+          SectionsCompanion(
+            teacherId: const Value(null),
+            updatedAt: Value(now),
+            revision: Value(nextRev),
+          ),
+        );
+        await syncDao.enqueue(
+          targetTable: 'sections',
+          recordId: sec.id,
+          operation: 'UPDATE',
+          payloadJson: jsonEncode({
+            'id': sec.id,
+            'school_id': sec.schoolId,
+            'class_id': sec.classId,
+            'name': sec.name,
+            'teacher_id': null,
+            'updated_at': now,
+            'revision': nextRev,
+          }),
+          idempotencyKey: 'sec_${sec.id}_unassign_$now',
+          clientRevision: nextRev,
+        );
+      }
+    }
+
+    if (isTeaching != false && assignedClassId != null && assignedClassId.isNotEmpty) {
       await assignFormMaster(classId: assignedClassId, teacherId: teacherId);
     }
 
-    // Enqueue update into SyncQueue
+    if (isTeaching != null) {
+      final prof = await getTeacherGoshwaraProfile(teacherId);
+      await saveTeacherGoshwaraProfile(prof.copyWith(isTeaching: isTeaching));
+    }
+
+    // Enqueue update into SyncQueue (only include password_hash / pin_code_hash when explicitly changed)
+    final Map<String, dynamic> userPayload = {
+      'id': teacherId,
+      'school_id': schoolId,
+      'name': name?.trim() ?? user.name,
+      'email': email?.trim().toLowerCase() ?? user.email,
+      'phone': phone?.trim() ?? user.phone,
+      'role': role ?? user.role,
+      'password_hash': ?cleanPassword,
+      'pin_code_hash': ?cleanPin,
+      'avatar_url': persistedAvatar ?? user.avatarUrl,
+      'cnic': cnic?.trim() ?? user.cnic,
+      'designation': designation?.trim() ?? user.designation,
+      'is_active': (isActive ?? user.isActive) ? 1 : 0,
+      'updated_at': now,
+      'revision': user.revision + 1,
+    };
     await syncDao.enqueue(
       targetTable: 'users',
       recordId: teacherId,
       operation: 'UPDATE',
-      payloadJson: jsonEncode({
-        'id': teacherId,
-        'school_id': schoolId,
-        'name': name?.trim() ?? user.name,
-        'email': email?.trim().toLowerCase() ?? user.email,
-        'phone': phone?.trim() ?? user.phone,
-        'role': role ?? user.role,
-        'pin_code_hash': pinCode?.trim() ?? user.pinCodeHash,
-        'avatar_url': persistedAvatar ?? user.avatarUrl,
-        'cnic': cnic?.trim() ?? user.cnic,
-        'designation': designation?.trim() ?? user.designation,
-        'is_active': (isActive ?? user.isActive) ? 1 : 0,
-        'updated_at': now,
-        'revision': user.revision + 1,
-      }),
-      idempotencyKey: 'user_$teacherId',
+      payloadJson: jsonEncode(userPayload),
+      idempotencyKey: 'user_${teacherId}_$now',
     );
 
     _triggerLiveSync();
@@ -1716,5 +2274,201 @@ class StudentRepository {
       schoolId: schoolId,
       avatarUrl: avatarUrl,
     );
+  }
+
+  /// Soft-deletes one or more students locally (`isDeleted = true`) and enqueues
+  /// secured `DELETE` sync mutations for the cloud backend.
+  Future<void> deleteStudents(List<Student> studentsToDelete) async {
+    if (studentsToDelete.isEmpty) return;
+    final now = DateTime.now().millisecondsSinceEpoch;
+    final affectedSections = <({String schoolId, String classId, String sectionId})>{};
+
+    await db.transaction(() async {
+      for (final s in studentsToDelete) {
+        final nextRev = s.revision + 1;
+        await (db.update(db.students)..where((t) => t.id.equals(s.id))).write(
+          StudentsCompanion(
+            isDeleted: const Value(true),
+            updatedAt: Value(now),
+            revision: Value(nextRev),
+          ),
+        );
+
+        await syncDao.enqueue(
+          targetTable: 'students',
+          recordId: s.id,
+          operation: 'DELETE',
+          payloadJson: jsonEncode({
+            'id': s.id,
+            'school_id': s.schoolId,
+            'is_deleted': 1,
+            'updated_at': now,
+            'revision': nextRev,
+          }),
+          idempotencyKey: 'student_del_${s.id}_$nextRev',
+          clientRevision: nextRev,
+        );
+
+        affectedSections.add((
+          schoolId: s.schoolId,
+          classId: s.classId,
+          sectionId: s.sectionId,
+        ));
+      }
+    });
+
+    for (final sec in affectedSections) {
+      await rearrangeSectionRollNumbers(
+        schoolId: sec.schoolId,
+        classId: sec.classId,
+        sectionId: sec.sectionId,
+        triggerLiveSync: false,
+      );
+    }
+
+    _triggerLiveSync();
+  }
+
+  /// Safely renames a class while preserving its `id` and all linked students, sections,
+  /// and attendance records. Rejects empty or duplicate names within the same school.
+  Future<void> renameClass({
+    required String classId,
+    required String schoolId,
+    required String newName,
+  }) async {
+    final trimmed = newName.trim();
+    if (trimmed.isEmpty) {
+      throw Exception('Class name cannot be empty.');
+    }
+
+    final existing = await (db.select(db.classes)
+          ..where((t) => t.id.equals(classId) & t.schoolId.equals(schoolId)))
+        .getSingleOrNull();
+    if (existing == null) {
+      throw Exception('Class not found.');
+    }
+
+    if (existing.name.trim() == trimmed) return;
+
+    final schoolClasses = await (db.select(db.classes)
+          ..where((t) => t.schoolId.equals(schoolId)))
+        .get();
+    final duplicate = schoolClasses.any(
+      (c) => c.id != classId && c.name.trim().toLowerCase() == trimmed.toLowerCase(),
+    );
+    if (duplicate) {
+      throw Exception('A class named "$trimmed" already exists in this school.');
+    }
+
+    final now = DateTime.now().millisecondsSinceEpoch;
+    final nextRev = existing.revision + 1;
+
+    await db.transaction(() async {
+      await (db.update(db.classes)..where((t) => t.id.equals(classId))).write(
+        ClassesCompanion(
+          name: Value(trimmed),
+          updatedAt: Value(now),
+          revision: Value(nextRev),
+        ),
+      );
+
+      await syncDao.enqueue(
+        targetTable: 'classes',
+        recordId: existing.id,
+        operation: 'UPDATE',
+        payloadJson: jsonEncode({
+          'id': existing.id,
+          'school_id': existing.schoolId,
+          'name': trimmed,
+          'numeric_level': existing.numericLevel,
+          'updated_at': now,
+          'revision': nextRev,
+        }),
+        idempotencyKey: 'cls_ren_${existing.id}_$nextRev',
+        clientRevision: nextRev,
+      );
+    });
+
+    _triggerLiveSync();
+  }
+
+  /// Normalizes imported CSV date strings (e.g. `14/05/2018`, `14-May-2018`, `2018/5/14`)
+  /// into the standard `yyyy-MM-dd` format used by the student edit screen.
+  String _normalizeDobToIso(String raw) {
+    final clean = raw.trim();
+    if (clean.isEmpty) return clean;
+    final direct = DateTime.tryParse(clean);
+    if (direct != null) {
+      return '${direct.year.toString().padLeft(4, '0')}-${direct.month.toString().padLeft(2, '0')}-${direct.day.toString().padLeft(2, '0')}';
+    }
+    // Try dd/MM/yyyy or dd-MM-yyyy or yyyy/MM/dd
+    final sepMatch = RegExp(r'^(\d{1,4})[/\-.](\d{1,2})[/\-.](\d{1,4})$').firstMatch(clean);
+    if (sepMatch != null) {
+      final a = int.tryParse(sepMatch.group(1)!);
+      final b = int.tryParse(sepMatch.group(2)!);
+      final c = int.tryParse(sepMatch.group(3)!);
+      if (a != null && b != null && c != null) {
+        int y, m, d;
+        if (a > 31) {
+          y = a;
+          m = b;
+          d = c;
+        } else {
+          d = a;
+          m = b;
+          y = c < 100 ? (c > 30 ? 1900 + c : 2000 + c) : c;
+        }
+        if (m >= 1 && m <= 12 && d >= 1 && d <= 31) {
+          return '${y.toString().padLeft(4, '0')}-${m.toString().padLeft(2, '0')}-${d.toString().padLeft(2, '0')}';
+        }
+      }
+    }
+    return clean;
+  }
+
+  /// Safely removes a staff member (`isActive = false`), unassigns any sections where they
+  /// were Form Master, and enqueues a secured `DELETE` sync mutation for the cloud backend.
+  Future<void> deleteTeacher({
+    required String teacherId,
+    required String schoolId,
+  }) async {
+    final existing = await (db.select(db.users)
+          ..where((t) => t.id.equals(teacherId) & t.schoolId.equals(schoolId)))
+        .getSingleOrNull();
+    if (existing == null) return;
+
+    final now = DateTime.now().millisecondsSinceEpoch;
+    final nextRev = existing.revision + 1;
+
+    await db.transaction(() async {
+      await (db.update(db.sections)
+            ..where((t) => t.teacherId.equals(teacherId) & t.schoolId.equals(schoolId)))
+          .write(SectionsCompanion(teacherId: const Value(null), updatedAt: Value(now)));
+
+      await (db.update(db.users)..where((t) => t.id.equals(teacherId))).write(
+        UsersCompanion(
+          isActive: const Value(false),
+          updatedAt: Value(now),
+          revision: Value(nextRev),
+        ),
+      );
+
+      await syncDao.enqueue(
+        targetTable: 'users',
+        recordId: teacherId,
+        operation: 'DELETE',
+        payloadJson: jsonEncode({
+          'id': teacherId,
+          'school_id': schoolId,
+          'is_active': 0,
+          'updated_at': now,
+          'revision': nextRev,
+        }),
+        idempotencyKey: 'usr_del_${teacherId}_$nextRev',
+        clientRevision: nextRev,
+      );
+    });
+
+    _triggerLiveSync();
   }
 }

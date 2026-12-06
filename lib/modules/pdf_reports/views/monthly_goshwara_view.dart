@@ -58,13 +58,24 @@ class _MonthlyGoshwaraViewState extends State<MonthlyGoshwaraView> {
   final TextEditingController _vacantPstCtrl = TextEditingController(text: '0');
   final TextEditingController _vacantChowkidarCtrl = TextEditingController(text: '0');
 
-  // PTC Information
+  // Additional official Goshwara facility toggles
+  bool _facElectricityMeter = true;
+  bool _facElectricityFitting = true;
+  bool _facWaterBore = false;
+  bool _facStore = false;
+
+  // PTC & Construction Fund Information
   final TextEditingController _ptcChairmanCtrl = TextEditingController();
   final TextEditingController _ptcBankCtrl = TextEditingController(text: 'HBL Akhagram');
   final TextEditingController _ptcAccountCtrl = TextEditingController(text: '559-3');
   final TextEditingController _ptcSanctionCtrl = TextEditingController(text: '20-11-2018');
   final TextEditingController _fundBudgetCtrl = TextEditingController(text: '356000');
   final TextEditingController _fundSpentCtrl = TextEditingController(text: '353000');
+  final TextEditingController _cfRoomCtrl = TextEditingController();
+  final TextEditingController _cfWallCtrl = TextEditingController();
+  final TextEditingController _cfLatrineCtrl = TextEditingController();
+  final TextEditingController _cfWaterCtrl = TextEditingController();
+  final TextEditingController _cfElectricityCtrl = TextEditingController();
 
   SchoolSettingsModel _currentSettings = const SchoolSettingsModel(schoolId: '');
   List<User> _teachers = [];
@@ -153,17 +164,41 @@ class _MonthlyGoshwaraViewState extends State<MonthlyGoshwaraView> {
         _toiletsCtrl.text = '${s.facilityToiletCount}';
 
         _facElectricity = s.facilityElectricity;
+        _facElectricityMeter = s.facilityElectricityMeter;
+        _facElectricityFitting = s.facilityElectricityFitting;
         _facWaterPipe = s.facilityWaterPipe;
+        _facWaterBore = s.facilityWaterBore;
         _facWaterWell = s.facilityWaterWell;
         _facSolar = s.facilitySolar;
         _facBoundaryWall = s.facilityBoundaryWall;
         _facPlayArea = s.facilityPlayArea;
         _facOffice = s.facilityOffice;
+        _facStore = s.facilityStore;
 
-        _pshtPostsCtrl.text = '${s.sanctionedPostsPsht}';
-        _spstPostsCtrl.text = '${s.sanctionedPostsSpst}';
-        _pstPostsCtrl.text = '${s.sanctionedPostsPst}';
-        _vacantPstCtrl.text = '${s.vacantPostsPst}';
+        int filledPsht = 0;
+        int filledSpst = 0;
+        int filledPst = 0;
+        for (final t in tList) {
+          final d = (t.designation ?? '').trim().toUpperCase();
+          if (d == 'PSHT' || d.contains('(PSHT)') || d.contains('HEAD TEACHER') || (d.isEmpty && t.role == 'admin')) {
+            filledPsht++;
+          } else if (d == 'SPST' || d.contains('(SPST)') || d.contains('SENIOR PRIMARY')) {
+            filledSpst++;
+          } else if (d == 'PST' || d.contains('(PST)') || d.contains('PRIMARY SCHOOL TEACHER') || d.isEmpty) {
+            filledPst++;
+          }
+        }
+        final sanctionedPsht = s.sanctionedPostsPsht > 0 ? s.sanctionedPostsPsht : (filledPsht > 0 ? filledPsht : 1);
+        final sanctionedSpst = s.sanctionedPostsSpst > 0 ? s.sanctionedPostsSpst : filledSpst;
+        final sanctionedPst = s.sanctionedPostsPst > 0 ? s.sanctionedPostsPst : filledPst;
+        final autoVacant = (sanctionedPsht - filledPsht).clamp(0, 99) +
+            (sanctionedSpst - filledSpst).clamp(0, 99) +
+            (sanctionedPst - filledPst).clamp(0, 99);
+
+        _pshtPostsCtrl.text = '$sanctionedPsht';
+        _spstPostsCtrl.text = '$sanctionedSpst';
+        _pstPostsCtrl.text = '$sanctionedPst';
+        _vacantPstCtrl.text = '$autoVacant';
         _vacantChowkidarCtrl.text = '${s.vacantPostsChowkidar}';
 
         _ptcChairmanCtrl.text = s.ptcChairmanName;
@@ -172,6 +207,11 @@ class _MonthlyGoshwaraViewState extends State<MonthlyGoshwaraView> {
         _ptcSanctionCtrl.text = s.ptcSanctionDate.isNotEmpty ? s.ptcSanctionDate : '20-11-2018';
         _fundBudgetCtrl.text = s.fundTotalBudget > 0 ? s.fundTotalBudget.toInt().toString() : '356000';
         _fundSpentCtrl.text = s.fundTotalSpent > 0 ? s.fundTotalSpent.toInt().toString() : '353000';
+        _cfRoomCtrl.text = s.constructionFundRoom;
+        _cfWallCtrl.text = s.constructionFundBoundaryWall;
+        _cfLatrineCtrl.text = s.constructionFundGroupLatrine;
+        _cfWaterCtrl.text = s.constructionFundWaterSupply;
+        _cfElectricityCtrl.text = s.constructionFundElectricity;
       });
     } catch (_) {
     } finally {
@@ -200,12 +240,16 @@ class _MonthlyGoshwaraViewState extends State<MonthlyGoshwaraView> {
         classroomsNonInstructional: int.tryParse(_nonClassroomsCtrl.text.trim()) ?? 0,
         facilityToiletCount: int.tryParse(_toiletsCtrl.text.trim()) ?? 2,
         facilityElectricity: _facElectricity,
+        facilityElectricityMeter: _facElectricityMeter,
+        facilityElectricityFitting: _facElectricityFitting,
         facilityWaterPipe: _facWaterPipe,
+        facilityWaterBore: _facWaterBore,
         facilityWaterWell: _facWaterWell,
         facilitySolar: _facSolar,
         facilityBoundaryWall: _facBoundaryWall,
         facilityPlayArea: _facPlayArea,
         facilityOffice: _facOffice,
+        facilityStore: _facStore,
         sanctionedPostsPsht: int.tryParse(_pshtPostsCtrl.text.trim()) ?? 1,
         sanctionedPostsSpst: int.tryParse(_spstPostsCtrl.text.trim()) ?? 4,
         sanctionedPostsPst: int.tryParse(_pstPostsCtrl.text.trim()) ?? 4,
@@ -217,6 +261,11 @@ class _MonthlyGoshwaraViewState extends State<MonthlyGoshwaraView> {
         ptcSanctionDate: _ptcSanctionCtrl.text.trim(),
         fundTotalBudget: double.tryParse(_fundBudgetCtrl.text.trim()) ?? 0.0,
         fundTotalSpent: double.tryParse(_fundSpentCtrl.text.trim()) ?? 0.0,
+        constructionFundRoom: _cfRoomCtrl.text.trim(),
+        constructionFundBoundaryWall: _cfWallCtrl.text.trim(),
+        constructionFundGroupLatrine: _cfLatrineCtrl.text.trim(),
+        constructionFundWaterSupply: _cfWaterCtrl.text.trim(),
+        constructionFundElectricity: _cfElectricityCtrl.text.trim(),
       );
 
       await _reportCtrl.saveSchoolSettings(updated);
@@ -255,6 +304,7 @@ class _MonthlyGoshwaraViewState extends State<MonthlyGoshwaraView> {
     final payCtrl = TextEditingController(text: currentProf.basicPay > 0 ? currentProf.basicPay.toInt().toString() : '');
     final villageCtrl = TextEditingController(text: currentProf.village);
     String empType = currentProf.employmentType;
+    bool isTeaching = currentProf.isTeaching;
 
     showModalBottomSheet(
       context: context,
@@ -264,9 +314,9 @@ class _MonthlyGoshwaraViewState extends State<MonthlyGoshwaraView> {
         builder: (context, setModalState) {
           return Container(
             height: MediaQuery.of(context).size.height * 0.88,
-            decoration: const BoxDecoration(
-              color: Colors.white,
-              borderRadius: BorderRadius.vertical(top: Radius.circular(20)),
+            decoration: BoxDecoration(
+              color: AppTheme.surface(context),
+              borderRadius: const BorderRadius.vertical(top: Radius.circular(20)),
             ),
             child: Column(
               children: [
@@ -295,11 +345,11 @@ class _MonthlyGoshwaraViewState extends State<MonthlyGoshwaraView> {
                           children: [
                             Text(
                               teacher.name,
-                              style: const TextStyle(fontSize: 14.5, fontWeight: FontWeight.w800),
+                              style: TextStyle(fontSize: 14.5, fontWeight: FontWeight.w800),
                             ),
                             Text(
                               'Goshwara Staff Particulars (کوائف ملازم)',
-                              style: TextStyle(fontSize: 11, color: AppColors.textSecondary),
+                              style: TextStyle(fontSize: 11, color: AppTheme.muted(context)),
                             ),
                           ],
                         ),
@@ -317,6 +367,38 @@ class _MonthlyGoshwaraViewState extends State<MonthlyGoshwaraView> {
                   child: ListView(
                     padding: const EdgeInsets.all(16),
                     children: [
+                      Container(
+                        margin: const EdgeInsets.only(bottom: 12),
+                        decoration: BoxDecoration(
+                          color: !isTeaching
+                              ? const Color(0xFFFFF7ED)
+                              : const Color(0xFFF8FAFC),
+                          borderRadius: BorderRadius.circular(11),
+                          border: Border.all(
+                            color: !isTeaching
+                                ? const Color(0xFFFDBA74)
+                                : AppColors.border,
+                          ),
+                        ),
+                        child: SwitchListTile.adaptive(
+                          dense: true,
+                          contentPadding: const EdgeInsets.symmetric(horizontal: 12, vertical: 2),
+                          title: const Text(
+                            'Non-Teaching Staff (غیر تدریسی عملہ)',
+                            style: TextStyle(fontSize: 12.5, fontWeight: FontWeight.w800),
+                          ),
+                          subtitle: Text(
+                            isTeaching
+                                ? 'Counted under Teaching Posts (PSHT / SPST / PST)'
+                                : 'Counted under Non-Teaching / Class-IV / Chowkidar',
+                            style: TextStyle(fontSize: 11, color: AppTheme.muted(context)),
+                          ),
+                          value: !isTeaching,
+                          onChanged: (isNonTeaching) {
+                            setModalState(() => isTeaching = !isNonTeaching);
+                          },
+                        ),
+                      ),
                       _labeledInput("Father's Name (نام والد / ولدیت)", fatherCtrl),
                       const SizedBox(height: 10),
                       _shortFieldRow(
@@ -409,6 +491,7 @@ class _MonthlyGoshwaraViewState extends State<MonthlyGoshwaraView> {
                             basicPay: double.tryParse(payCtrl.text.trim()) ?? 0.0,
                             village: villageCtrl.text.trim(),
                             employmentType: empType,
+                            isTeaching: isTeaching,
                           );
 
                           await _reportCtrl.saveTeacherGoshwaraProfile(updated);
@@ -442,39 +525,64 @@ class _MonthlyGoshwaraViewState extends State<MonthlyGoshwaraView> {
     final monthName = DateFormat('MMMM yyyy').format(_reportCtrl.startDate.value);
 
     return Scaffold(
-      backgroundColor: const Color(0xFFF8FAFC),
+      backgroundColor: AppTheme.canvas(context),
       appBar: AppBar(
-        backgroundColor: AppColors.primaryDark,
-        foregroundColor: Colors.white,
+        backgroundColor: AppTheme.canvas(context),
+        foregroundColor: AppTheme.headline(context),
         elevation: 0,
+        scrolledUnderElevation: 0,
+        titleSpacing: 0,
         title: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
-            const Text(
+            Text(
               'Monthly Goshwara',
-              style: TextStyle(fontSize: 16, fontWeight: FontWeight.w800, color: Colors.white),
+              style: TextStyle(
+                fontSize: 17.5,
+                fontWeight: FontWeight.w700,
+                color: AppTheme.headline(context),
+                letterSpacing: -0.35,
+              ),
             ),
             Text(
               monthName,
-              style: const TextStyle(fontSize: 11, fontWeight: FontWeight.w500, color: Color(0xFFA7F3D0)),
+              style: TextStyle(
+                fontSize: 11.5,
+                fontWeight: FontWeight.w500,
+                color: AppTheme.muted(context),
+              ),
             ),
           ],
         ),
         actions: [
           IconButton(
             icon: _isSaving
-                ? const SizedBox(width: 16, height: 16, child: CircularProgressIndicator(color: Colors.white, strokeWidth: 2))
-                : const Icon(Icons.save_outlined),
+                ? SizedBox(
+                    width: 16,
+                    height: 16,
+                    child: CircularProgressIndicator(color: AppTheme.brand(context), strokeWidth: 2),
+                  )
+                : Container(
+                    width: 36,
+                    height: 36,
+                    decoration: BoxDecoration(
+                      color: AppTheme.surface(context),
+                      shape: BoxShape.circle,
+                    ),
+                    alignment: Alignment.center,
+                    child: Icon(Icons.save_outlined, size: 18, color: AppTheme.headline(context)),
+                  ),
             tooltip: 'Save Specifications',
             onPressed: _isSaving ? null : () => _saveSettings(),
           ),
+          const SizedBox(width: 8),
         ],
       ),
       bottomNavigationBar: _buildStickyBottomBar(),
       body: _isLoading
           ? const Center(child: CircularProgressIndicator())
           : ListView(
-              padding: const EdgeInsets.fromLTRB(14, 14, 14, 28),
+              padding: const EdgeInsets.fromLTRB(16, 14, 16, 28),
               children: [
                 _buildOverviewHeader(),
                 const SizedBox(height: 14),
@@ -554,46 +662,121 @@ class _MonthlyGoshwaraViewState extends State<MonthlyGoshwaraView> {
       _headTeacherCtrl.text.trim().isNotEmpty,
     ];
     final done = sections.where((e) => e).length;
+    final isComplete = done == 4;
+
     return Container(
-      padding: const EdgeInsets.all(14),
       decoration: BoxDecoration(
-        color: Colors.white,
+        color: AppTheme.surface(context),
         borderRadius: BorderRadius.circular(14),
-        border: Border.all(color: AppColors.border),
+        border: Border.all(color: AppTheme.bentoBorder(context)),
+        boxShadow: [
+          BoxShadow(
+            color: Colors.black.withValues(alpha: 0.02),
+            blurRadius: 8,
+            offset: const Offset(0, 2),
+          ),
+        ],
       ),
-      child: Row(
+      child: Column(
         children: [
-          SizedBox(
-            width: 46,
-            height: 46,
-            child: Stack(
-              alignment: Alignment.center,
+          // Header status banner strip
+          Container(
+            padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 8),
+            decoration: BoxDecoration(
+              color: AppTheme.iconTileBg(context),
+              borderRadius: const BorderRadius.vertical(top: Radius.circular(13)),
+              border: Border(bottom: BorderSide(color: AppTheme.bentoBorder(context))),
+            ),
+            child: Row(
               children: [
-                CircularProgressIndicator(
-                  value: done / 4,
-                  strokeWidth: 4.5,
-                  backgroundColor: const Color(0xFFE2E8F0),
-                  color: AppColors.primary,
+                Text(
+                  'ماہانہ گوشوارہ بابت ماہ',
+                  style: TextStyle(
+                    fontSize: 12,
+                    fontWeight: FontWeight.w800,
+                    color: AppTheme.headline(context),
+                  ),
                 ),
-                Text('$done/4', style: const TextStyle(fontSize: 12, fontWeight: FontWeight.w900, color: AppColors.primaryDark)),
+                const Spacer(),
+                Container(
+                  padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
+                  decoration: BoxDecoration(
+                    color: isComplete ? const Color(0xFFDCFCE7) : const Color(0xFFFEF3C7),
+                    borderRadius: BorderRadius.circular(6),
+                  ),
+                  child: Row(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      Icon(
+                        isComplete ? Icons.check_circle_rounded : Icons.pending_outlined,
+                        size: 12,
+                        color: isComplete ? const Color(0xFF166534) : const Color(0xFF92400E),
+                      ),
+                      const SizedBox(width: 4),
+                      Text(
+                        isComplete ? 'Ready to Print' : '$done of 4 Steps Done',
+                        style: TextStyle(
+                          fontSize: 11,
+                          fontWeight: FontWeight.w700,
+                          color: isComplete ? const Color(0xFF166534) : const Color(0xFF92400E),
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
               ],
             ),
           ),
-          const SizedBox(width: 14),
-          Expanded(
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
+          Padding(
+            padding: const EdgeInsets.all(14),
+            child: Row(
               children: [
-                Text(
-                  done == 4 ? 'Ready to generate' : 'Complete each section',
-                  style: const TextStyle(fontSize: 14, fontWeight: FontWeight.w800, color: AppColors.textPrimary),
+                SizedBox(
+                  width: 48,
+                  height: 48,
+                  child: Stack(
+                    alignment: Alignment.center,
+                    children: [
+                      CircularProgressIndicator(
+                        value: done / 4,
+                        strokeWidth: 4.5,
+                        backgroundColor: const Color(0xFFE2E8F0),
+                        color: isComplete ? const Color(0xFF16A34A) : AppColors.primary,
+                      ),
+                      Text(
+                        '$done/4',
+                        style: TextStyle(
+                          fontSize: 13,
+                          fontWeight: FontWeight.w900,
+                          color: isComplete ? const Color(0xFF16A34A) : AppColors.primaryDark,
+                        ),
+                      ),
+                    ],
+                  ),
                 ),
-                const SizedBox(height: 2),
-                const Text(
-                  'Details are saved and reused every month.',
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
-                  style: TextStyle(fontSize: 11.5, color: AppColors.textSecondary),
+                const SizedBox(width: 14),
+                Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text(
+                        isComplete ? 'Goshwara Specifications Complete' : 'Complete 4 Goshwara Sections',
+                        style: TextStyle(
+                          fontSize: 14,
+                          fontWeight: FontWeight.w800,
+                          color: Color(0xFF0F172A),
+                          letterSpacing: -0.2,
+                        ),
+                      ),
+                      const SizedBox(height: 3),
+                      Text(
+                        isComplete
+                            ? 'All institutional details, staff records & PTC data verified.'
+                            : 'Fill in missing details once; they will be remembered every month.',
+                        style: TextStyle(fontSize: 11.5, color: Color(0xFF64748B), height: 1.3),
+                      ),
+                    ],
+                  ),
                 ),
               ],
             ),
@@ -618,7 +801,7 @@ class _MonthlyGoshwaraViewState extends State<MonthlyGoshwaraView> {
     return Container(
       margin: const EdgeInsets.only(bottom: 10),
       decoration: BoxDecoration(
-        color: Colors.white,
+        color: AppTheme.surface(context),
         borderRadius: BorderRadius.circular(14),
         border: Border.all(color: open ? color.withValues(alpha: 0.5) : AppColors.border, width: open ? 1.4 : 1),
       ),
@@ -652,7 +835,7 @@ class _MonthlyGoshwaraViewState extends State<MonthlyGoshwaraView> {
                                 '$step. $title',
                                 maxLines: 1,
                                 overflow: TextOverflow.ellipsis,
-                                style: const TextStyle(fontSize: 13.5, fontWeight: FontWeight.w800, color: AppColors.textPrimary),
+                                style: TextStyle(fontSize: 13.5, fontWeight: FontWeight.w800, color: AppTheme.headline(context)),
                               ),
                             ),
                             const SizedBox(width: 6),
@@ -664,7 +847,7 @@ class _MonthlyGoshwaraViewState extends State<MonthlyGoshwaraView> {
                           summary,
                           maxLines: 1,
                           overflow: TextOverflow.ellipsis,
-                          style: const TextStyle(fontSize: 11, color: AppColors.textSecondary),
+                          style: TextStyle(fontSize: 11, color: AppTheme.muted(context)),
                         ),
                       ],
                     ),
@@ -729,15 +912,15 @@ class _MonthlyGoshwaraViewState extends State<MonthlyGoshwaraView> {
           Container(
             padding: const EdgeInsets.all(24),
             decoration: BoxDecoration(
-              color: Colors.white,
+              color: AppTheme.surface(context),
               borderRadius: BorderRadius.circular(12),
               border: Border.all(color: AppColors.border),
             ),
-            child: const Center(
+            child: Center(
               child: Text(
                 'No staff members found in school directory.\nRegister teaching and non-teaching staff in Faculty & Staff tab.',
                 textAlign: TextAlign.center,
-                style: TextStyle(fontSize: 13, color: AppColors.textSecondary),
+                style: TextStyle(fontSize: 13, color: AppTheme.muted(context)),
               ),
             ),
           )
@@ -767,16 +950,42 @@ class _MonthlyGoshwaraViewState extends State<MonthlyGoshwaraView> {
                   backgroundColor: AppColors.primaryDark.withValues(alpha: 0.1),
                   child: Text(
                     '$idx',
-                    style: const TextStyle(fontSize: 13, fontWeight: FontWeight.w800, color: AppColors.primaryDark),
+                    style: TextStyle(fontSize: 13, fontWeight: FontWeight.w800, color: AppColors.primaryDark),
                   ),
                 ),
-                title: Text(
-                  t.name,
-                  style: const TextStyle(fontSize: 13.5, fontWeight: FontWeight.w800),
+                title: Row(
+                  children: [
+                    Flexible(
+                      child: Text(
+                        t.name,
+                        style: TextStyle(fontSize: 13.5, fontWeight: FontWeight.w800),
+                        overflow: TextOverflow.ellipsis,
+                      ),
+                    ),
+                    if (prof != null && !prof.isTeaching) ...[
+                      const SizedBox(width: 6),
+                      Container(
+                        padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 1.5),
+                        decoration: BoxDecoration(
+                          color: const Color(0xFFFFEDD5),
+                          borderRadius: BorderRadius.circular(5),
+                          border: Border.all(color: const Color(0xFFFDBA74)),
+                        ),
+                        child: const Text(
+                          'Non-Teaching',
+                          style: TextStyle(
+                            fontSize: 9.5,
+                            fontWeight: FontWeight.w700,
+                            color: Color(0xFF9A3412),
+                          ),
+                        ),
+                      ),
+                    ],
+                  ],
                 ),
                 subtitle: Text(
                   'S/O ${prof?.fatherName.isNotEmpty == true ? prof!.fatherName : "___"} • $post • BPS ${prof?.currentBps ?? "14"} • $payStr',
-                  style: const TextStyle(fontSize: 11, color: AppColors.textSecondary),
+                  style: TextStyle(fontSize: 11, color: AppTheme.muted(context)),
                 ),
                 trailing: const Icon(Icons.edit_note_rounded, size: 22, color: AppColors.primaryDark),
               ),
@@ -812,15 +1021,19 @@ class _MonthlyGoshwaraViewState extends State<MonthlyGoshwaraView> {
         ),
         const SizedBox(height: 14),
         _formSectionCard(
-          title: 'Utilities & Infrastructure (سہولیات)',
+          title: 'Utilities & Infrastructure (وسائل اور سہولیات)',
           children: [
+            _switchTile('Water Well (پانی کنواں)', _facWaterWell, (v) => setState(() => _facWaterWell = v)),
+            _switchTile('Water Bore (پانی بور)', _facWaterBore, (v) => setState(() => _facWaterBore = v)),
+            _switchTile('Water Spring / Pipe (پانی چشمہ)', _facWaterPipe, (v) => setState(() => _facWaterPipe = v)),
             _switchTile('Electricity (بجلی)', _facElectricity, (v) => setState(() => _facElectricity = v)),
-            _switchTile('Water Pipe / Tap (پانی نلکا / پائپ)', _facWaterPipe, (v) => setState(() => _facWaterPipe = v)),
-            _switchTile('Water Well / Spring (پانی کنواں / چشمہ)', _facWaterWell, (v) => setState(() => _facWaterWell = v)),
+            _switchTile('Electricity Meter (بجلی میٹر)', _facElectricityMeter, (v) => setState(() => _facElectricityMeter = v)),
+            _switchTile('Electricity Fitting (بجلی فٹنگ)', _facElectricityFitting, (v) => setState(() => _facElectricityFitting = v)),
             _switchTile('Solar Plant (سولر پلانٹ)', _facSolar, (v) => setState(() => _facSolar = v)),
             _switchTile('Boundary Wall (چاردیواری)', _facBoundaryWall, (v) => setState(() => _facBoundaryWall = v)),
             _switchTile('Play Area (پلے ایریا)', _facPlayArea, (v) => setState(() => _facPlayArea = v)),
-            _switchTile('Staff / Head Office (دفتر)', _facOffice, (v) => setState(() => _facOffice = v)),
+            _switchTile('Office (دفتر)', _facOffice, (v) => setState(() => _facOffice = v)),
+            _switchTile('Store (اسٹور)', _facStore, (v) => setState(() => _facStore = v)),
           ],
         ),
       ],
@@ -874,6 +1087,27 @@ class _MonthlyGoshwaraViewState extends State<MonthlyGoshwaraView> {
             ),
           ],
         ),
+        const SizedBox(height: 14),
+        _formSectionCard(
+          title: 'Construction Fund Details (تفصیل تعمیراتی فنڈ)',
+          children: [
+            _shortFieldRow(
+              label1: 'Room Fund (برائے کمرہ)',
+              ctrl1: _cfRoomCtrl,
+              label2: 'Boundary Wall (برائے چاردیواری)',
+              ctrl2: _cfWallCtrl,
+            ),
+            const SizedBox(height: 10),
+            _shortFieldRow(
+              label1: 'Group Latrine (برائے گروپ لیٹرین)',
+              ctrl1: _cfLatrineCtrl,
+              label2: 'Water Supply (برائے واٹر سپلائی)',
+              ctrl2: _cfWaterCtrl,
+            ),
+            const SizedBox(height: 10),
+            _labeledInput('Electricity Fund (تعمیراتی فنڈ برائے بجلی)', _cfElectricityCtrl),
+          ],
+        ),
       ],
     );
   }
@@ -919,7 +1153,7 @@ class _MonthlyGoshwaraViewState extends State<MonthlyGoshwaraView> {
     return Container(
       padding: const EdgeInsets.all(14),
       decoration: BoxDecoration(
-        color: Colors.white,
+        color: AppTheme.surface(context),
         borderRadius: BorderRadius.circular(14),
         border: Border.all(color: AppColors.border),
       ),
@@ -928,7 +1162,7 @@ class _MonthlyGoshwaraViewState extends State<MonthlyGoshwaraView> {
         children: [
           Text(
             title,
-            style: const TextStyle(fontSize: 12.5, fontWeight: FontWeight.w800, color: AppColors.textPrimary),
+            style: TextStyle(fontSize: 12.5, fontWeight: FontWeight.w800, color: AppTheme.headline(context)),
           ),
           const SizedBox(height: 12),
           ...children,
@@ -960,7 +1194,7 @@ class _MonthlyGoshwaraViewState extends State<MonthlyGoshwaraView> {
                     label1,
                     maxLines: 2,
                     overflow: TextOverflow.ellipsis,
-                    style: const TextStyle(fontSize: 10.5, fontWeight: FontWeight.w700, color: AppColors.textSecondary, height: 1.15),
+                    style: TextStyle(fontSize: 10.5, fontWeight: FontWeight.w700, color: AppTheme.muted(context), height: 1.15),
                   ),
                 ),
               ),
@@ -970,7 +1204,7 @@ class _MonthlyGoshwaraViewState extends State<MonthlyGoshwaraView> {
                     height: 40,
                     child: TextField(
                       controller: ctrl1,
-                      style: const TextStyle(fontSize: 12.5, fontWeight: FontWeight.w700),
+                      style: TextStyle(fontSize: 12.5, fontWeight: FontWeight.w700),
                       decoration: _inputDeco(),
                     ),
                   ),
@@ -990,7 +1224,7 @@ class _MonthlyGoshwaraViewState extends State<MonthlyGoshwaraView> {
                     label2,
                     maxLines: 2,
                     overflow: TextOverflow.ellipsis,
-                    style: const TextStyle(fontSize: 10.5, fontWeight: FontWeight.w700, color: AppColors.textSecondary, height: 1.15),
+                    style: TextStyle(fontSize: 10.5, fontWeight: FontWeight.w700, color: AppTheme.muted(context), height: 1.15),
                   ),
                 ),
               ),
@@ -1000,7 +1234,7 @@ class _MonthlyGoshwaraViewState extends State<MonthlyGoshwaraView> {
                     height: 40,
                     child: TextField(
                       controller: ctrl2,
-                      style: const TextStyle(fontSize: 12.5, fontWeight: FontWeight.w700),
+                      style: TextStyle(fontSize: 12.5, fontWeight: FontWeight.w700),
                       decoration: _inputDeco(),
                     ),
                   ),
@@ -1019,14 +1253,14 @@ class _MonthlyGoshwaraViewState extends State<MonthlyGoshwaraView> {
           label,
           maxLines: 2,
           overflow: TextOverflow.ellipsis,
-          style: const TextStyle(fontSize: 10.5, fontWeight: FontWeight.w700, color: AppColors.textSecondary),
+          style: TextStyle(fontSize: 10.5, fontWeight: FontWeight.w700, color: AppTheme.muted(context)),
         ),
         const SizedBox(height: 4),
         SizedBox(
           height: 40,
           child: TextField(
             controller: ctrl,
-            style: const TextStyle(fontSize: 12.5, fontWeight: FontWeight.w700),
+            style: TextStyle(fontSize: 12.5, fontWeight: FontWeight.w700),
             decoration: _inputDeco(),
           ),
         ),
@@ -1035,17 +1269,18 @@ class _MonthlyGoshwaraViewState extends State<MonthlyGoshwaraView> {
   }
 
   InputDecoration _inputDeco() {
+    final border = AppTheme.bentoBorder(context);
     return InputDecoration(
       contentPadding: const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
       filled: true,
-      fillColor: const Color(0xFFF8FAFC),
+      fillColor: AppTheme.canvas(context),
       border: OutlineInputBorder(
         borderRadius: BorderRadius.circular(9),
-        borderSide: const BorderSide(color: AppColors.border),
+        borderSide: BorderSide(color: border),
       ),
       enabledBorder: OutlineInputBorder(
         borderRadius: BorderRadius.circular(9),
-        borderSide: const BorderSide(color: AppColors.border),
+        borderSide: BorderSide(color: border),
       ),
     );
   }
@@ -1056,10 +1291,13 @@ class _MonthlyGoshwaraViewState extends State<MonthlyGoshwaraView> {
       child: Row(
         mainAxisAlignment: MainAxisAlignment.spaceBetween,
         children: [
-          Text(title, style: const TextStyle(fontSize: 12, fontWeight: FontWeight.w600)),
+          Text(title, style: TextStyle(fontSize: 12, fontWeight: FontWeight.w600, color: AppTheme.headline(context))),
           Switch(
             value: value,
-            activeThumbColor: AppColors.primaryDark,
+            activeThumbColor: Colors.white,
+            activeTrackColor: AppTheme.brand(context),
+            inactiveThumbColor: Colors.grey.shade600,
+            inactiveTrackColor: Colors.grey.shade300,
             onChanged: onChanged,
           ),
         ],
@@ -1068,86 +1306,160 @@ class _MonthlyGoshwaraViewState extends State<MonthlyGoshwaraView> {
   }
 
   Widget _buildStickyBottomBar() {
+    final surface = AppTheme.surface(context);
+    final border = AppTheme.bentoBorder(context);
+    final brand = AppTheme.brand(context);
     return SafeArea(
       top: false,
       child: Container(
-        padding: const EdgeInsets.fromLTRB(16, 10, 16, 12),
+        padding: const EdgeInsets.fromLTRB(14, 6, 14, 10),
         decoration: BoxDecoration(
-          color: Colors.white,
-          border: const Border(top: BorderSide(color: AppColors.border)),
-          boxShadow: [
-            BoxShadow(
-              color: Colors.black.withValues(alpha: 0.05),
-              blurRadius: 10,
-              offset: const Offset(0, -2),
-            ),
+          color: surface,
+          border: Border(top: BorderSide(color: border)),
+        ),
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            // Template Selector
+            Obx(() {
+              final selected = _reportCtrl.selectedGoshwaraTemplate.value;
+              return Container(
+                margin: const EdgeInsets.only(bottom: 8),
+                padding: const EdgeInsets.all(3),
+                decoration: BoxDecoration(
+                  color: AppTheme.canvas(context),
+                  borderRadius: BorderRadius.circular(10),
+                  border: Border.all(color: border, width: 1),
+                ),
+                child: Row(
+                  children: [
+                    _templatePill(
+                      label: 'Official Register',
+                      icon: Icons.article_outlined,
+                      isSelected: selected == GoshwaraTemplate.officialRegister,
+                      onTap: () => _reportCtrl.selectedGoshwaraTemplate.value = GoshwaraTemplate.officialRegister,
+                    ),
+                    const SizedBox(width: 4),
+                    _templatePill(
+                      label: 'Modern Executive',
+                      icon: Icons.dashboard_outlined,
+                      isSelected: selected == GoshwaraTemplate.modernExecutive,
+                      onTap: () => _reportCtrl.selectedGoshwaraTemplate.value = GoshwaraTemplate.modernExecutive,
+                    ),
+                  ],
+                ),
+              );
+            }),
+            // Action Buttons
+            Obx(() {
+              final isGenerating = _reportCtrl.isGenerating.value;
+              return Row(
+                children: [
+                  SizedBox(
+                    height: 44,
+                    child: OutlinedButton.icon(
+                      style: OutlinedButton.styleFrom(
+                        foregroundColor: brand,
+                        side: BorderSide(color: border, width: 1.2),
+                        backgroundColor: AppTheme.canvas(context),
+                        padding: const EdgeInsets.symmetric(horizontal: 14),
+                        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
+                      ),
+                      icon: const Icon(Icons.visibility_outlined, size: 17),
+                      label: const Text(
+                        'Preview',
+                        style: TextStyle(fontWeight: FontWeight.w700, fontSize: 13),
+                      ),
+                      onPressed: isGenerating
+                          ? null
+                          : () async {
+                              await _saveSettings(showToast: false);
+                              _reportCtrl.selectedReportType.value = ReportType.monthlyGoshwara;
+                              await _reportCtrl.previewPdf();
+                            },
+                    ),
+                  ),
+                  const SizedBox(width: 8),
+                  Expanded(
+                    child: SizedBox(
+                      height: 44,
+                      child: ElevatedButton.icon(
+                        style: ElevatedButton.styleFrom(
+                          backgroundColor: AppTheme.primaryCtaBg(context),
+                          foregroundColor: AppTheme.primaryCtaFg(context),
+                          elevation: 0,
+                          padding: const EdgeInsets.symmetric(horizontal: 12),
+                          shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
+                        ),
+                        icon: isGenerating
+                            ? const SizedBox(
+                                width: 16,
+                                height: 16,
+                                child: CircularProgressIndicator(color: Colors.white, strokeWidth: 2),
+                              )
+                            : const Icon(Icons.print_rounded, size: 17),
+                        label: Text(
+                          isGenerating ? 'Generating...' : 'Print / Export',
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: const TextStyle(fontWeight: FontWeight.w800, fontSize: 13),
+                        ),
+                        onPressed: isGenerating
+                            ? null
+                            : () async {
+                              await _saveSettings(showToast: false);
+                              _reportCtrl.selectedReportType.value = ReportType.monthlyGoshwara;
+                              await _reportCtrl.exportPdf();
+                            },
+                      ),
+                    ),
+                  ),
+                ],
+              );
+            }),
           ],
         ),
-        child: Obx(() {
-          final isGenerating = _reportCtrl.isGenerating.value;
-          return Row(
+      ),
+    );
+  }
+
+  Widget _templatePill({
+    required String label,
+    required IconData icon,
+    required bool isSelected,
+    required VoidCallback onTap,
+  }) {
+    final brand = AppTheme.brand(context);
+    return Expanded(
+      child: GestureDetector(
+        onTap: onTap,
+        child: AnimatedContainer(
+          duration: const Duration(milliseconds: 200),
+          padding: const EdgeInsets.symmetric(vertical: 8),
+          decoration: BoxDecoration(
+            color: isSelected ? brand.withValues(alpha: 0.12) : Colors.transparent,
+            borderRadius: BorderRadius.circular(8),
+            border: Border.all(
+              color: isSelected ? brand : Colors.transparent,
+              width: 1.2,
+            ),
+          ),
+          child: Row(
+            mainAxisAlignment: MainAxisAlignment.center,
             children: [
-              Expanded(
-                flex: 4,
-                child: SizedBox(
-                  height: 46,
-                  child: OutlinedButton.icon(
-                    style: OutlinedButton.styleFrom(
-                      foregroundColor: AppColors.primaryDark,
-                      side: const BorderSide(color: AppColors.primaryDark, width: 1.4),
-                      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(11)),
-                    ),
-                    icon: const Icon(Icons.visibility_outlined, size: 18),
-                    label: const Text(
-                      'Preview Goshwara',
-                      style: TextStyle(fontWeight: FontWeight.w800, fontSize: 13),
-                    ),
-                    onPressed: isGenerating
-                        ? null
-                        : () async {
-                            await _saveSettings(showToast: false);
-                            _reportCtrl.selectedReportType.value = ReportType.monthlyGoshwara;
-                            await _reportCtrl.previewPdf();
-                          },
-                  ),
-                ),
-              ),
-              const SizedBox(width: 10),
-              Expanded(
-                flex: 5,
-                child: SizedBox(
-                  height: 46,
-                  child: ElevatedButton.icon(
-                    style: ElevatedButton.styleFrom(
-                      backgroundColor: AppColors.primaryDark,
-                      foregroundColor: Colors.white,
-                      elevation: 1,
-                      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(11)),
-                    ),
-                    icon: isGenerating
-                        ? const SizedBox(
-                            width: 16,
-                            height: 16,
-                            child: CircularProgressIndicator(color: Colors.white, strokeWidth: 2),
-                          )
-                        : const Icon(Icons.print_rounded, size: 18),
-                    label: Text(
-                      isGenerating ? 'Generating...' : 'Print / Export',
-                      style: const TextStyle(fontWeight: FontWeight.w800, fontSize: 13),
-                    ),
-                    onPressed: isGenerating
-                        ? null
-                        : () async {
-                            await _saveSettings(showToast: false);
-                            _reportCtrl.selectedReportType.value = ReportType.monthlyGoshwara;
-                            await _reportCtrl.exportPdf();
-                          },
-                  ),
+              Icon(icon, size: 15, color: isSelected ? brand : AppTheme.muted(context)),
+              const SizedBox(width: 5),
+              Text(
+                label,
+                style: TextStyle(
+                  fontSize: 11.5,
+                  fontWeight: isSelected ? FontWeight.w700 : FontWeight.w500,
+                  color: isSelected ? brand : AppTheme.muted(context),
                 ),
               ),
             ],
-          );
-        }),
+          ),
+        ),
       ),
     );
   }

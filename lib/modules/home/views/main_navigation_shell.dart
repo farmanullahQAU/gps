@@ -1,40 +1,30 @@
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:get/get.dart';
-import '../../../core/localization/app_translations.dart';
 import '../../../core/theme/app_theme.dart';
+import '../../../core/utils/responsive_layout.dart';
+import '../../../core/widgets/staff_avatar.dart';
 import '../../admin/admin_controller.dart';
-import '../../admin/views/admin_setup_view.dart';
-import '../../attendance/views/attendance_view.dart';
 import '../../auth/auth_controller.dart';
 import '../../auth/views/verification_gate_view.dart';
-import '../../auth/views/login_view.dart';
 import '../../pdf_reports/views/pdf_reports_view.dart';
-import '../../saas/saas_controller.dart';
-import '../../saas/views/district_super_admin_view.dart';
+import '../../settings/views/edit_profile_view.dart';
 import '../../settings/views/settings_view.dart';
-import '../../students/views/students_list_view.dart';
 import '../../sync/sync_controller.dart';
-import '../../utilities/views/utilities_view.dart';
 import 'home_view.dart';
 
 class MainNavigationController extends GetxController {
   final RxInt selectedIndex = 0.obs;
 
   void changeTab(int index) {
-    selectedIndex.value = index.clamp(0, 3);
+    selectedIndex.value = index.clamp(0, 2);
   }
 }
 
-/// Primary 4-tab application shell:
-/// Tab 0: Home (Executive Dashboard & Core Rosters)
-/// Tab 1: Reports (Official Attendance Registers, Goshwara & SLC Hub)
-/// Tab 2: Utilities (Offline Database Snapshots, Cloud Sync, Alerts, Scanner, Calendar)
-/// Tab 3: Settings (Logged-in Profile, Preferences, Language, Biometrics & Sign Out)
-/// Attendance Register is accessed directly via the Home Floating Action Button or quick actions.
-///
-/// NOTE: When an SDEO / EDO / ASDEO / DEO officer logs in, they are automatically routed
-/// to their dedicated [DistrictSuperAdminView] Executive Portal unless they are actively
-/// inspecting a specific school's registers.
+/// Swiss/Editorial & Material 3 Adaptive Application Shell.
+/// - Compact (< 600dp): Bottom NavigationBar
+/// - Medium (600–839dp): Compact Left NavigationRail
+/// - Expanded (>= 840dp): Extended Left NavigationRail
 class MainNavigationShell extends StatelessWidget {
   const MainNavigationShell({super.key});
 
@@ -42,332 +32,360 @@ class MainNavigationShell extends StatelessWidget {
   Widget build(BuildContext context) {
     final navCtrl = Get.put(MainNavigationController());
     final adminCtrl = Get.find<AdminController>();
-    final saasCtrl = Get.isRegistered<SaasController>() ? Get.find<SaasController>() : null;
+    final authCtrl = Get.find<AuthController>();
+    final canvas = AppTheme.canvas(context);
+    final surface = AppTheme.surface(context);
+    final border = AppTheme.bentoBorder(context);
+    final headline = AppTheme.headline(context);
+    final muted = AppTheme.muted(context);
+    final brand = AppTheme.brand(context);
+
+    final sizeClass = Responsive.sizeClassOf(context);
+    final useRail = sizeClass != WindowSizeClass.compact;
+    final extendRail = sizeClass == WindowSizeClass.expanded;
 
     return Obx(() {
       final pages = const <Widget>[
         HomeView(),
         PdfReportsView(),
-        UtilitiesView(),
         SettingsView(showAppBar: false),
       ];
 
-      final destinations = <NavigationDestination>[
-        NavigationDestination(
-          icon: const Icon(Icons.home_outlined),
-          selectedIcon: const Icon(Icons.home_rounded, color: AppColors.primaryDark),
-          label: 'home'.tr,
-        ),
-        NavigationDestination(
-          icon: const Icon(Icons.description_outlined),
-          selectedIcon: const Icon(Icons.description_rounded, color: AppColors.primaryDark),
-          label: 'pdf_reports'.tr,
-        ),
-        NavigationDestination(
-          icon: const Icon(Icons.handyman_outlined),
-          selectedIcon: const Icon(Icons.handyman_rounded, color: AppColors.primaryDark),
-          label: 'utilities'.tr,
-        ),
-        NavigationDestination(
-          icon: const Icon(Icons.settings_outlined),
-          selectedIcon: const Icon(Icons.settings_rounded, color: AppColors.primaryDark),
-          label: 'settings'.tr,
-        ),
-      ];
-
-      final authCtrl = Get.find<AuthController>();
-      final currentUser = authCtrl.currentUser.value;
-      final isSdeoOrEdo = currentUser?.isSdeoOrEdo ?? false;
-      final isInspectingSchool = saasCtrl?.isInspectingSchoolTenant.value ?? false;
-
-      // SDEO / EDO officers go directly to the Executive Circle/District Portal
-      if (isSdeoOrEdo && !isInspectingSchool) {
-        return const DistrictSuperAdminView(isStandalonePortal: true);
-      }
-
-      if (!isSdeoOrEdo && (!authCtrl.isEmailVerified || authCtrl.isSchoolPendingVerification.value)) {
+      if (!authCtrl.isEmailVerified || authCtrl.isSchoolPendingVerification.value) {
         return const VerificationGateView();
       }
 
-      final index = navCtrl.selectedIndex.value.clamp(0, 3);
+      final index = navCtrl.selectedIndex.value.clamp(0, 2);
+      final user = authCtrl.currentUser.value;
+      final userName = (user?.name ?? '').trim().isEmpty ? 'Teacher' : user!.name;
+      final roleLabel = (user?.isAdmin ?? false) ? 'HEAD TEACHER' : 'FORM MASTER';
 
-      return Scaffold(
-        backgroundColor: AppColors.bgLight,
-        appBar: index == 0
-            ? AppBar(
-                backgroundColor: AppColors.primaryDark,
-                foregroundColor: Colors.white,
-                elevation: 0,
-                titleSpacing: 16,
-                title: Obx(() {
-                  final sch = adminCtrl.school.value;
-                  return Row(
-                    children: [
-                      Container(
-                        width: 34,
-                        height: 34,
-                        decoration: BoxDecoration(
-                          color: Colors.white.withValues(alpha: 0.14),
-                          borderRadius: BorderRadius.circular(10),
-                        ),
-                        child: const Icon(Icons.school_rounded, color: Colors.white, size: 19),
-                      ),
-                      const SizedBox(width: 10),
-                      Expanded(
-                        child: Column(
-                          crossAxisAlignment: CrossAxisAlignment.start,
-                          mainAxisSize: MainAxisSize.min,
-                          children: [
-                            Text(
-                              sch?.name ?? 'School Management System',
-                              maxLines: 1,
-                              overflow: TextOverflow.ellipsis,
-                              style: const TextStyle(
-                                fontSize: 14,
-                                fontWeight: FontWeight.w800,
-                                color: Colors.white,
-                              ),
+      final mainContent = Column(
+        children: [
+          // Samsung One UI Seamless Top Header (blends into canvas, zero border clutter)
+          SafeArea(
+            bottom: false,
+            left: !useRail,
+            child: Padding(
+              padding: EdgeInsets.symmetric(
+                horizontal: Responsive.pagePadding(context),
+                vertical: 10,
+              ),
+              child: Row(
+                children: [
+                  // Circular Profile Avatar (Taps to Edit Profile)
+                  GestureDetector(
+                    onTap: () => Get.to(() => const EditProfileView()),
+                    child: StaffAvatar(
+                      name: userName,
+                      avatarUrl: user?.avatarUrl,
+                      size: 38,
+                      borderRadius: 19,
+                      showVerifiedDot: true,
+                    ),
+                  ),
+                  const SizedBox(width: 12),
+                  // Calm One UI Title
+                  Expanded(
+                    child: Obx(() {
+                      final sch = adminCtrl.school.value;
+                      final title = index == 0
+                          ? (sch?.name ?? 'MaktabFlow')
+                          : (index == 1 ? 'pdf_reports'.tr : 'settings'.tr);
+                      return Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          Text(
+                            title,
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: TextStyle(
+                              fontSize: 17,
+                              fontWeight: FontWeight.w700,
+                              color: headline,
+                              letterSpacing: -0.35,
+                              height: 1.15,
                             ),
-                            Text(
-                              sch?.code != null && sch!.code.isNotEmpty ? sch.code : 'Institutional Portal',
-                              maxLines: 1,
-                              overflow: TextOverflow.ellipsis,
-                              style: TextStyle(
-                                fontSize: 10.5,
-                                fontWeight: FontWeight.w500,
-                                color: Colors.white.withValues(alpha: 0.75),
-                              ),
+                          ),
+                          const SizedBox(height: 1),
+                          Text(
+                            index == 0 ? roleLabel : (sch?.name ?? 'MaktabFlow'),
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: TextStyle(
+                              fontSize: 10.5,
+                              fontWeight: FontWeight.w600,
+                              letterSpacing: 0.4,
+                              color: muted,
+                            ),
+                          ),
+                        ],
+                      );
+                    }),
+                  ),
+                  const SizedBox(width: 10),
+                  const ShellAppBarActions(),
+                ],
+              ),
+            ),
+          ),
+          Expanded(
+            child: IndexedStack(index: index, children: pages),
+          ),
+        ],
+      );
+
+      return AnnotatedRegion<SystemUiOverlayStyle>(
+        value: AppTheme.overlayStyle(context),
+        child: Scaffold(
+          backgroundColor: canvas,
+          body: useRail
+              ? Row(
+                  children: [
+                    Container(
+                      decoration: BoxDecoration(
+                        color: surface,
+                        border: Border(right: BorderSide(color: border, width: 1)),
+                      ),
+                      child: SafeArea(
+                        right: false,
+                        child: NavigationRail(
+                          selectedIndex: index,
+                          extended: extendRail,
+                          minWidth: 74,
+                          minExtendedWidth: 210,
+                          backgroundColor: surface,
+                          indicatorColor: AppTheme.brandSoftBg(context),
+                          indicatorShape: RoundedRectangleBorder(
+                            borderRadius: BorderRadius.circular(10),
+                          ),
+                          labelType: extendRail
+                              ? NavigationRailLabelType.none
+                              : NavigationRailLabelType.all,
+                          leading: Padding(
+                            padding: const EdgeInsets.fromLTRB(0, 12, 0, 16),
+                            child: extendRail
+                                ? Row(
+                                    mainAxisSize: MainAxisSize.min,
+                                    children: [
+                                      Container(
+                                        width: 28,
+                                        height: 28,
+                                        decoration: BoxDecoration(
+                                          color: brand,
+                                          borderRadius: BorderRadius.circular(7),
+                                        ),
+                                        alignment: Alignment.center,
+                                        child: Text(
+                                          'M',
+                                          style: TextStyle(
+                                            color: AppTheme.primaryCtaFg(context),
+                                            fontWeight: FontWeight.w800,
+                                            fontSize: 14,
+                                          ),
+                                        ),
+                                      ),
+                                      const SizedBox(width: 10),
+                                      Text(
+                                        'MaktabFlow',
+                                        style: TextStyle(
+                                          fontSize: 15,
+                                          fontWeight: FontWeight.w800,
+                                          letterSpacing: -0.3,
+                                          color: headline,
+                                        ),
+                                      ),
+                                    ],
+                                  )
+                                : Container(
+                                    width: 32,
+                                    height: 32,
+                                    decoration: BoxDecoration(
+                                      color: brand,
+                                      borderRadius: BorderRadius.circular(8),
+                                    ),
+                                    alignment: Alignment.center,
+                                    child: Text(
+                                      'M',
+                                      style: TextStyle(
+                                        color: AppTheme.primaryCtaFg(context),
+                                        fontWeight: FontWeight.w800,
+                                        fontSize: 15,
+                                      ),
+                                    ),
+                                  ),
+                          ),
+                          selectedIconTheme: IconThemeData(color: brand, size: 20),
+                          unselectedIconTheme: IconThemeData(color: muted, size: 20),
+                          selectedLabelTextStyle: TextStyle(
+                            fontSize: 12,
+                            fontWeight: FontWeight.w700,
+                            color: brand,
+                          ),
+                          unselectedLabelTextStyle: TextStyle(
+                            fontSize: 12,
+                            fontWeight: FontWeight.w500,
+                            color: muted,
+                          ),
+                          onDestinationSelected: (i) {
+                            HapticFeedback.selectionClick();
+                            navCtrl.changeTab(i);
+                          },
+                          destinations: [
+                            NavigationRailDestination(
+                              icon: const Icon(Icons.grid_view_outlined),
+                              selectedIcon: const Icon(Icons.grid_view_rounded),
+                              label: Text('home'.tr),
+                            ),
+                            NavigationRailDestination(
+                              icon: const Icon(Icons.description_outlined),
+                              selectedIcon: const Icon(Icons.description_rounded),
+                              label: Text('pdf_reports'.tr),
+                            ),
+                            NavigationRailDestination(
+                              icon: const Icon(Icons.tune_outlined),
+                              selectedIcon: const Icon(Icons.tune_rounded),
+                              label: Text('settings'.tr),
                             ),
                           ],
                         ),
                       ),
-                    ],
-                  );
-                }),
-                actions: const [ShellAppBarActions()],
-              )
-            : (index == 2)
-                ? AppBar(
-                    backgroundColor: AppColors.primaryDark,
-                    foregroundColor: Colors.white,
-                    elevation: 0,
-                    title: Text(
-                      'utilities'.tr,
-                      style: const TextStyle(fontSize: 16.5, fontWeight: FontWeight.w800),
                     ),
-                    actions: const [ShellAppBarActions()],
-                  )
-                : (index == 3)
-                    ? AppBar(
-                        backgroundColor: AppColors.primaryDark,
-                        foregroundColor: Colors.white,
-                        elevation: 0,
-                        title: Text(
-                          'settings'.tr,
-                          style: const TextStyle(fontSize: 16.5, fontWeight: FontWeight.w800),
-                        ),
-                        actions: const [ShellAppBarActions()],
-                      )
-                    : null,
-        body: Column(
-          children: [
-            if (isSdeoOrEdo && isInspectingSchool)
-              Material(
-                color: const Color(0xFF1E3A8A),
-                child: SafeArea(
-                  bottom: false,
-                  top: index == 1, // Tab 1 has its own inner AppBar
-                  child: Padding(
-                    padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 8),
-                    child: Row(
-                      children: [
-                        const Icon(Icons.verified_user_rounded, color: Color(0xFF93C5FD), size: 18),
-                        const SizedBox(width: 8),
-                        Expanded(
-                          child: Text(
-                            'SDEO / EDO Inspection Mode: Viewing ${adminCtrl.school.value?.name ?? "School"}',
-                            maxLines: 1,
-                            overflow: TextOverflow.ellipsis,
-                            style: const TextStyle(
-                              fontSize: 11.5,
-                              fontWeight: FontWeight.w700,
-                              color: Colors.white,
-                            ),
-                          ),
-                        ),
-                        const SizedBox(width: 8),
-                        InkWell(
-                          onTap: () => saasCtrl?.returnToSdeoPortal(),
-                          borderRadius: BorderRadius.circular(8),
-                          child: Container(
-                            padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 5),
-                            decoration: BoxDecoration(
-                              color: Colors.white,
-                              borderRadius: BorderRadius.circular(8),
-                            ),
-                            child: const Row(
-                              mainAxisSize: MainAxisSize.min,
-                              children: [
-                                Icon(Icons.arrow_back_rounded, size: 13, color: Color(0xFF1E3A8A)),
-                                SizedBox(width: 4),
-                                Text(
-                                  'SDEO Portal',
-                                  style: TextStyle(
-                                    fontSize: 11,
-                                    fontWeight: FontWeight.w900,
-                                    color: Color(0xFF1E3A8A),
-                                  ),
-                                ),
-                              ],
-                            ),
-                          ),
-                        ),
-                      ],
+                    Expanded(child: mainContent),
+                  ],
+                )
+              : mainContent,
+          bottomNavigationBar: useRail
+              ? null
+              : NavigationBar(
+                  selectedIndex: index,
+                  onDestinationSelected: (i) {
+                    HapticFeedback.selectionClick();
+                    navCtrl.changeTab(i);
+                  },
+                  backgroundColor: surface,
+                  surfaceTintColor: Colors.transparent,
+                  elevation: 0,
+                  height: 64,
+                  indicatorColor: AppTheme.brandSoftBg(context),
+                  labelBehavior: NavigationDestinationLabelBehavior.alwaysShow,
+                  destinations: [
+                    NavigationDestination(
+                      icon: Icon(Icons.home_outlined, size: 22, color: muted),
+                      selectedIcon: Icon(Icons.home_rounded, size: 22, color: brand),
+                      label: 'home'.tr,
                     ),
-                  ),
+                    NavigationDestination(
+                      icon: Icon(Icons.description_outlined, size: 21, color: muted),
+                      selectedIcon: Icon(Icons.description_rounded, size: 21, color: brand),
+                      label: 'pdf_reports'.tr,
+                    ),
+                    NavigationDestination(
+                      icon: Icon(Icons.settings_outlined, size: 21, color: muted),
+                      selectedIcon: Icon(Icons.settings_rounded, size: 21, color: brand),
+                      label: 'settings'.tr,
+                    ),
+                  ],
                 ),
-              ),
-            Expanded(child: IndexedStack(index: index, children: pages)),
-          ],
-        ),
-        floatingActionButton: index == 0
-            ? FloatingActionButton(
-                onPressed: () => Get.to(() => const AttendanceView()),
-                backgroundColor: AppColors.primaryDark,
-                foregroundColor: Colors.white,
-                elevation: 4,
-                shape: const CircleBorder(),
-                tooltip: 'attendance_register'.tr,
-                child: const Icon(Icons.how_to_reg_rounded, size: 26, color: Colors.white),
-              )
-            : null,
-        bottomNavigationBar: NavigationBar(
-          selectedIndex: index,
-          onDestinationSelected: navCtrl.changeTab,
-          backgroundColor: Colors.white,
-          surfaceTintColor: Colors.white,
-          elevation: 8,
-          shadowColor: Colors.black26,
-          height: 64,
-          indicatorColor: AppColors.primaryLight,
-          labelBehavior: NavigationDestinationLabelBehavior.alwaysShow,
-          destinations: destinations,
         ),
       );
     });
   }
 }
 
-/// Language toggle, sync status and account menu — shared across all primary tabs.
+/// Minimalist Hairline Theme Toggle & Cloud Sync Utility Controls.
 class ShellAppBarActions extends StatelessWidget {
   const ShellAppBarActions({super.key});
 
   @override
   Widget build(BuildContext context) {
     final syncCtrl = Get.find<SyncController>();
-    final authCtrl = Get.find<AuthController>();
-    final adminCtrl = Get.find<AdminController>();
-    final localeCtrl = Get.find<LocaleController>();
+    final themeCtrl = Get.find<ThemeController>();
+    final surface = AppTheme.surface(context);
+    final headline = AppTheme.headline(context);
 
     return Row(
       mainAxisSize: MainAxisSize.min,
       children: [
-        Obx(() => _pillButton(
-              onTap: localeCtrl.toggleLanguage,
-              child: Text(
-                localeCtrl.isUrdu.value ? 'EN' : 'اردو',
-                style: const TextStyle(fontSize: 11.5, fontWeight: FontWeight.w800, color: Colors.white),
+        // 1-Tap Dark / Light Mode Circular Button
+        Obx(() => Material(
+              color: surface,
+              shape: const CircleBorder(),
+              clipBehavior: Clip.antiAlias,
+              child: InkWell(
+                onTap: () {
+                  HapticFeedback.selectionClick();
+                  themeCtrl.toggleTheme();
+                },
+                child: SizedBox(
+                  width: 36,
+                  height: 36,
+                  child: Icon(
+                    themeCtrl.isDark.value ? Icons.light_mode_outlined : Icons.dark_mode_outlined,
+                    size: 18,
+                    color: headline,
+                  ),
+                ),
               ),
             )),
-        const SizedBox(width: 6),
+        const SizedBox(width: 8),
         Obx(() {
           final pending = syncCtrl.pendingCount.value;
           final syncing = syncCtrl.isSyncing.value;
-          return _pillButton(
+          final isOnline = syncCtrl.isOnlineNetwork.value;
+          final Color dotColor = !isOnline
+              ? AppColors.warning
+              : (pending > 0 ? AppColors.warning : AppColors.success);
+
+          return _utilityButton(
+            context: context,
             onTap: syncing ? () {} : () => syncCtrl.syncNow(),
             child: Row(
               mainAxisSize: MainAxisSize.min,
               children: [
-                Icon(
-                  syncing
-                      ? Icons.sync_rounded
-                      : (pending > 0 ? Icons.cloud_upload_outlined : Icons.cloud_done_outlined),
-                  size: 15,
-                  color: pending > 0 ? Colors.amberAccent : Colors.white,
-                ),
-                if (pending > 0) ...[
-                  const SizedBox(width: 4),
-                  Text(
-                    '$pending',
-                    style: const TextStyle(fontSize: 11.5, fontWeight: FontWeight.w800, color: Colors.amberAccent),
+                if (syncing)
+                  SizedBox(
+                    width: 11,
+                    height: 11,
+                    child: CircularProgressIndicator(strokeWidth: 1.6, color: headline),
+                  )
+                else
+                  Container(
+                    width: 7,
+                    height: 7,
+                    decoration: BoxDecoration(color: dotColor, shape: BoxShape.circle),
                   ),
-                ],
+                const SizedBox(width: 6),
+                Text(
+                  pending > 0 ? '$pending' : 'Sync',
+                  style: TextStyle(
+                    fontSize: 12,
+                    fontWeight: FontWeight.w700,
+                    color: headline,
+                  ),
+                ),
               ],
             ),
           );
         }),
-        PopupMenuButton<String>(
-          icon: const Icon(Icons.more_vert_rounded, color: Colors.white),
-          shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14)),
-          onSelected: (value) async {
-            switch (value) {
-              case 'students':
-                Get.to(() => const StudentsListView());
-                break;
-              case 'settings':
-                await adminCtrl.loadAllAdminData();
-                Get.to(() => const AdminSetupView());
-                break;
-              case 'logout':
-                await authCtrl.logout();
-                Get.offAll(() => LoginView());
-                break;
-            }
-          },
-          itemBuilder: (ctx) {
-            final isAdmin = authCtrl.currentUser.value?.isAdmin ?? false;
-            return [
-              _menuItem('students', Icons.badge_outlined, 'Students & ID Cards'),
-              if (isAdmin) _menuItem('settings', Icons.settings_outlined, 'School Administration'),
-              const PopupMenuDivider(),
-              _menuItem('logout', Icons.logout_rounded, 'Sign Out', color: AppColors.absent),
-            ];
-          },
-        ),
       ],
     );
   }
 
-  Widget _pillButton({required VoidCallback onTap, required Widget child}) {
-    return InkWell(
-      onTap: onTap,
-      borderRadius: BorderRadius.circular(16),
-      child: Container(
-        height: 30,
-        padding: const EdgeInsets.symmetric(horizontal: 10),
-        alignment: Alignment.center,
-        decoration: BoxDecoration(
-          color: Colors.white.withValues(alpha: 0.14),
-          borderRadius: BorderRadius.circular(16),
+  Widget _utilityButton({required BuildContext context, required VoidCallback onTap, required Widget child}) {
+    return Material(
+      color: AppTheme.surface(context),
+      shape: const StadiumBorder(),
+      clipBehavior: Clip.antiAlias,
+      child: InkWell(
+        onTap: onTap,
+        child: Container(
+          height: 36,
+          padding: const EdgeInsets.symmetric(horizontal: 12),
+          alignment: Alignment.center,
+          child: child,
         ),
-        child: child,
-      ),
-    );
-  }
-
-  PopupMenuItem<String> _menuItem(String value, IconData icon, String label, {Color? color}) {
-    return PopupMenuItem<String>(
-      value: value,
-      height: 44,
-      child: Row(
-        children: [
-          Icon(icon, size: 19, color: color ?? AppColors.textSecondary),
-          const SizedBox(width: 12),
-          Text(
-            label,
-            style: TextStyle(fontSize: 13.5, fontWeight: FontWeight.w600, color: color ?? AppColors.textPrimary),
-          ),
-        ],
       ),
     );
   }

@@ -4,12 +4,14 @@ import 'package:flutter/services.dart';
 import 'package:get/get.dart';
 import 'package:intl/intl.dart';
 import '../../core/database/app_database.dart';
+import '../../core/widgets/one_ui_toast.dart';
 import '../../core/utils/kpk_register_helper.dart';
 import '../../data/repositories/attendance_repository.dart';
 import '../../data/repositories/student_repository.dart';
 import '../auth/auth_controller.dart';
 import '../sync/sync_controller.dart';
 import '../../core/services/notification_service.dart';
+import '../../core/services/subscription_service.dart';
 
 class AttendanceController extends GetxController {
   final AttendanceRepository attendanceRepository;
@@ -95,6 +97,10 @@ class AttendanceController extends GetxController {
   // Search filter
   final RxString searchQuery = ''.obs;
 
+  // Pending Leave Requests from Parents
+  final RxList<Map<String, dynamic>> pendingLeaveRequests = <Map<String, dynamic>>[].obs;
+  final RxBool isLoadingLeaves = false.obs;
+
   // Loading and subscription
   final RxBool isLoading = false.obs;
   StreamSubscription? _attendanceSub;
@@ -129,9 +135,54 @@ class AttendanceController extends GetxController {
   int get todaySessionAttendanceUnits =>
       studentsList.fold(0, (sum, s) => sum + getDayMark(s.id).attendanceUnits);
 
+  final Rx<String?> adminUnlockedPastSessionKey = Rx<String?>(null);
+  final RxBool hasPendingReopenRequest = false.obs;
+
+  String get _sessionKey =>
+      '${selectedClass.value?.id ?? ''}_${selectedSection.value?.id ?? ''}_$dateString';
+
+  bool get isPastDate {
+    final now = SubscriptionService.instance.effectiveNow;
+    final today = DateTime(now.year, now.month, now.day);
+    final sel = DateTime(
+      selectedDate.value.year,
+      selectedDate.value.month,
+      selectedDate.value.day,
+    );
+    return sel.isBefore(today);
+  }
+
   bool get isIncompleteSession => unmarkedCount > 0;
-  bool get isSessionFinalized => currentSession.value?.isFinalized ?? false;
+  bool get isSessionFinalized {
+    if (currentSession.value?.isFinalized ?? false) return true;
+    final reopenedByAdmin = currentSession.value != null &&
+        !currentSession.value!.isFinalized &&
+        (currentSession.value!.notes ?? '').toLowerCase().contains('reopen');
+    if (isPastDate && !reopenedByAdmin && adminUnlockedPastSessionKey.value != _sessionKey) {
+      return true;
+    }
+    return false;
+  }
   bool get isSunday => selectedDate.value.weekday == DateTime.sunday;
+  bool get isFriday => selectedDate.value.weekday == DateTime.friday;
+
+  /// Last working day of the month (excluding Sundays and active holiday) is a half-day (1st Time only).
+  bool get isLastWorkingDayOfMonth {
+    final d = selectedDate.value;
+    if (activeHoliday.value != null) return false;
+    final lastDayNum = DateTime(d.year, d.month + 1, 0).day;
+    for (int day = lastDayNum; day >= 1; day--) {
+      final candidate = DateTime(d.year, d.month, day);
+      if (candidate.weekday != DateTime.sunday) {
+        return candidate.year == d.year &&
+            candidate.month == d.month &&
+            candidate.day == d.day;
+      }
+    }
+    return false;
+  }
+
+  bool get isHalfDay => isFriday || isLastWorkingDayOfMonth;
   bool get isNonInstructionalDay => isSunday || activeHoliday.value != null;
 
   List<Student> get filteredStudents {
@@ -166,6 +217,7 @@ class AttendanceController extends GetxController {
     schoolTotalActiveStudents.value = 0;
     schoolTotalTeachers.value = 0;
     pendingCorrectionsCount.value = 0;
+    pendingLeaveRequests.clear();
     classEnrollmentMap.clear();
     classAttendedMap.clear();
     classFormMasterNameMap.clear();
@@ -311,7 +363,9 @@ class AttendanceController extends GetxController {
   }
 
   Future<void> loadStudentsAndAttendance() async {
-    if (selectedClass.value == null || selectedSection.value == null) return;
+    final clsId = selectedClass.value?.id;
+    final secId = selectedSection.value?.id;
+    if (clsId == null || secId == null) return;
     final auth = Get.find<AuthController>();
     final schoolId = auth.currentUser.value?.schoolId;
     if (schoolId == null || schoolId.isEmpty) return;
@@ -320,23 +374,40 @@ class AttendanceController extends GetxController {
     try {
       await studentRepository.rearrangeSectionRollNumbers(
         schoolId: schoolId,
-        classId: selectedClass.value!.id,
-        sectionId: selectedSection.value!.id,
+        classId: clsId,
+        sectionId: secId,
         forMonth: selectedDate.value,
       );
       final students = await studentRepository.getStudentsForSection(
-        classId: selectedClass.value!.id,
-        sectionId: selectedSection.value!.id,
+        classId: clsId,
+        sectionId: secId,
         schoolId: schoolId,
       );
       studentsList.assignAll(students);
 
       // Load session status
       currentSession.value = await attendanceRepository.getSession(
-        sectionId: selectedSection.value!.id,
+        sectionId: secId,
         date: dateString,
         schoolId: schoolId,
       );
+
+      // Check if a reopen register request is already pending for this class/section/date
+      try {
+        final pendingReqs = await attendanceRepository.getCorrectionRequests(
+          schoolId: schoolId,
+          status: 'pending',
+        );
+        hasPendingReopenRequest.value = pendingReqs.any(
+          (r) =>
+              (r.proposedStatus == 'reopen_register' || r.studentId == '__reopen_register__') &&
+              r.classId == clsId &&
+              r.sectionId == secId &&
+              r.date == dateString,
+        );
+      } catch (_) {
+        hasPendingReopenRequest.value = false;
+      }
 
       // Check if selected date is a holiday
       final holidays = await studentRepository.getHolidays(
@@ -350,8 +421,8 @@ class AttendanceController extends GetxController {
       _attendanceSub?.cancel();
       _attendanceSub = attendanceRepository
           .watchAttendance(
-            classId: selectedClass.value!.id,
-            sectionId: selectedSection.value!.id,
+            classId: clsId,
+            sectionId: secId,
             date: dateString,
             schoolId: schoolId,
           )
@@ -360,8 +431,9 @@ class AttendanceController extends GetxController {
         for (final r in records) {
           attendanceMap[r.studentId] = r;
         }
-        if (selectedClass.value != null) {
-          classAttendedMap[selectedClass.value!.id] =
+        final activeClassId = selectedClass.value?.id;
+        if (activeClassId != null) {
+          classAttendedMap[activeClassId] =
               presentCount + lateCount + halfDayCount;
         }
         refreshCurrentMonthKpkSummary();
@@ -369,15 +441,93 @@ class AttendanceController extends GetxController {
 
       await refreshSchoolWideKpis();
       await refreshCurrentMonthKpkSummary();
+      await loadPendingLeaveRequests();
     } finally {
       isLoading.value = false;
+    }
+  }
+
+  /// Fetches pending student leave requests submitted by parents for the school & class
+  Future<void> loadPendingLeaveRequests() async {
+    final auth = Get.find<AuthController>();
+    final schoolId = auth.currentUser.value?.schoolId;
+    if (schoolId == null || schoolId.isEmpty) return;
+    try {
+      isLoadingLeaves.value = true;
+      final leaves = await attendanceRepository.getLeaveRequests(
+        schoolId: schoolId,
+        classId: selectedClass.value?.id,
+        date: dateString,
+        status: 'pending',
+      );
+      pendingLeaveRequests.assignAll(leaves);
+    } catch (_) {
+      pendingLeaveRequests.clear();
+    } finally {
+      isLoadingLeaves.value = false;
+    }
+  }
+
+  /// Review (Approve / Reject) a parent-submitted leave request
+  Future<bool> reviewLeaveRequest({
+    required Map<String, dynamic> request,
+    required String action, // 'approve' | 'reject'
+    String? remarks,
+  }) async {
+    final reqId = request['id']?.toString() ?? '';
+    if (reqId.isEmpty) return false;
+
+    final ok = await attendanceRepository.reviewLeaveRequest(
+      requestId: reqId,
+      action: action,
+      remarks: remarks,
+    );
+
+    if (ok) {
+      if (action == 'approve') {
+        final studentId = request['student_id']?.toString() ?? '';
+        final student = studentsList.firstWhereOrNull((s) => s.id == studentId);
+        if (student != null) {
+          final parentReason = request['reason'] ?? 'Parent Leave';
+          final note = remarks != null && remarks.trim().isNotEmpty
+              ? 'Parent Leave: $parentReason ($remarks)'
+              : 'Parent Leave: $parentReason';
+          await markStatus(
+            student: student,
+            status: 'approved_leave',
+            remarks: note,
+          );
+        }
+      }
+      await loadPendingLeaveRequests();
+      Get.snackbar(
+        action == 'approve' ? 'Leave Approved • رخصت منظور' : 'Leave Rejected • رخصت مسترد',
+        action == 'approve'
+            ? '${request['student_name'] ?? 'Student'}\'s leave approved. Marked as Leave (L).'
+            : '${request['student_name'] ?? 'Student'}\'s leave request was rejected.',
+        snackPosition: SnackPosition.BOTTOM,
+        backgroundColor: action == 'approve' ? const Color(0xFF065F46) : const Color(0xFF991B1B),
+        colorText: Colors.white,
+      );
+      return true;
+    } else {
+      Get.snackbar(
+        'Review Failed',
+        'Could not submit decision. Check your internet connection.',
+        snackPosition: SnackPosition.BOTTOM,
+        backgroundColor: const Color(0xFF1E293B),
+        colorText: Colors.white,
+      );
+      return false;
     }
   }
 
   /// Computes the official KPK Monthly Register Summary (`اوسط حاضری ماہ حال` & `فیصد حاضری ماہ حال`)
   /// for the currently selected class, section, and calendar month.
   Future<void> refreshCurrentMonthKpkSummary() async {
-    if (selectedClass.value == null || selectedSection.value == null) return;
+    final clsId = selectedClass.value?.id;
+    final secId = selectedSection.value?.id;
+    if (clsId == null || secId == null) return;
     final auth = Get.find<AuthController>();
     final schoolId = auth.currentUser.value?.schoolId;
     if (schoolId == null || schoolId.isEmpty) return;
@@ -393,15 +543,15 @@ class AttendanceController extends GetxController {
     final endStr = DateFormat('yyyy-MM-dd').format(monthEnd);
 
     final allSectionStudents = await studentRepository.getStudentsForSection(
-      classId: selectedClass.value!.id,
-      sectionId: selectedSection.value!.id,
+      classId: clsId,
+      sectionId: secId,
       schoolId: schoolId,
       includeInactive: true,
     );
     final monthRecords = await attendanceRepository.getAttendanceForDateRange(
       schoolId: schoolId,
-      classId: selectedClass.value!.id,
-      sectionId: selectedSection.value!.id,
+      classId: clsId,
+      sectionId: secId,
       startDate: startStr,
       endDate: endStr,
     );
@@ -437,13 +587,24 @@ class AttendanceController extends GetxController {
     }
     HapticFeedback.selectionClick();
     final activeSlot = slot ?? selectedTimeSlot.value;
+    if (isHalfDay && activeSlot == 2) {
+      selectedTimeSlot.value = 1;
+      Get.snackbar(
+        isFriday ? 'Friday Half-Day' : 'Last Working Day',
+        'Only 1st Time attendance is taken on ${isFriday ? 'Fridays' : 'the last working day of the month'}.',
+        snackPosition: SnackPosition.BOTTOM,
+      );
+      return;
+    }
     final existingRecord = attendanceMap[student.id];
     final currentMark = KpkDayMark.fromRecord(existingRecord);
 
     KpkDayMark nextMark;
     if (activeSlot == 1) {
-      // In 1st Time (Morning): update firstTime; keep secondTime only if it already matches slotMark, else '_'
-      final nextS2 = (currentMark.secondTime == slotMark) ? slotMark : '_';
+      // In 1st Time (Morning): if marked Absent ('A'), automatically mark 2nd Time Absent ('A') too
+      final nextS2 = slotMark == 'A'
+          ? 'A'
+          : ((currentMark.secondTime == slotMark) ? slotMark : '_');
       nextMark = KpkDayMark(
         firstTime: slotMark,
         secondTime: nextS2,
@@ -451,7 +612,16 @@ class AttendanceController extends GetxController {
         customDepartureTime: currentMark.customDepartureTime,
       );
     } else {
-      // In 2nd Time (After Break): preserve 1st Time and update secondTime
+      // In 2nd Time (After Break): lock if student was marked Absent in 1st Time
+      if (currentMark.firstTime == 'A') {
+        Get.snackbar(
+          '2nd Time Locked',
+          '${student.fullName} was marked Absent in 1st Time and cannot be changed in 2nd Time.',
+          snackPosition: SnackPosition.BOTTOM,
+          duration: const Duration(seconds: 2),
+        );
+        return;
+      }
       final s1 = currentMark.firstTime == '_' ? slotMark : currentMark.firstTime;
       final keepLate = (s1 == 'P' || slotMark == 'P') ? currentMark.isLate : false;
       nextMark = KpkDayMark(
@@ -562,6 +732,17 @@ class AttendanceController extends GetxController {
         'Only the assigned Form Master ($currentClassFormMaster) or Head Teacher can record attendance for ${selectedClass.value?.name ?? "this class"}.',
         snackPosition: SnackPosition.BOTTOM,
         backgroundColor: Colors.amber.shade900,
+        colorText: Colors.white,
+      );
+      return;
+    }
+
+    if (SubscriptionService.instance.isClockTampered) {
+      Get.snackbar(
+        'Device Time Changed',
+        'Phone date & time appears rewound. Please enable Automatic Date & Time in phone settings.',
+        snackPosition: SnackPosition.BOTTOM,
+        backgroundColor: const Color(0xFFB91C1C),
         colorText: Colors.white,
       );
       return;
@@ -692,6 +873,7 @@ class AttendanceController extends GetxController {
       userId: userId,
       notes: notes,
     );
+    adminUnlockedPastSessionKey.value = null;
     currentSession.value = session;
 
     Get.snackbar(
@@ -759,14 +941,94 @@ class AttendanceController extends GetxController {
           ? reason.trim()
           : 'Reopened for attendance editing',
     );
+    adminUnlockedPastSessionKey.value = _sessionKey;
     currentSession.value = session;
 
-    Get.snackbar(
-      'Register Reopened',
-      'Register reopened for editing. Tap "Lock Register" when finished to save and lock.',
-      snackPosition: SnackPosition.BOTTOM,
-      backgroundColor: const Color(0xFF1E293B),
-      colorText: Colors.white,
+    OneUiToast.show(
+      'Register reopened for editing. Tap "Lock Register" when finished.',
+      title: 'Register Reopened',
+      type: OneUiToastType.success,
+    );
+  }
+
+  /// Form Master / Class Teacher requests Head Teacher (Admin) approval to reopen a locked register
+  Future<void> requestReopenCurrentSession({required String reason}) async {
+    if (selectedClass.value == null || selectedSection.value == null) return;
+    final cleanReason = reason.trim();
+    if (cleanReason.isEmpty) {
+      OneUiToast.show(
+        'Please enter a brief reason for requesting to reopen this register.',
+        title: 'Reason Required',
+        type: OneUiToastType.warning,
+      );
+      return;
+    }
+
+    final auth = Get.find<AuthController>();
+    final user = auth.currentUser.value;
+    final userId = user?.id ?? 'usr_teacher_001';
+    final userName = user?.name ?? 'Form Master';
+    final schoolId = user?.schoolId ?? 'sch_demo_gps_001';
+    final cls = selectedClass.value!;
+    final sec = selectedSection.value!;
+
+    // Prevent duplicate pending reopen requests for the same class/section/date
+    final existingPending = await attendanceRepository.getCorrectionRequests(
+      schoolId: schoolId,
+      status: 'pending',
+    );
+    final alreadyPending = existingPending.any(
+      (r) =>
+          (r.proposedStatus == 'reopen_register' || r.studentId == '__reopen_register__') &&
+          r.classId == cls.id &&
+          r.sectionId == sec.id &&
+          r.date == dateString,
+    );
+    if (alreadyPending) {
+      hasPendingReopenRequest.value = true;
+      OneUiToast.show(
+        'Your request to reopen ${cls.name} ($dateString) is already awaiting Head Teacher approval.',
+        title: 'Request Already Pending',
+        type: OneUiToastType.info,
+      );
+      return;
+    }
+
+    await attendanceRepository.submitCorrectionRequest(
+      schoolId: schoolId,
+      attendanceRecordId: 'reopen_${cls.id}_${sec.id}_$dateString',
+      studentId: '__reopen_register__',
+      studentName: '${cls.name} Register',
+      classId: cls.id,
+      sectionId: sec.id,
+      date: dateString,
+      oldStatus: 'finalized',
+      proposedStatus: 'reopen_register',
+      reason: cleanReason,
+      requestedByUserId: userId,
+      requestedByName: userName,
+    );
+
+    hasPendingReopenRequest.value = true;
+
+    try {
+      NotificationService.instance.sendSchoolAlert(
+        type: 'correction_request',
+        title: '🔓 Reopen Register Request',
+        bodyText: '$userName requested to reopen ${cls.name} register ($dateString): $cleanReason',
+        data: {
+          'classId': cls.id,
+          'sectionId': sec.id,
+          'date': dateString,
+          'type': 'reopen_register',
+        },
+      );
+    } catch (_) {}
+
+    OneUiToast.show(
+      'Sent to Head Teacher (Admin) for approval.',
+      title: 'Reopen Request Sent',
+      type: OneUiToastType.success,
     );
   }
 

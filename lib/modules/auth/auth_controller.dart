@@ -61,6 +61,7 @@ class AuthController extends GetxController {
               ..where((t) => t.id.equals(pairedUserId)))
             .getSingleOrNull();
         if (dbUser != null) {
+          final verified = await authRepository.isLocallyVerifiedEmail(dbUser.id, dbUser.email);
           resolvedUser = UserModel(
             id: dbUser.id,
             schoolId: dbUser.schoolId,
@@ -72,34 +73,18 @@ class AuthController extends GetxController {
             avatarUrl: dbUser.avatarUrl,
             cnic: dbUser.cnic,
             designation: dbUser.designation,
-          );
-        }
-      }
-
-      // If no paired user by ID, check last active local user in SQLite
-      if (resolvedUser == null) {
-        final allUsers = await authRepository.db.select(authRepository.db.users).get();
-        if (allUsers.isNotEmpty) {
-          final first = allUsers.first;
-          resolvedUser = UserModel(
-            id: first.id,
-            schoolId: first.schoolId,
-            name: first.name,
-            email: first.email ?? '',
-            role: first.role,
-            pinCodeHash: first.pinCodeHash,
-            phone: first.phone,
-            avatarUrl: first.avatarUrl,
-            cnic: first.cnic,
-            designation: first.designation,
+            isEmailVerified: verified,
           );
         }
       }
 
       if (resolvedUser == null) {
+        await BiometricAuthService.clearBiometricBinding();
+        isBiometricEnabled.value = false;
+        biometricUserInfo.clear();
         Get.snackbar(
-          'No Local User Found',
-          'Please sign in with your email or mobile once to link biometric access.',
+          'Biometric Session Expired',
+          'Please sign in with your email or mobile once to link biometric access for your account.',
           snackPosition: SnackPosition.BOTTOM,
           backgroundColor: const Color(0xFFFEF3C7),
           colorText: const Color(0xFF92400E),
@@ -107,13 +92,26 @@ class AuthController extends GetxController {
         return false;
       }
 
-      // Restore session
+      // Restore real cloud JWT saved in hardware-backed secure storage
+      final savedJwt = await authRepository.getBiometricJwtToken();
+      if (savedJwt == null || savedJwt.isEmpty) {
+        Get.snackbar(
+          'Sign In Required Once',
+          'Please sign in once with your email/mobile & password to link cloud sync with biometric unlock.',
+          snackPosition: SnackPosition.BOTTOM,
+          backgroundColor: const Color(0xFFFEF3C7),
+          colorText: const Color(0xFF92400E),
+        );
+        return false;
+      }
+
+      // Restore session with real JWT so Cloudflare D1 sync works immediately
       final school = await (authRepository.db.select(authRepository.db.schools)
             ..where((t) => t.id.equals(resolvedUser!.schoolId)))
           .getSingleOrNull();
 
       await authRepository.saveSession(
-        token: 'biometric_token_${resolvedUser.id}',
+        token: savedJwt,
         user: resolvedUser,
         school: {
           'id': school?.id ?? resolvedUser.schoolId,
@@ -135,6 +133,9 @@ class AuthController extends GetxController {
       if (Get.isRegistered<StudentsController>()) {
         Get.find<StudentsController>().resetState();
         await Get.find<StudentsController>().loadStudents();
+      }
+      if (Get.isRegistered<SyncController>()) {
+        Get.find<SyncController>().syncNow(silent: true);
       }
 
       Get.snackbar(
@@ -320,10 +321,20 @@ class AuthController extends GetxController {
       currentUser.value = user;
       isSchoolPendingVerification.value = await authRepository.isCachedSchoolPendingVerification();
 
-      // Sync FCM device token to backend for push notifications
-      final token = NotificationService.instance.fcmToken;
-      if (token != null) {
-        NotificationService.instance.syncTokenToBackend(token);
+      // Request Android 13+ notification permission & sync FCM device token to backend
+      NotificationService.instance.requestNotificationPermission().then((_) {
+        final token = NotificationService.instance.fcmToken;
+        if (token != null) {
+          NotificationService.instance.syncTokenToBackend(token);
+        }
+      });
+
+      // If a different account signs in on this device, invalidate the previous user's biometric binding
+      final pairedId = biometricUserInfo['id'];
+      if (pairedId != null && pairedId.isNotEmpty && pairedId != user.id) {
+        await BiometricAuthService.clearBiometricBinding();
+        isBiometricEnabled.value = false;
+        biometricUserInfo.clear();
       }
 
       // Re-initialize all controllers for the newly authenticated tenant
@@ -576,6 +587,9 @@ class AuthController extends GetxController {
       );
       if (ok) {
         await loadCachedSession();
+        if (Get.isRegistered<AdminController>()) {
+          await Get.find<AdminController>().loadAllAdminData();
+        }
         if (Get.isRegistered<SyncController>()) {
           Get.find<SyncController>().notifyMutation();
         }
@@ -636,50 +650,6 @@ class AuthController extends GetxController {
         backgroundColor: const Color(0xFFFEE2E2),
         colorText: const Color(0xFF991B1B),
       );
-      return false;
-    } finally {
-      isLoading.value = false;
-    }
-  }
-
-  /// Launches a dedicated KP E&SED Circle SDEO / District EDO officer session
-  /// so an inspecting officer can view the Circle/District Executive Portal directly.
-  Future<bool> loginAsSdeoExecutivePortal({
-    String officerTitle = 'Circle SDEO / District EDO',
-    String role = 'sdeo',
-  }) async {
-    try {
-      isLoading.value = true;
-      final existingSchools = await authRepository.db.select(authRepository.db.schools).get();
-      final primarySchool = existingSchools.isNotEmpty ? existingSchools.first : null;
-      final schoolId = primarySchool?.id ?? 'school_kpk_01';
-
-      final sdeoUser = UserModel(
-        id: 'user_sdeo_kpk_01',
-        schoolId: schoolId,
-        name: officerTitle,
-        email: 'sdeo.monitoring@kpese.gov.pk',
-        role: role,
-        designation: 'Sub-Divisional Education Officer (SDEO / EDO)',
-        isEmailVerified: true,
-      );
-
-      await authRepository.saveSession(
-        token: 'sdeo_executive_token',
-        user: sdeoUser,
-        school: {
-          'id': schoolId,
-          'name': primarySchool?.name ?? 'KP E&SED Circle SDEO Office',
-          'code': primarySchool?.code ?? 'SDEO-CIRCLE',
-          'status': 'approved',
-        },
-      );
-
-      currentUser.value = sdeoUser;
-      isSchoolPendingVerification.value = false;
-      return true;
-    } catch (e) {
-      Get.snackbar('SDEO Portal Error', '$e', snackPosition: SnackPosition.BOTTOM);
       return false;
     } finally {
       isLoading.value = false;

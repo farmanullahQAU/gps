@@ -1,39 +1,37 @@
 import 'dart:io';
-import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
-import 'package:get/get.dart';
 import 'package:intl/intl.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import '../database/app_database.dart';
-import '../theme/app_theme.dart';
+import '../widgets/one_ui_toast.dart';
 
 /// Manages customizable WhatsApp parent notification templates (Absent, Late, Low Attendance)
-/// and launches WhatsApp directly to the student's parent/guardian phone number.
+/// in professional Peshawari Pashto and launches WhatsApp directly to the parent/guardian.
 class WhatsAppHelper {
   static const MethodChannel _channel = MethodChannel('com.school.gps/launcher');
 
-  static const String _prefKeyAbsent = 'wa_tpl_absent_v1';
-  static const String _prefKeyLate = 'wa_tpl_late_v1';
-  static const String _prefKeyChronic = 'wa_tpl_chronic_v1';
+  static const String _prefKeyAbsent = 'wa_tpl_absent_ps_v2';
+  static const String _prefKeyLate = 'wa_tpl_late_ps_v2';
+  static const String _prefKeyChronic = 'wa_tpl_chronic_ps_v2';
 
   static const String defaultAbsentTemplate =
-      'Assalam-o-Alaikum {father_name},\n'
-      'This is to inform you that your child *{student_name}* (Roll No: {roll_no}, {class_name}) '
-      'is marked *ABSENT* today ({date}) at {school_name}.\n'
-      'براہ کرم بچے کی غیر حاضری کی وجہ سے سکول کو آگاہ کریں۔ شکریہ۔';
+      'اسلام علیکم {father_name} صیب،\n'
+      'دا اطلاع درته درکوو چې ستاسو بچی *{student_name}* (رول نمبر: {roll_no}، {class_name}) '
+      'نن ({date}) په *{school_name}* کې *غیر حاضر* دی.\n'
+      'مهرباني وکړئ د غیر حاضرۍ وجه سکول ته معلومه کړئ او بچی سبا ضرور سکول ته راولېږئ. ډېره مننه.';
 
   static const String defaultLateTemplate =
-      'Assalam-o-Alaikum {father_name},\n'
-      'Your child *{student_name}* (Roll No: {roll_no}, {class_name}) arrived *LATE* today ({date}) '
-      'at {school_name}.\n'
-      'براہ کرم بچے کی وقت پر سکول آمد کو یقینی بنائیں۔ شکریہ۔';
+      'اسلام علیکم {father_name} صیب،\n'
+      'تاسو ته خبر درکوو چې ستاسو بچی *{student_name}* (رول نمبر: {roll_no}، {class_name}) '
+      'نن ({date}) *{school_name}* ته *ناوخته* راغلی دی.\n'
+      'مهرباني وکړئ کوشش وکړئ چې بچی هره ورځ په خپل وخت سکول ته راځي. ډېره مننه.';
 
   static const String defaultChronicTemplate =
-      'Assalam-o-Alaikum {father_name},\n'
-      'Attendance Alert for *{student_name}* (Roll No: {roll_no}, {class_name}):\n'
-      '• Absent Days: *{absent_days}*\n'
-      '• Attendance Rate: *{attendance_pct}%*\n'
-      'Regular school attendance is mandatory under KPK E&SED policy. Please ensure daily attendance.\n'
+      'اسلام علیکم {father_name} صیب،\n'
+      'ستاسو د بچي *{student_name}* (رول نمبر: {roll_no}، {class_name}) د حاضرۍ ضروري خبرتیا:\n'
+      '• ټولې غیر حاضرۍ: *{absent_days}* ورځې\n'
+      '• د حاضرۍ فیصدي: *{attendance_pct}%*\n'
+      'د تعلیم محکمې (KPK E&SED) د اصولو مطابق روزانه حاضري ډېره ضروري ده. مهرباني وکړئ بچی هره ورځ سکول ته راولېږئ.\n'
       '— {school_name}';
 
   /// Normalizes a Pakistani phone number (e.g. `0333-9112233` -> `923339112233`) for `wa.me`.
@@ -114,12 +112,10 @@ class WhatsAppHelper {
   }) async {
     final normalized = normalizePhoneForWhatsApp(phone);
     if (normalized.length < 10) {
-      Get.snackbar(
-        'Invalid Phone Number',
+      OneUiToast.show(
         'Please enter a valid mobile / WhatsApp number (e.g. +923331234567).',
-        snackPosition: SnackPosition.BOTTOM,
-        backgroundColor: AppColors.absent,
-        colorText: Colors.white,
+        title: 'Invalid Phone Number',
+        type: OneUiToastType.error,
       );
       return;
     }
@@ -142,12 +138,10 @@ class WhatsAppHelper {
       // Fallback notification below
     }
 
-    Get.snackbar(
-      'Message Copied for WhatsApp',
+    OneUiToast.show(
       'Prepared WhatsApp message for +$normalized (copied to clipboard).',
-      snackPosition: SnackPosition.BOTTOM,
-      backgroundColor: const Color(0xFF166534),
-      colorText: Colors.white,
+      title: 'Message Copied',
+      type: OneUiToastType.success,
     );
   }
 }

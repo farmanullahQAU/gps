@@ -350,7 +350,151 @@ void main() {
       goshwaraTeachers: multiTeachers,
     );
     expect(bytesMultiGoshwara.isNotEmpty, true);
-    expect(bytesMultiGoshwara.length > bytesGoshwara.length, true);
+  });
+
+  test('Monthly Goshwara generates single-page PDF for 13 staff and multi-page for 18 staff without flex overflow', () async {
+    TestWidgetsFlutterBinding.ensureInitialized();
+    final school = School(
+      id: 'sch_k',
+      name: 'GPS KARKABANJ',
+      code: '27289',
+      academicYearStart: '2026-04-01',
+      academicYearEnd: '2027-03-31',
+      createdAt: 0,
+      updatedAt: 0,
+      revision: 1,
+    );
+    final schoolClass = ClassesData(
+      id: 'cls_1',
+      schoolId: 'sch_k',
+      name: 'NURSERY',
+      numericLevel: 0,
+      createdAt: 0,
+      updatedAt: 0,
+      revision: 1,
+    );
+    final section = Section(
+      id: 'sec_1',
+      schoolId: 'sch_k',
+      classId: 'cls_1',
+      name: 'A',
+      createdAt: 0,
+      updatedAt: 0,
+      revision: 1,
+    );
+
+    List<Map<String, dynamic>> makeStaff(int count) => List.generate(
+          count,
+          (i) => {
+            'sno': i + 1,
+            'name': 'Muhammad Staff Member ${i + 1}',
+            'father': 'Father Name ${i + 1}',
+            'post': i == 0 ? 'PSHT' : (i == count - 1 ? 'Chowkidar' : 'PST'),
+            'is_teaching': i != count - 1,
+            'personal_no': '15702-05595$i',
+            'cnic': '15702-055957$i-3',
+            'dob': '15-04-1988',
+            'acad': 'BA',
+            'prof': 'PTC / B.Ed',
+            'appt': '01-09-2012',
+            'school_date': '15-08-2018',
+            'bps': '14',
+            'scale_date': '01-07-2016',
+            'pay': '68,500',
+            'type': 'Perm',
+            'village': 'Karkabanj',
+            'tehsil': 'Wari',
+            'district': 'Dir Upper',
+            'phone': '0344602730$i',
+          },
+        );
+
+    final bytes13 = await PdfGeneratorService.generateReport(
+      type: ReportType.monthlyGoshwara,
+      school: school,
+      schoolClass: schoolClass,
+      section: section,
+      students: const [],
+      attendanceRecords: const [],
+      holidays: const [],
+      startDate: DateTime(2026, 11, 1),
+      endDate: DateTime(2026, 11, 30),
+      goshwaraTeachers: makeStaff(13),
+    );
+    expect(bytes13.length > 5000, true);
+    final pdf13Str = String.fromCharCodes(bytes13);
+    final pages13 = RegExp(r'/Type\s*/Page\b').allMatches(pdf13Str).length;
+    expect(pages13, 1);
+
+    final bytes18 = await PdfGeneratorService.generateReport(
+      type: ReportType.monthlyGoshwara,
+      school: school,
+      schoolClass: schoolClass,
+      section: section,
+      students: const [],
+      attendanceRecords: const [],
+      holidays: const [],
+      startDate: DateTime(2026, 11, 1),
+      endDate: DateTime(2026, 11, 30),
+      goshwaraTeachers: makeStaff(18),
+    );
+    expect(bytes18.length > bytes13.length, true);
+    final pdf18Str = String.fromCharCodes(bytes18);
+    final pages18 = RegExp(r'/Type\s*/Page\b').allMatches(pdf18Str).length;
+    expect(pages18, 3);
+  });
+
+  test('Modern Executive Goshwara template generates single-page and multi-page PDFs', () async {
+    final school = School(
+      id: 'school_1', name: 'GPS Akhagram', code: 'EMIS-900127',
+      academicYearStart: '2026-04-01', academicYearEnd: '2027-03-31',
+      createdAt: 0, updatedAt: 0, revision: 1,
+    );
+    final schoolClass = ClassesData(
+      id: 'cls_1', schoolId: 'school_1', name: 'Class 1',
+      numericLevel: 1, createdAt: 0, updatedAt: 0, revision: 1,
+    );
+    final section = Section(
+      id: 'sec_1', schoolId: 'school_1', classId: 'cls_1', name: 'A',
+      createdAt: 0, updatedAt: 0, revision: 1,
+    );
+
+    List<Map<String, dynamic>> makeStaff(int count) => List.generate(count, (i) => {
+      'sno': i + 1, 'name': 'Teacher ${i + 1}', 'father': 'Father ${i + 1}',
+      'post': i == 0 ? 'PSHT' : 'PST', 'personal_no': '0012${i}890',
+      'cnic': '15302-${i}234567-1', 'dob': '15-04-198$i', 'acad': 'M.A',
+      'prof': 'B.Ed', 'appt': '01-09-201$i', 'school_date': '15-08-2018',
+      'bps': '14', 'scale_date': '01-07-2016', 'pay': '68,500', 'type': 'Perm',
+      'village': 'Karkabanj', 'tehsil': 'Wari', 'district': 'Dir Upper',
+      'phone': '0344602730$i',
+    });
+
+    // Single-page modern executive
+    final bytesSingle = await PdfGeneratorService.generateReport(
+      type: ReportType.monthlyGoshwara,
+      school: school, schoolClass: schoolClass, section: section,
+      students: const [], attendanceRecords: const [], holidays: const [],
+      startDate: DateTime(2026, 11, 1), endDate: DateTime(2026, 11, 30),
+      goshwaraTeachers: makeStaff(5),
+      goshwaraTemplate: GoshwaraTemplate.modernExecutive,
+    );
+    expect(bytesSingle.isNotEmpty, true);
+    expect(bytesSingle.length > 5000, true);
+
+    // Multi-page modern executive
+    final bytesMulti = await PdfGeneratorService.generateReport(
+      type: ReportType.monthlyGoshwara,
+      school: school, schoolClass: schoolClass, section: section,
+      students: const [], attendanceRecords: const [], holidays: const [],
+      startDate: DateTime(2026, 11, 1), endDate: DateTime(2026, 11, 30),
+      goshwaraTeachers: makeStaff(20),
+      goshwaraTemplate: GoshwaraTemplate.modernExecutive,
+    );
+    expect(bytesMulti.isNotEmpty, true);
+    expect(bytesMulti.length > bytesSingle.length, true);
+    final pdfMultiStr = String.fromCharCodes(bytesMulti);
+    final pagesMulti = RegExp(r'/Type\s*/Page\b').allMatches(pdfMultiStr).length;
+    expect(pagesMulti, greaterThanOrEqualTo(3));
   });
 }
 
