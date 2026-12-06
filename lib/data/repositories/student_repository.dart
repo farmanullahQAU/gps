@@ -992,33 +992,8 @@ class StudentRepository {
     );
 
     final nowMs = DateTime.now().millisecondsSinceEpoch;
-    final origReason = (prevExt.leavingReason ?? '').trim();
-    final updatedOldRemarks = origReason.isNotEmpty
-        ? '$origReason • Re-admitted (New Adm #$cleanAdm • $readmissionDateIso)'
-        : 'Re-admitted (New Adm #$cleanAdm • $readmissionDateIso)';
 
-    // 1. Preserve the OLD struck-off record & its original struck-off reason permanently,
-    //    appending the KPK cross-reference to the new Admission Number so it cannot be re-admitted twice.
-    await saveStudentExtendedInfo(
-      StudentExtendedInfoModel(
-        studentId: previousRecord.id,
-        studentBForm: prevExt.studentBForm,
-        fatherCnic: prevExt.fatherCnic,
-        motherName: prevExt.motherName,
-        domicileDistrict: prevExt.domicileDistrict,
-        leavingReason: updatedOldRemarks,
-        leavingDate: prevExt.leavingDate,
-        slcNumber: prevExt.slcNumber,
-        freeBooksIssued: prevExt.freeBooksIssued,
-        isVaccinated: prevExt.isVaccinated,
-        vaccineFirstDoseDate: prevExt.vaccineFirstDoseDate,
-        vaccineSecondDoseDate: prevExt.vaccineSecondDoseDate,
-        revokedQrTokens: prevExt.revokedQrTokens,
-        updatedAt: nowMs,
-        revision: prevExt.revision + 1,
-      ),
-    );
-
+    // 1. Leave the OLD struck-off record & its original struck-off remark 100% untouched.
     // 2. Record clean KPK Re-admission cross-reference + optional Head Teacher remark on the NEW active entry.
     final createdExt = await studentDao.getExtendedInfo(newStudent.id);
     final customRemark = (readmissionRemarks ?? '').trim();
