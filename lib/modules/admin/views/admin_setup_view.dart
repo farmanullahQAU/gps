@@ -2097,6 +2097,36 @@ class TeachersManagementSubPage extends StatelessWidget {
 class HolidaysManagementSubPage extends StatelessWidget {
   const HolidaysManagementSubPage({super.key});
 
+  List<({String description, DateTime? start, DateTime? end, List<SchoolCalendarHoliday> items})>
+      _groupHolidays(List<SchoolCalendarHoliday> raw) {
+    final sorted = [...raw]..sort((a, b) => a.date.compareTo(b.date));
+    final groups = <({String description, DateTime? start, DateTime? end, List<SchoolCalendarHoliday> items})>[];
+
+    for (final h in sorted) {
+      final dt = DateTime.tryParse(h.date);
+      final desc = h.description.trim();
+      if (groups.isNotEmpty) {
+        final last = groups.last;
+        final sameDesc = last.description.toLowerCase() == desc.toLowerCase();
+        final isConsecutive = last.end != null &&
+            dt != null &&
+            dt.difference(last.end!).inDays >= 0 &&
+            dt.difference(last.end!).inDays <= 1;
+        if (sameDesc && isConsecutive) {
+          groups[groups.length - 1] = (
+            description: last.description,
+            start: last.start,
+            end: dt,
+            items: [...last.items, h],
+          );
+          continue;
+        }
+      }
+      groups.add((description: desc, start: dt, end: dt, items: [h]));
+    }
+    return groups;
+  }
+
   @override
   Widget build(BuildContext context) {
     final adminCtrl = Get.find<AdminController>();
@@ -2104,75 +2134,79 @@ class HolidaysManagementSubPage extends StatelessWidget {
     final isAdmin = authCtrl.currentUser.value?.isAdmin ?? false;
 
     final isDark = AppTheme.isDark(context);
+    final canvas = AppTheme.canvas(context);
     final textPrimary = AppTheme.headline(context);
     final textSecondary = AppTheme.muted(context);
     final cardBg = AppTheme.surface(context);
-    final borderColor = AppTheme.bentoBorder(context);
     final brandColor = AppTheme.brand(context);
 
     return Scaffold(
-      backgroundColor: AppTheme.canvas(context),
+      backgroundColor: canvas,
       appBar: AppBar(
         title: Text(
           'School Calendar & Holidays',
-          style: TextStyle(fontSize: 16.5, fontWeight: FontWeight.w800, color: textPrimary),
+          style: TextStyle(fontSize: 17.5, fontWeight: FontWeight.w700, letterSpacing: -0.35, color: textPrimary),
         ),
-        backgroundColor: cardBg,
+        backgroundColor: canvas,
         foregroundColor: textPrimary,
         elevation: 0,
         scrolledUnderElevation: 0,
         actions: [
           if (isAdmin)
-            IconButton(
-              tooltip: 'Sync Official Gazetted Holidays',
-              icon: const Icon(Icons.sync_rounded),
-              onPressed: () => adminCtrl.syncOfficialKpkGazettedHolidays(),
+            Padding(
+              padding: const EdgeInsets.only(right: 8),
+              child: IconButton(
+                tooltip: 'Sync Official Gazetted Holidays',
+                icon: Icon(Icons.sync_rounded, color: brandColor),
+                onPressed: () => adminCtrl.syncOfficialKpkGazettedHolidays(),
+              ),
             ),
         ],
       ),
       body: Column(
         children: [
-          // Institutional Notification Presets Banner (Admin only)
+          // Samsung One UI Inset Quick Presets Card (Admin only)
           if (isAdmin)
             Container(
-              width: double.infinity,
-              color: cardBg,
-              padding: const EdgeInsets.fromLTRB(16, 12, 16, 12),
+              margin: const EdgeInsets.fromLTRB(16, 6, 16, 6),
+              padding: const EdgeInsets.fromLTRB(16, 14, 16, 14),
+              decoration: BoxDecoration(
+                color: cardBg,
+                borderRadius: BorderRadius.circular(24),
+              ),
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
                   Row(
                     children: [
-                      Icon(Icons.verified_outlined, size: 15, color: brandColor),
+                      Icon(Icons.auto_awesome_rounded, size: 15, color: brandColor),
                       const SizedBox(width: 6),
-                      Expanded(
-                        child: Text(
-                          'Gazetted Calendar & Break Presets',
-                          style: TextStyle(
-                            fontSize: 12,
-                            fontWeight: FontWeight.w800,
-                            color: brandColor,
-                          ),
+                      Text(
+                        'Quick Calendar Presets',
+                        style: TextStyle(
+                          fontSize: 12.5,
+                          fontWeight: FontWeight.w800,
+                          color: textPrimary,
                         ),
                       ),
                     ],
                   ),
-                  const SizedBox(height: 8),
+                  const SizedBox(height: 10),
                   SingleChildScrollView(
                     scrollDirection: Axis.horizontal,
                     child: Row(
                       children: [
                         _presetChip(
                           icon: Icons.event_available_rounded,
-                          label: 'Sync 2026 Gazetted Holidays (15d)',
+                          label: '2026 Gazetted (15d)',
                           color: brandColor,
                           onTap: () => adminCtrl.syncOfficialKpkGazettedHolidays(),
                         ),
                         const SizedBox(width: 8),
                         _presetChip(
-                          icon: Icons.wb_sunny_outlined,
+                          icon: Icons.ac_unit_rounded,
                           label: 'Winter Vacation (Jan 1–15)',
-                          color: const Color(0xFFD97706),
+                          color: const Color(0xFF0284C7),
                           onTap: () => adminCtrl.addHolidayRange(
                             start: DateTime(2026, 1, 1),
                             end: DateTime(2026, 1, 15),
@@ -2181,9 +2215,9 @@ class HolidaysManagementSubPage extends StatelessWidget {
                         ),
                         const SizedBox(width: 8),
                         _presetChip(
-                          icon: Icons.ac_unit_rounded,
+                          icon: Icons.wb_sunny_rounded,
                           label: 'Summer Vacation (Jul 1–31)',
-                          color: const Color(0xFF0284C7),
+                          color: const Color(0xFFD97706),
                           onTap: () => adminCtrl.addHolidayRange(
                             start: DateTime(2026, 7, 1),
                             end: DateTime(2026, 7, 31),
@@ -2196,63 +2230,170 @@ class HolidaysManagementSubPage extends StatelessWidget {
                 ],
               ),
             ),
-          if (isAdmin) Divider(height: 1, color: borderColor),
+
           Expanded(
             child: Obx(() {
               final holidays = adminCtrl.holidays;
               if (holidays.isEmpty) {
                 return Center(
                   child: Padding(
-                    padding: const EdgeInsets.all(24),
+                    padding: const EdgeInsets.all(28),
                     child: Text(
                       isAdmin
-                          ? 'No gazetted holidays configured yet. Tap "Sync 2026 Gazetted Holidays" above or add dates below.'
+                          ? 'No gazetted holidays configured yet. Use a preset above or add dates below.'
                           : 'No holidays scheduled yet in the academic calendar.',
                       textAlign: TextAlign.center,
-                      style: TextStyle(color: textSecondary),
+                      style: TextStyle(fontSize: 13.5, color: textSecondary),
                     ),
                   ),
                 );
               }
+
+              final groups = _groupHolidays(holidays);
+
               return ListView.separated(
-                padding: const EdgeInsets.all(16),
-                itemCount: holidays.length,
+                padding: const EdgeInsets.fromLTRB(16, 8, 16, 16),
+                itemCount: groups.length,
                 separatorBuilder: (_, _) => const SizedBox(height: 10),
                 itemBuilder: (ctx, i) {
-                  final h = holidays[i];
-                  final parsed = DateTime.tryParse(h.date);
-                  final formattedDate = parsed != null
-                      ? DateFormat('EEE, dd MMM yyyy').format(parsed)
-                      : h.date;
+                  final g = groups[i];
+                  final isRange = g.items.length > 1;
+                  final lowerDesc = g.description.toLowerCase();
+                  final isWinter = lowerDesc.contains('winter');
+                  final isSummer = lowerDesc.contains('summer');
+
+                  final Color accent = isWinter
+                      ? (isDark ? const Color(0xFF38BDF8) : const Color(0xFF0284C7))
+                      : isSummer
+                          ? (isDark ? const Color(0xFFFBBF24) : const Color(0xFFD97706))
+                          : isRange
+                              ? brandColor
+                              : (isDark ? const Color(0xFFFBBF24) : const Color(0xFFD97706));
+
+                  final IconData iconData = isWinter
+                      ? Icons.ac_unit_rounded
+                      : isSummer
+                          ? Icons.wb_sunny_rounded
+                          : isRange
+                              ? Icons.date_range_rounded
+                              : Icons.event_busy_rounded;
+
+                  final String dateSubtitle;
+                  if (isRange && g.start != null && g.end != null) {
+                    dateSubtitle =
+                        '${DateFormat('dd MMM yyyy').format(g.start!)} – ${DateFormat('dd MMM yyyy').format(g.end!)}';
+                  } else if (g.start != null) {
+                    dateSubtitle = DateFormat('EEE, dd MMM yyyy').format(g.start!);
+                  } else {
+                    dateSubtitle = g.items.first.date;
+                  }
 
                   return Container(
-                    decoration: _groupCardDecoration(context),
-                    child: ListTile(
-                      contentPadding: const EdgeInsets.symmetric(horizontal: 14, vertical: 6),
-                      leading: Container(
-                        width: 42,
-                        height: 42,
-                        decoration: BoxDecoration(
-                          color: isDark ? const Color(0xFF78350F).withValues(alpha: 0.35) : const Color(0xFFFEF3C7),
-                          borderRadius: BorderRadius.circular(12),
+                    padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
+                    decoration: BoxDecoration(
+                      color: cardBg,
+                      borderRadius: BorderRadius.circular(22),
+                    ),
+                    child: Row(
+                      children: [
+                        Container(
+                          width: 44,
+                          height: 44,
+                          decoration: BoxDecoration(
+                            color: accent.withValues(alpha: isDark ? 0.22 : 0.12),
+                            shape: BoxShape.circle,
+                          ),
+                          child: Icon(iconData, size: 21, color: accent),
                         ),
-                        child: const Icon(Icons.event_busy_rounded, color: Color(0xFFD97706)),
-                      ),
-                      title: Text(
-                        h.description,
-                        style: TextStyle(fontSize: 13.5, fontWeight: FontWeight.w800, color: textPrimary),
-                      ),
-                      subtitle: Text(
-                        '$formattedDate (${h.date})  •  Excluded from Working Days',
-                        style: TextStyle(fontSize: 11.5, color: textSecondary),
-                      ),
-                      trailing: isAdmin
-                          ? IconButton(
-                              icon: const Icon(Icons.delete_outline_rounded, color: AppColors.absent),
-                              tooltip: 'Remove Holiday',
-                              onPressed: () => adminCtrl.removeHoliday(h.id),
-                            )
-                          : null,
+                        const SizedBox(width: 12),
+                        Expanded(
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              Row(
+                                children: [
+                                  Flexible(
+                                    child: Text(
+                                      g.description,
+                                      maxLines: 1,
+                                      overflow: TextOverflow.ellipsis,
+                                      style: TextStyle(
+                                        fontSize: 14,
+                                        fontWeight: FontWeight.w800,
+                                        color: textPrimary,
+                                      ),
+                                    ),
+                                  ),
+                                  if (isRange) ...[
+                                    const SizedBox(width: 8),
+                                    Container(
+                                      padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 2),
+                                      decoration: BoxDecoration(
+                                        color: accent.withValues(alpha: isDark ? 0.22 : 0.12),
+                                        borderRadius: BorderRadius.circular(999),
+                                      ),
+                                      child: Text(
+                                        '${g.items.length} days',
+                                        style: TextStyle(
+                                          fontSize: 10.5,
+                                          fontWeight: FontWeight.w800,
+                                          color: accent,
+                                        ),
+                                      ),
+                                    ),
+                                  ],
+                                ],
+                              ),
+                              const SizedBox(height: 3),
+                              Text(
+                                dateSubtitle,
+                                style: TextStyle(fontSize: 12, fontWeight: FontWeight.w500, color: textSecondary),
+                              ),
+                            ],
+                          ),
+                        ),
+                        if (isAdmin)
+                          IconButton(
+                            icon: Icon(Icons.delete_outline_rounded, color: AppColors.absent.withValues(alpha: 0.85)),
+                            tooltip: isRange ? 'Remove Vacation Range' : 'Remove Holiday',
+                            onPressed: () async {
+                              if (isRange) {
+                                final ok = await showDialog<bool>(
+                                  context: context,
+                                  builder: (dCtx) => AlertDialog(
+                                    shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(24)),
+                                    title: Text('Remove ${g.description}?'),
+                                    content: Text(
+                                      'This will remove all ${g.items.length} days ($dateSubtitle) from the school calendar.',
+                                    ),
+                                    actions: [
+                                      TextButton(
+                                        onPressed: () => Navigator.pop(dCtx, false),
+                                        child: const Text('Cancel'),
+                                      ),
+                                      FilledButton(
+                                        style: FilledButton.styleFrom(
+                                          backgroundColor: AppColors.absent,
+                                          foregroundColor: Colors.white,
+                                          shape: const StadiumBorder(),
+                                        ),
+                                        onPressed: () => Navigator.pop(dCtx, true),
+                                        child: const Text('Remove All'),
+                                      ),
+                                    ],
+                                  ),
+                                );
+                                if (ok == true) {
+                                  for (final item in g.items) {
+                                    await adminCtrl.removeHoliday(item.id);
+                                  }
+                                }
+                              } else {
+                                await adminCtrl.removeHoliday(g.items.first.id);
+                              }
+                            },
+                          ),
+                      ],
                     ),
                   );
                 },
@@ -2263,31 +2404,28 @@ class HolidaysManagementSubPage extends StatelessWidget {
             Container(
               padding: EdgeInsets.fromLTRB(
                 16,
-                12,
+                10,
                 16,
-                MediaQuery.of(context).padding.bottom + 12,
+                MediaQuery.of(context).padding.bottom + 14,
               ),
-              decoration: BoxDecoration(
-                color: cardBg,
-                border: Border(top: BorderSide(color: borderColor)),
-              ),
+              color: canvas,
               child: Row(
                 children: [
                   Expanded(
                     child: SizedBox(
-                      height: 46,
+                      height: 50,
                       child: OutlinedButton.icon(
                         style: OutlinedButton.styleFrom(
                           foregroundColor: brandColor,
-                          side: BorderSide(color: brandColor, width: 1.2),
-                          shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
+                          side: BorderSide(color: brandColor, width: 1.3),
+                          shape: const StadiumBorder(),
                         ),
                         icon: const Icon(Icons.date_range_rounded, size: 18),
                         label: const FittedBox(
                           fit: BoxFit.scaleDown,
                           child: Text(
-                            'Add Vacation Range',
-                            style: TextStyle(fontSize: 13, fontWeight: FontWeight.w800),
+                            'Vacation Range',
+                            style: TextStyle(fontSize: 13.5, fontWeight: FontWeight.w800),
                           ),
                         ),
                         onPressed: () => _showAddHolidayRangeSheet(context, adminCtrl),
@@ -2297,19 +2435,19 @@ class HolidaysManagementSubPage extends StatelessWidget {
                   const SizedBox(width: 10),
                   Expanded(
                     child: SizedBox(
-                      height: 46,
-                      child: ElevatedButton.icon(
-                        style: ElevatedButton.styleFrom(
+                      height: 50,
+                      child: FilledButton.icon(
+                        style: FilledButton.styleFrom(
                           backgroundColor: AppTheme.primaryCtaBg(context),
                           foregroundColor: AppTheme.primaryCtaFg(context),
-                          shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
+                          shape: const StadiumBorder(),
                         ),
-                        icon: const Icon(Icons.add_circle_outline_rounded, size: 18),
+                        icon: const Icon(Icons.add_rounded, size: 19),
                         label: const FittedBox(
                           fit: BoxFit.scaleDown,
                           child: Text(
-                            'Add Single Holiday',
-                            style: TextStyle(fontSize: 13, fontWeight: FontWeight.w800),
+                            'Add Holiday',
+                            style: TextStyle(fontSize: 13.5, fontWeight: FontWeight.w800),
                           ),
                         ),
                         onPressed: () => _showAddHolidaySheet(context, adminCtrl),
