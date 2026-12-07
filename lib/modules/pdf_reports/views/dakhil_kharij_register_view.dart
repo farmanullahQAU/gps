@@ -6,6 +6,7 @@ import 'package:intl/intl.dart';
 import 'package:pdf/pdf.dart';
 import 'package:pdf/widgets.dart' as pw;
 import '../../../core/database/app_database.dart';
+import '../../../core/services/subscription_service.dart';
 import '../../../core/theme/app_theme.dart';
 import '../../../core/widgets/empty_state_widget.dart';
 import '../../../core/widgets/one_ui_toast.dart';
@@ -1033,29 +1034,59 @@ class _DakhilKharijRegisterViewState extends State<DakhilKharijRegisterView> {
               ),
               if (isAdmin) ...[
                 const SizedBox(height: 14),
-                SizedBox(
-                  height: 52,
-                  child: FilledButton.icon(
-                    style: FilledButton.styleFrom(
-                      backgroundColor: brand,
-                      foregroundColor: Colors.white,
-                      shape: const StadiumBorder(),
-                    ),
-                    onPressed: () async {
-                      Navigator.pop(ctx);
-                      final changed = await Get.to<bool>(() => StudentStatusGovernanceView(student: s));
-                      if (changed == true) {
-                        await _reloadFromStart();
-                      }
-                    },
-                    icon: const Icon(Icons.tune_rounded, size: 19),
-                    label: Text(
-                      s.status == 'active'
-                          ? 'Strike Off / Manage Status'
-                          : (s.status == 'inactive' ? 'Re-Admit / Status Record' : 'View Status Record'),
-                      style: const TextStyle(fontSize: 14.5, fontWeight: FontWeight.w800),
-                    ),
-                  ),
+                Builder(
+                  builder: (_) {
+                    final now = SubscriptionService.instance.effectiveNow;
+                    final today = DateTime(now.year, now.month, now.day);
+                    final struckDt = DateTime.tryParse(leavingDt);
+                    final nextMonthFirst = struckDt != null
+                        ? DateTime(struckDt.year, struckDt.month + 1, 1)
+                        : null;
+                    final isBlockedSameMonth = s.status == 'inactive' &&
+                        nextMonthFirst != null &&
+                        today.isBefore(nextMonthFirst);
+
+                    return SizedBox(
+                      height: 52,
+                      child: FilledButton.icon(
+                        style: FilledButton.styleFrom(
+                          backgroundColor: isBlockedSameMonth
+                              ? muted.withValues(alpha: 0.22)
+                              : brand,
+                          foregroundColor: isBlockedSameMonth ? muted : Colors.white,
+                          shape: const StadiumBorder(),
+                        ),
+                        onPressed: () async {
+                          if (isBlockedSameMonth) {
+                            final nextLabel = DateFormat('dd MMM yyyy').format(nextMonthFirst);
+                            OneUiToast.show(
+                              'Struck off this month. Re-admission is allowed starting from $nextLabel.',
+                              title: 'Re-Admission Locked',
+                              type: OneUiToastType.warning,
+                            );
+                            return;
+                          }
+                          Navigator.pop(ctx);
+                          final changed = await Get.to<bool>(() => StudentStatusGovernanceView(student: s));
+                          if (changed == true) {
+                            await _reloadFromStart();
+                          }
+                        },
+                        icon: Icon(
+                          isBlockedSameMonth ? Icons.lock_clock_rounded : Icons.tune_rounded,
+                          size: 19,
+                        ),
+                        label: Text(
+                          isBlockedSameMonth
+                              ? 'Re-Admit Available Next Month'
+                              : s.status == 'active'
+                                  ? 'Strike Off / Manage Status'
+                                  : (s.status == 'inactive' ? 'Re-Admit / Status Record' : 'View Status Record'),
+                          style: const TextStyle(fontSize: 14, fontWeight: FontWeight.w800),
+                        ),
+                      ),
+                    );
+                  },
                 ),
               ],
             ],
