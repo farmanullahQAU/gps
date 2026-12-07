@@ -3,16 +3,28 @@ import 'package:flutter/services.dart';
 import 'package:get/get.dart';
 import 'package:image_picker/image_picker.dart';
 import 'package:intl/intl.dart';
+import '../../../core/database/app_database.dart';
 import '../../../core/theme/app_theme.dart';
 import '../../../core/widgets/staff_avatar.dart';
 import '../../../core/services/biometric_auth_service.dart';
-import '../../../data/models/teacher_goshwara_profile_model.dart';
 import '../../../data/repositories/student_repository.dart';
+import '../../admin/admin_controller.dart';
+import '../../attendance/attendance_controller.dart';
 import '../../auth/auth_controller.dart';
 
-/// Compact, Executive Faculty & Head Teacher Profile, Service Record & Security View
+/// Unified Samsung One UI Faculty & Head Teacher Profile, Service Record, Class Assignment & Security View.
+/// - Self-edit mode (`targetStaff == null`): staff member can edit their own photo, personal details, service record & password/PIN.
+/// - Admin managing another staff member (`targetStaff != null`): photo & personal details (Name, CNIC, Phone, Email) are locked read-only;
+///   Head Teacher manages Role, Designation, Teaching status, Form Master Class, and optional password reset.
 class EditProfileView extends StatefulWidget {
-  const EditProfileView({super.key});
+  final User? targetStaff;
+  final String? currentClassId;
+
+  const EditProfileView({
+    super.key,
+    this.targetStaff,
+    this.currentClassId,
+  });
 
   @override
   State<EditProfileView> createState() => _EditProfileViewState();
@@ -22,6 +34,10 @@ class _EditProfileViewState extends State<EditProfileView> {
   final _formKey = GlobalKey<FormState>();
   final _authCtrl = Get.find<AuthController>();
   final ImagePicker _picker = ImagePicker();
+
+  bool get _isManagingOtherStaff =>
+      widget.targetStaff != null &&
+      widget.targetStaff!.id != _authCtrl.currentUser.value?.id;
 
   int _activeTab = 0; // 0: Profile, 1: Service, 2: Security
 
@@ -35,6 +51,9 @@ class _EditProfileViewState extends State<EditProfileView> {
 
   String? _selectedDesignation;
   String? _selectedAvatarUrl;
+  String _selectedRole = 'teacher';
+  bool _isTeaching = true;
+  String? _selectedClassId;
   bool _obscurePassword = true;
   bool _obscureConfirmPassword = true;
   bool _obscurePin = true;
@@ -85,11 +104,12 @@ class _EditProfileViewState extends State<EditProfileView> {
   @override
   void initState() {
     super.initState();
-    final user = _authCtrl.currentUser.value;
-    _nameController = TextEditingController(text: user?.name ?? '');
-    _emailController = TextEditingController(text: user?.email ?? '');
-    _phoneController = TextEditingController(text: user?.phone ?? '');
-    _cnicController = TextEditingController(text: user?.cnic ?? '');
+    final staff = widget.targetStaff;
+    final current = _authCtrl.currentUser.value;
+    _nameController = TextEditingController(text: staff?.name ?? current?.name ?? '');
+    _emailController = TextEditingController(text: staff?.email ?? current?.email ?? '');
+    _phoneController = TextEditingController(text: staff?.phone ?? current?.phone ?? '');
+    _cnicController = TextEditingController(text: staff?.cnic ?? current?.cnic ?? '');
     _passwordController = TextEditingController();
     _confirmPasswordController = TextEditingController();
     _pinController = TextEditingController();
@@ -108,24 +128,29 @@ class _EditProfileViewState extends State<EditProfileView> {
     _unionCouncilCtrl = TextEditingController();
     _districtCtrl = TextEditingController();
 
-    _selectedDesignation = _normalizeDesignation(user?.designation);
-    _selectedAvatarUrl = user?.avatarUrl;
+    _selectedDesignation = _normalizeDesignation(staff?.designation ?? current?.designation);
+    _selectedAvatarUrl = staff?.avatarUrl ?? current?.avatarUrl;
+    final rawRole = (staff?.role ?? current?.role ?? 'teacher').toLowerCase();
+    _selectedRole = rawRole == 'admin' ? 'admin' : 'teacher';
+    _selectedClassId = widget.currentClassId;
 
     _loadGoshwaraParticulars();
   }
 
   Future<void> _loadGoshwaraParticulars() async {
-    final user = _authCtrl.currentUser.value;
-    if (user == null) {
+    final targetId = widget.targetStaff?.id ?? _authCtrl.currentUser.value?.id;
+    if (targetId == null) {
       setState(() => _isLoadingGoshwara = false);
       return;
     }
     try {
       final studentRepo = Get.find<StudentRepository>();
-      final prof = await studentRepo.getTeacherGoshwaraProfile(user.id);
+      final prof = await studentRepo.getTeacherGoshwaraProfile(targetId);
       _initialGoshwaraProfile = prof;
       if (mounted) {
         setState(() {
+          _isTeaching = prof.isTeaching;
+          if (!_isTeaching) _selectedClassId = null;
           _fatherNameCtrl.text = prof.fatherName;
           _personalNoCtrl.text = prof.personalNo;
           _dobCtrl.text = prof.dob;
@@ -393,21 +418,42 @@ class _EditProfileViewState extends State<EditProfileView> {
     }
 
     setState(() => _isSaving = true);
-    final ok = await _authCtrl.updateUserProfileAndCredentials(
-      userId: user.id,
-      name: _nameController.text.trim(),
-      email: _emailController.text.trim(),
-      phone: _phoneController.text.trim(),
-      cnic: _cnicController.text.trim(),
-      designation: _selectedDesignation,
-      avatarUrl: _selectedAvatarUrl,
-      newPassword: newPassword.isEmpty ? null : newPassword,
-      newPin: newPin.isEmpty ? null : newPin,
-    );
+    bool ok = true;
+    final targetId = widget.targetStaff?.id ?? user.id;
+
+    if (_isManagingOtherStaff) {
+      try {
+        await Get.find<AdminController>().updateTeacherProfile(
+          teacherId: targetId,
+          designation: _selectedDesignation,
+          role: _selectedRole,
+          password: newPassword.isEmpty ? null : newPassword,
+          pinCode: newPin.isEmpty ? null : newPin,
+          isTeaching: _isTeaching,
+          assignedClassId: _isTeaching ? (_selectedClassId ?? '') : '',
+        );
+      } catch (e) {
+        ok = false;
+        Get.snackbar('Update Failed', e.toString().replaceAll('Exception: ', ''), snackPosition: SnackPosition.BOTTOM);
+      }
+    } else {
+      ok = await _authCtrl.updateUserProfileAndCredentials(
+        userId: user.id,
+        name: _nameController.text.trim(),
+        email: _emailController.text.trim(),
+        phone: _phoneController.text.trim(),
+        cnic: _cnicController.text.trim(),
+        designation: _selectedDesignation,
+        avatarUrl: _selectedAvatarUrl,
+        newPassword: newPassword.isEmpty ? null : newPassword,
+        newPin: newPin.isEmpty ? null : newPin,
+      );
+    }
 
     try {
-      final currentProf = _initialGoshwaraProfile ?? TeacherGoshwaraProfile(userId: user.id);
+      final currentProf = _initialGoshwaraProfile ?? TeacherGoshwaraProfile(userId: targetId);
       final updatedProf = currentProf.copyWith(
+        isTeaching: _isManagingOtherStaff ? _isTeaching : currentProf.isTeaching,
         fatherName: _fatherNameCtrl.text.trim(),
         personalNo: _personalNoCtrl.text.trim(),
         dob: _dobCtrl.text.trim(),
@@ -450,10 +496,10 @@ class _EditProfileViewState extends State<EditProfileView> {
       backgroundColor: canvasBg,
       appBar: AppBar(
         title: Text(
-          'Edit Profile',
-          style: TextStyle(fontSize: 16.5, fontWeight: FontWeight.w800, color: textPrimary),
+          _isManagingOtherStaff ? 'Manage Staff Profile' : 'Edit Profile',
+          style: TextStyle(fontSize: 17.5, fontWeight: FontWeight.w700, letterSpacing: -0.35, color: textPrimary),
         ),
-        backgroundColor: cardBg,
+        backgroundColor: canvasBg,
         foregroundColor: textPrimary,
         elevation: 0,
         scrolledUnderElevation: 0,
@@ -461,32 +507,28 @@ class _EditProfileViewState extends State<EditProfileView> {
       bottomNavigationBar: SafeArea(
         top: false,
         child: Container(
-          padding: const EdgeInsets.fromLTRB(16, 10, 16, 12),
-          decoration: BoxDecoration(
-            color: cardBg,
-            border: Border(top: BorderSide(color: borderColor)),
-          ),
+          padding: const EdgeInsets.fromLTRB(16, 10, 16, 14),
+          color: canvasBg,
           child: SizedBox(
-            height: 46,
+            height: 52,
             width: double.infinity,
-            child: ElevatedButton.icon(
-              style: ElevatedButton.styleFrom(
+            child: FilledButton.icon(
+              style: FilledButton.styleFrom(
                 backgroundColor: AppTheme.primaryCtaBg(context),
                 foregroundColor: AppTheme.primaryCtaFg(context),
-                elevation: 0,
-                shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(11)),
+                shape: const StadiumBorder(),
               ),
               onPressed: _isSaving ? null : _handleSave,
               icon: _isSaving
                   ? SizedBox(
-                      width: 17,
-                      height: 17,
+                      width: 18,
+                      height: 18,
                       child: CircularProgressIndicator(strokeWidth: 2, color: AppTheme.primaryCtaFg(context)),
                     )
-                  : const Icon(Icons.check_rounded, size: 19),
+                  : const Icon(Icons.check_rounded, size: 20),
               label: Text(
                 _isSaving ? 'Saving...' : 'Save Changes',
-                style: const TextStyle(fontSize: 14, fontWeight: FontWeight.w800),
+                style: const TextStyle(fontSize: 14.5, fontWeight: FontWeight.w800),
               ),
             ),
           ),
@@ -496,16 +538,20 @@ class _EditProfileViewState extends State<EditProfileView> {
         key: _formKey,
         child: Column(
           children: [
-            // Compact Identity Strip + Segmented Control
+            // Samsung One UI Identity Card + Segmented Control
             Container(
-              color: cardBg,
-              padding: const EdgeInsets.fromLTRB(16, 12, 16, 12),
+              margin: const EdgeInsets.fromLTRB(16, 6, 16, 4),
+              padding: const EdgeInsets.all(16),
+              decoration: BoxDecoration(
+                color: cardBg,
+                borderRadius: BorderRadius.circular(24),
+              ),
               child: Column(
                 children: [
                   Row(
                     children: [
                       GestureDetector(
-                        onTap: _showAvatarPicker,
+                        onTap: _isManagingOtherStaff ? null : _showAvatarPicker,
                         child: Stack(
                           alignment: Alignment.bottomRight,
                           children: [
@@ -514,18 +560,19 @@ class _EditProfileViewState extends State<EditProfileView> {
                                   ? 'Staff'
                                   : _nameController.text.trim(),
                               avatarUrl: _selectedAvatarUrl,
-                              size: 52,
-                              borderRadius: 26,
+                              size: 56,
+                              borderRadius: 28,
                             ),
-                            Container(
-                              padding: const EdgeInsets.all(4),
-                              decoration: BoxDecoration(
-                                color: brandColor,
-                                shape: BoxShape.circle,
-                                border: Border.all(color: cardBg, width: 1.6),
+                            if (!_isManagingOtherStaff)
+                              Container(
+                                padding: const EdgeInsets.all(4.5),
+                                decoration: BoxDecoration(
+                                  color: brandColor,
+                                  shape: BoxShape.circle,
+                                  border: Border.all(color: cardBg, width: 1.8),
+                                ),
+                                child: const Icon(Icons.camera_alt_rounded, size: 11, color: Colors.white),
                               ),
-                              child: const Icon(Icons.camera_alt_rounded, size: 10, color: Colors.white),
-                            ),
                           ],
                         ),
                       ),
@@ -697,69 +744,186 @@ class _EditProfileViewState extends State<EditProfileView> {
   }
 
   Widget _buildProfileTab() {
-    return Container(
-      padding: const EdgeInsets.all(14),
-      decoration: _cardBox(context),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          _fieldLabel('Full Name *', context),
-          TextFormField(
-            controller: _nameController,
-            style: TextStyle(fontSize: 13.5, fontWeight: FontWeight.w600, color: AppTheme.headline(context)),
-            decoration: _inputDecoration(context, hintText: 'e.g. Muhammad Farman'),
-            validator: (val) => (val == null || val.trim().isEmpty) ? 'Full name is required' : null,
-            onChanged: (_) => setState(() {}),
-          ),
-          const SizedBox(height: 12),
-          _fieldLabel('Designation / Cadre', context),
-          DropdownButtonFormField<String>(
-            initialValue: _selectedDesignation,
-            isExpanded: true,
-            dropdownColor: AppTheme.surface(context),
-            decoration: _inputDecoration(context, hintText: 'Select designation'),
-            items: _designationOptions.map((role) {
-              return DropdownMenuItem(
-                value: role,
-                child: Text(
-                  role,
-                  overflow: TextOverflow.ellipsis,
-                  style: TextStyle(fontSize: 13, fontWeight: FontWeight.w600, color: AppTheme.headline(context)),
+    final locked = _isManagingOtherStaff;
+    final headline = AppTheme.headline(context);
+    final muted = AppTheme.muted(context);
+    final canvas = AppTheme.canvas(context);
+
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        if (locked) ...[
+          Container(
+            padding: const EdgeInsets.all(16),
+            decoration: _cardBox(context),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(
+                  'Role & Class Assignment',
+                  style: TextStyle(fontSize: 13.5, fontWeight: FontWeight.w800, color: headline),
                 ),
-              );
-            }).toList(),
-            onChanged: (val) => setState(() => _selectedDesignation = val),
+                const SizedBox(height: 12),
+                Container(
+                  decoration: BoxDecoration(
+                    color: canvas,
+                    borderRadius: BorderRadius.circular(16),
+                  ),
+                  child: SwitchListTile.adaptive(
+                    dense: true,
+                    title: Text(
+                      _isTeaching ? 'Teaching Staff' : 'Non-Teaching Staff',
+                      style: TextStyle(fontSize: 13, fontWeight: FontWeight.w700, color: headline),
+                    ),
+                    subtitle: Text(
+                      _isTeaching
+                          ? 'Can be assigned as Form Master to a class'
+                          : 'Class assignment disabled for non-teaching staff',
+                      style: TextStyle(fontSize: 11, color: muted),
+                    ),
+                    value: _isTeaching,
+                    onChanged: (val) {
+                      setState(() {
+                        _isTeaching = val;
+                        if (!val) _selectedClassId = null;
+                      });
+                    },
+                  ),
+                ),
+                const SizedBox(height: 12),
+                _fieldLabel('Account Role', context),
+                DropdownButtonFormField<String>(
+                  initialValue: _selectedRole,
+                  isExpanded: true,
+                  dropdownColor: AppTheme.surface(context),
+                  decoration: _inputDecoration(context, hintText: 'Select role'),
+                  items: const [
+                    DropdownMenuItem(value: 'teacher', child: Text('Staff / Teacher')),
+                    DropdownMenuItem(value: 'admin', child: Text('Head Teacher / Admin')),
+                  ],
+                  onChanged: (val) {
+                    if (val != null) setState(() => _selectedRole = val);
+                  },
+                ),
+                if (_isTeaching) ...[
+                  const SizedBox(height: 12),
+                  _fieldLabel('Assign Form Master Class', context),
+                  Builder(
+                    builder: (_) {
+                      final attCtrl = Get.find<AttendanceController>();
+                      return DropdownButtonFormField<String?>(
+                        key: ValueKey('ep_cls_${_selectedClassId ?? 'none'}'),
+                        initialValue: attCtrl.classesList.any((c) => c.id == _selectedClassId)
+                            ? _selectedClassId
+                            : null,
+                        isExpanded: true,
+                        dropdownColor: AppTheme.surface(context),
+                        decoration: _inputDecoration(context, hintText: 'Select class'),
+                        items: [
+                          const DropdownMenuItem<String?>(value: null, child: Text('No Class Assigned')),
+                          ...attCtrl.classesList.map(
+                            (c) => DropdownMenuItem<String?>(value: c.id, child: Text(c.name)),
+                          ),
+                        ],
+                        onChanged: (val) => setState(() => _selectedClassId = val),
+                      );
+                    },
+                  ),
+                ],
+              ],
+            ),
           ),
-          const SizedBox(height: 12),
-          _fieldLabel('CNIC Number', context),
-          TextFormField(
-            controller: _cnicController,
-            keyboardType: TextInputType.number,
-            style: TextStyle(fontSize: 13.5, fontWeight: FontWeight.w600, color: AppTheme.headline(context)),
-            inputFormatters: [
-              FilteringTextInputFormatter.allow(RegExp(r'[0-9\-]')),
-              LengthLimitingTextInputFormatter(15),
-            ],
-            decoration: _inputDecoration(context, hintText: '17301-XXXXXXX-X'),
-          ),
-          const SizedBox(height: 12),
-          _fieldLabel('Mobile / WhatsApp', context),
-          TextFormField(
-            controller: _phoneController,
-            keyboardType: TextInputType.phone,
-            style: TextStyle(fontSize: 13.5, fontWeight: FontWeight.w600, color: AppTheme.headline(context)),
-            decoration: _inputDecoration(context, hintText: '03XX-XXXXXXX'),
-          ),
-          const SizedBox(height: 12),
-          _fieldLabel('Email Address', context),
-          TextFormField(
-            controller: _emailController,
-            keyboardType: TextInputType.emailAddress,
-            style: TextStyle(fontSize: 13.5, fontWeight: FontWeight.w600, color: AppTheme.headline(context)),
-            decoration: _inputDecoration(context, hintText: 'teacher@kpese.gov.pk'),
-          ),
+          const SizedBox(height: 14),
         ],
-      ),
+
+        Container(
+          padding: const EdgeInsets.all(16),
+          decoration: _cardBox(context),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              if (locked) ...[
+                Row(
+                  children: [
+                    Icon(Icons.lock_outline_rounded, size: 15, color: muted),
+                    const SizedBox(width: 6),
+                    Expanded(
+                      child: Text(
+                        'Personal details & photo can only be edited by the staff member.',
+                        style: TextStyle(fontSize: 11.5, fontWeight: FontWeight.w600, color: muted),
+                      ),
+                    ),
+                  ],
+                ),
+                const SizedBox(height: 12),
+              ],
+              _fieldLabel('Full Name *', context),
+              TextFormField(
+                controller: _nameController,
+                readOnly: locked,
+                enabled: !locked,
+                style: TextStyle(fontSize: 13.5, fontWeight: FontWeight.w600, color: locked ? muted : headline),
+                decoration: _inputDecoration(context, hintText: 'e.g. Muhammad Farman'),
+                validator: (val) => (val == null || val.trim().isEmpty) ? 'Full name is required' : null,
+                onChanged: (_) => setState(() {}),
+              ),
+              const SizedBox(height: 12),
+              _fieldLabel('Designation / Cadre', context),
+              DropdownButtonFormField<String>(
+                initialValue: _selectedDesignation,
+                isExpanded: true,
+                dropdownColor: AppTheme.surface(context),
+                decoration: _inputDecoration(context, hintText: 'Select designation'),
+                items: _designationOptions.map((role) {
+                  return DropdownMenuItem(
+                    value: role,
+                    child: Text(
+                      role,
+                      overflow: TextOverflow.ellipsis,
+                      style: TextStyle(fontSize: 13, fontWeight: FontWeight.w600, color: headline),
+                    ),
+                  );
+                }).toList(),
+                onChanged: (val) => setState(() => _selectedDesignation = val),
+              ),
+              const SizedBox(height: 12),
+              _fieldLabel('CNIC Number', context),
+              TextFormField(
+                controller: _cnicController,
+                readOnly: locked,
+                enabled: !locked,
+                keyboardType: TextInputType.number,
+                style: TextStyle(fontSize: 13.5, fontWeight: FontWeight.w600, color: locked ? muted : headline),
+                inputFormatters: [
+                  FilteringTextInputFormatter.allow(RegExp(r'[0-9\-]')),
+                  LengthLimitingTextInputFormatter(15),
+                ],
+                decoration: _inputDecoration(context, hintText: '17301-XXXXXXX-X'),
+              ),
+              const SizedBox(height: 12),
+              _fieldLabel('Mobile / WhatsApp', context),
+              TextFormField(
+                controller: _phoneController,
+                readOnly: locked,
+                enabled: !locked,
+                keyboardType: TextInputType.phone,
+                style: TextStyle(fontSize: 13.5, fontWeight: FontWeight.w600, color: locked ? muted : headline),
+                decoration: _inputDecoration(context, hintText: '03XX-XXXXXXX'),
+              ),
+              const SizedBox(height: 12),
+              _fieldLabel('Email Address', context),
+              TextFormField(
+                controller: _emailController,
+                readOnly: locked,
+                enabled: !locked,
+                keyboardType: TextInputType.emailAddress,
+                style: TextStyle(fontSize: 13.5, fontWeight: FontWeight.w600, color: locked ? muted : headline),
+                decoration: _inputDecoration(context, hintText: 'teacher@kpese.gov.pk'),
+              ),
+            ],
+          ),
+        ),
+      ],
     );
   }
 
@@ -1061,8 +1225,7 @@ class _EditProfileViewState extends State<EditProfileView> {
   BoxDecoration _cardBox(BuildContext context) {
     return BoxDecoration(
       color: AppTheme.surface(context),
-      borderRadius: BorderRadius.circular(14),
-      border: Border.all(color: AppTheme.bentoBorder(context)),
+      borderRadius: BorderRadius.circular(24),
     );
   }
 
@@ -1071,7 +1234,6 @@ class _EditProfileViewState extends State<EditProfileView> {
     String? hintText,
     Widget? suffixIcon,
   }) {
-    final borderColor = AppTheme.bentoBorder(context);
     return InputDecoration(
       hintText: hintText,
       counterText: '',
@@ -1079,20 +1241,24 @@ class _EditProfileViewState extends State<EditProfileView> {
       suffixIcon: suffixIcon,
       hintStyle: TextStyle(fontSize: 12.5, color: AppTheme.muted(context)),
       border: OutlineInputBorder(
-        borderRadius: BorderRadius.circular(10),
-        borderSide: BorderSide(color: borderColor),
+        borderRadius: BorderRadius.circular(16),
+        borderSide: BorderSide.none,
       ),
       enabledBorder: OutlineInputBorder(
-        borderRadius: BorderRadius.circular(10),
-        borderSide: BorderSide(color: borderColor),
+        borderRadius: BorderRadius.circular(16),
+        borderSide: BorderSide.none,
+      ),
+      disabledBorder: OutlineInputBorder(
+        borderRadius: BorderRadius.circular(16),
+        borderSide: BorderSide.none,
       ),
       focusedBorder: OutlineInputBorder(
-        borderRadius: BorderRadius.circular(10),
-        borderSide: BorderSide(color: AppTheme.brand(context), width: 1.5),
+        borderRadius: BorderRadius.circular(16),
+        borderSide: BorderSide(color: AppTheme.brand(context), width: 1.4),
       ),
       filled: true,
-      fillColor: AppTheme.iconTileBg(context),
-      contentPadding: const EdgeInsets.symmetric(horizontal: 12, vertical: 11),
+      fillColor: AppTheme.canvas(context),
+      contentPadding: const EdgeInsets.symmetric(horizontal: 14, vertical: 13),
     );
   }
 }
