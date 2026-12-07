@@ -131,12 +131,35 @@ class _StudentStatusGovernanceViewState extends State<StudentStatusGovernanceVie
   }
 
   Future<void> _pickDate({required bool isReadmit}) async {
-    final initial = isReadmit ? _readmitDate : _effectiveDate;
+    final now = DateTime.now();
+    final today = DateTime(now.year, now.month, now.day);
+    final monthStart = DateTime(now.year, now.month, 1);
+
+    DateTime minDate;
+    if (isReadmit) {
+      final struckDt = DateTime.tryParse((_extInfo?.leavingDate ?? '').trim());
+      minDate = struckDt != null
+          ? DateTime(struckDt.year, struckDt.month, struckDt.day)
+          : monthStart;
+    } else {
+      final admDt = DateTime.tryParse(_student.admissionDate.trim());
+      minDate = (admDt != null && admDt.isAfter(monthStart))
+          ? DateTime(admDt.year, admDt.month, admDt.day)
+          : monthStart;
+    }
+
+    if (minDate.isAfter(today)) minDate = today;
+
+    DateTime initial = isReadmit ? _readmitDate : _effectiveDate;
+    initial = DateTime(initial.year, initial.month, initial.day);
+    if (initial.isBefore(minDate)) initial = minDate;
+    if (initial.isAfter(today)) initial = today;
+
     final picked = await showDatePicker(
       context: context,
       initialDate: initial,
-      firstDate: DateTime(2015),
-      lastDate: DateTime(2035),
+      firstDate: minDate,
+      lastDate: today,
     );
     if (picked != null && mounted) {
       setState(() {
