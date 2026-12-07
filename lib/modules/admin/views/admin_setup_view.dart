@@ -6,7 +6,6 @@ import 'package:intl/intl.dart';
 import '../../../core/database/app_database.dart';
 import '../../../core/theme/app_theme.dart';
 import '../../../core/utils/responsive_layout.dart';
-import '../../../core/widgets/class_picker_sheet.dart';
 import '../../../core/widgets/staff_avatar.dart';
 import '../admin_controller.dart';
 import 'register_teacher_view.dart';
@@ -1146,326 +1145,265 @@ class ClassesManagementSubPage extends StatelessWidget {
     final textPrimary = AppTheme.headline(context);
     final textSecondary = AppTheme.muted(context);
     final cardBg = AppTheme.surface(context);
-    final borderColor = AppTheme.bentoBorder(context);
     final brandColor = AppTheme.brand(context);
+    final isAdmin = authCtrl.currentUser.value?.isAdmin ?? false;
 
     return Scaffold(
       backgroundColor: AppTheme.canvas(context),
       appBar: AppBar(
         title: Text(
-          'Classes & Form Masters',
-          style: TextStyle(fontSize: 16, fontWeight: FontWeight.w800, color: textPrimary),
+          'Classes',
+          style: TextStyle(fontSize: 18, fontWeight: FontWeight.w800, color: textPrimary),
         ),
-        backgroundColor: cardBg,
+        backgroundColor: AppTheme.canvas(context),
         foregroundColor: textPrimary,
         elevation: 0,
         scrolledUnderElevation: 0,
         actions: [
-          IconButton(
-            tooltip: 'Import Classes CSV',
-            icon: const Icon(Icons.upload_file_rounded, size: 20),
-            onPressed: () => _showAdminCsvImportSheet(
-              context: context,
-              title: 'Import Classes & Sections (CSV)',
-              formatHint: 'Class Name, Numeric Level, Section Name\nExample:\nClass Kachi, 0, Section A\nClass 1st, 1, Section A',
-              hintText: 'Class Kachi, 0, Section A\nClass 1st, 1, Section A',
-              onImport: (csv) => adminCtrl.importClassesFromCsv(csv),
+          if (isAdmin)
+            IconButton(
+              tooltip: 'Import Classes CSV',
+              icon: const Icon(Icons.upload_file_rounded, size: 21),
+              onPressed: () => _showAdminCsvImportSheet(
+                context: context,
+                title: 'Import Classes & Sections (CSV)',
+                formatHint: 'Class Name, Numeric Level, Section Name\nExample:\nClass Kachi, 0, Section A\nClass 1st, 1, Section A',
+                hintText: 'Class Kachi, 0, Section A\nClass 1st, 1, Section A',
+                onImport: (csv) => adminCtrl.importClassesFromCsv(csv),
+              ),
             ),
-          ),
         ],
       ),
       body: Obx(() {
         final isAdmin = authCtrl.currentUser.value?.isAdmin ?? false;
-        final classes = attCtrl.classesList;
+        final classes = attCtrl.classesList.toList();
         final activeClassId = attCtrl.selectedClass.value?.id;
         final totalStudents = attCtrl.schoolTotalActiveStudents.value;
-        final assignedCount = classes.where((c) {
-          final name = attCtrl.classFormMasterNameMap[c.id];
-          return name != null && name.trim().isNotEmpty && name != 'Unassigned';
-        }).length;
+        final enrollmentMap = Map<String, int>.from(attCtrl.classEnrollmentMap);
+        final fmNameMap = Map<String, String>.from(attCtrl.classFormMasterNameMap);
 
         return Column(
           children: [
             // Samsung One UI 22px Inset Summary Card
-            Container(
-              margin: EdgeInsets.fromLTRB(
+            Padding(
+              padding: EdgeInsets.fromLTRB(
                 Responsive.pagePadding(context),
                 4,
                 Responsive.pagePadding(context),
-                4,
+                12,
               ),
-              decoration: BoxDecoration(
-                color: cardBg,
-                borderRadius: BorderRadius.circular(22),
-              ),
-              padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
-              child: Row(
-                children: [
-                  _compactStatChip(
-                    icon: Icons.class_rounded,
-                    label: 'Classes',
-                    value: '${classes.length}',
-                    color: brandColor,
-                    bg: brandColor.withValues(alpha: isDark ? 0.2 : 0.08),
-                  ),
-                  const SizedBox(width: 8),
-                  _compactStatChip(
-                    icon: Icons.groups_rounded,
-                    label: 'Total Roll',
-                    value: '$totalStudents',
-                    color: const Color(0xFF1D4ED8),
-                    bg: const Color(0xFF1D4ED8).withValues(alpha: isDark ? 0.2 : 0.08),
-                  ),
-                  const SizedBox(width: 8),
-                  _compactStatChip(
-                    icon: Icons.verified_user_rounded,
-                    label: 'In-Charge',
-                    value: '$assignedCount/${classes.length}',
-                    color: assignedCount == classes.length ? const Color(0xFF15803D) : const Color(0xFFB45309),
-                    bg: (assignedCount == classes.length ? const Color(0xFF15803D) : const Color(0xFFB45309)).withValues(alpha: isDark ? 0.2 : 0.08),
-                  ),
-                ],
+              child: Container(
+                decoration: BoxDecoration(
+                  color: cardBg,
+                  borderRadius: BorderRadius.circular(22),
+                ),
+                padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
+                child: Row(
+                  children: [
+                    _compactStatChip(
+                      icon: Icons.class_rounded,
+                      label: 'Classes',
+                      value: '${classes.length}',
+                      color: brandColor,
+                      bg: brandColor.withValues(alpha: isDark ? 0.20 : 0.09),
+                    ),
+                    const SizedBox(width: 10),
+                    _compactStatChip(
+                      icon: Icons.groups_rounded,
+                      label: 'Total Students',
+                      value: '$totalStudents',
+                      color: const Color(0xFF1D4ED8),
+                      bg: const Color(0xFF1D4ED8).withValues(alpha: isDark ? 0.20 : 0.09),
+                    ),
+                  ],
+                ),
               ),
             ),
-            Divider(height: 1, color: borderColor),
 
-            // Clean, Executive 2-Column Class Grid
+            // Clean Samsung One UI Vertical Class List
             Expanded(
-              child: GridView.builder(
-                padding: EdgeInsets.fromLTRB(
-                  Responsive.pagePadding(context),
-                  14,
-                  Responsive.pagePadding(context),
-                  24,
-                ),
-                gridDelegate: SliverGridDelegateWithFixedCrossAxisCount(
-                  crossAxisCount: Responsive.gridColumns(context, compact: 2, medium: 3, expanded: 4),
-                  mainAxisSpacing: 12,
-                  crossAxisSpacing: 12,
-                  childAspectRatio: 1.06,
-                ),
-                itemCount: classes.length,
-                itemBuilder: (ctx, i) {
-                  final c = classes[i];
-                  final isCurrent = c.id == activeClassId;
-                  final enrolled = attCtrl.classEnrollmentMap[c.id] ?? 0;
-                  final fmName = attCtrl.classFormMasterNameMap[c.id];
-                  final hasFm = fmName != null && fmName.trim().isNotEmpty && fmName != 'Unassigned';
+              child: classes.isEmpty
+                  ? Center(
+                      child: Text(
+                        'No classes added yet',
+                        style: TextStyle(fontSize: 14, color: textSecondary),
+                      ),
+                    )
+                  : ListView.separated(
+                      padding: EdgeInsets.fromLTRB(
+                        Responsive.pagePadding(context),
+                        2,
+                        Responsive.pagePadding(context),
+                        24,
+                      ),
+                      itemCount: classes.length,
+                      separatorBuilder: (_, _) => const SizedBox(height: 10),
+                      itemBuilder: (ctx, i) {
+                        final c = classes[i];
+                        final isCurrent = c.id == activeClassId;
+                        final enrolled = enrollmentMap[c.id] ?? 0;
+                        final fmName = fmNameMap[c.id];
+                        final hasFm = fmName != null && fmName.trim().isNotEmpty && fmName != 'Unassigned';
 
-                  return Container(
-                    decoration: BoxDecoration(
-                      color: AppTheme.surface(context),
-                      borderRadius: BorderRadius.circular(22),
-                      border: isCurrent ? Border.all(color: brandColor, width: 1.8) : null,
-                    ),
-                    clipBehavior: Clip.antiAlias,
-                    child: Material(
-                      color: Colors.transparent,
-                      child: InkWell(
-                        onTap: isAdmin
-                            ? () => showAssignFormMasterSheet(context, c)
-                            : () => attCtrl.switchClassById(c.id),
-                        child: Padding(
-                          padding: const EdgeInsets.all(15),
-                        child: Column(
-                          crossAxisAlignment: CrossAxisAlignment.start,
-                          children: [
-                            // Top Row: Circular One UI Grade Badge + Active/Menu
-                            Row(
-                              mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                              children: [
-                                Container(
-                                  width: 40,
-                                  height: 40,
-                                  alignment: Alignment.center,
-                                  decoration: BoxDecoration(
-                                    color: isCurrent ? brandColor : brandColor.withValues(alpha: isDark ? 0.22 : 0.11),
-                                    shape: BoxShape.circle,
-                                  ),
-                                  child: Text(
-                                    c.numericLevel == 0 ? 'K' : '${c.numericLevel}',
-                                    style: TextStyle(
-                                      fontSize: 15.5,
-                                      fontWeight: FontWeight.w800,
-                                      color: isCurrent ? AppTheme.primaryCtaFg(context) : brandColor,
-                                    ),
-                                  ),
-                                ),
-                                Row(
-                                  mainAxisSize: MainAxisSize.min,
-                                  children: [
-                                    if (isCurrent)
-                                      Container(
-                                        padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2.5),
-                                        decoration: BoxDecoration(
-                                          color: isDark
-                                              ? const Color(0xFF064E3B).withValues(alpha: 0.4)
-                                              : const Color(0xFFDCFCE7),
-                                          borderRadius: BorderRadius.circular(6),
-                                        ),
-                                        child: Text(
-                                          'ACTIVE',
-                                          style: TextStyle(
-                                            fontSize: 8.5,
-                                            fontWeight: FontWeight.w900,
-                                            color: isDark ? const Color(0xFF86EFAC) : brandColor,
-                                          ),
-                                        ),
-                                      ),
-                                    if (isAdmin)
-                                      PopupMenuButton<String>(
-                                        padding: EdgeInsets.zero,
-                                        icon: Icon(Icons.more_vert_rounded, size: 18, color: textSecondary),
-                                        color: cardBg,
-                                        onSelected: (action) {
-                                          if (action == 'assign') {
-                                            showAssignFormMasterSheet(context, c);
-                                          } else if (action == 'active') {
-                                            attCtrl.switchClassById(c.id);
-                                          } else if (action == 'rename') {
-                                            final nameCtrl = TextEditingController(text: c.name);
-                                            showDialog<void>(
-                                              context: context,
-                                              builder: (dCtx) => AlertDialog(
-                                                shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
-                                                title: const Text(
-                                                  'Rename Class',
-                                                  style: TextStyle(fontSize: 16, fontWeight: FontWeight.w800),
-                                                ),
-                                                content: TextField(
-                                                  controller: nameCtrl,
-                                                  autofocus: true,
-                                                  textCapitalization: TextCapitalization.words,
-                                                  decoration: InputDecoration(
-                                                    labelText: 'New Class Name',
-                                                    hintText: 'e.g. Grade 1 / Class 1',
-                                                    isDense: true,
-                                                    border: OutlineInputBorder(borderRadius: BorderRadius.circular(10)),
-                                                  ),
-                                                ),
-                                                actions: [
-                                                  TextButton(
-                                                    onPressed: () => Navigator.pop(dCtx),
-                                                    child: const Text('Cancel'),
-                                                  ),
-                                                  FilledButton(
-                                                    onPressed: () async {
-                                                      final val = nameCtrl.text.trim();
-                                                      if (val.isEmpty) return;
-                                                      Navigator.pop(dCtx);
-                                                      await adminCtrl.renameClass(classId: c.id, newName: val);
-                                                    },
-                                                    child: const Text('Save', style: TextStyle(fontWeight: FontWeight.w800)),
-                                                  ),
-                                                ],
-                                              ),
-                                            );
-                                          }
-                                        },
-                                        itemBuilder: (_) => const [
-                                          PopupMenuItem(value: 'assign', child: Text('Assign Form Master', style: TextStyle(fontSize: 13))),
-                                          PopupMenuItem(value: 'active', child: Text('Set Active Class', style: TextStyle(fontSize: 13))),
-                                          PopupMenuItem(value: 'rename', child: Text('Rename Class', style: TextStyle(fontSize: 13))),
-                                        ],
-                                      ),
-                                  ],
-                                ),
-                              ],
-                            ),
-
-                            const Spacer(),
-
-                            // Middle: Class Name & Enrollment
-                            Text(
-                              c.name,
-                              maxLines: 1,
-                              overflow: TextOverflow.ellipsis,
-                              style: TextStyle(
-                                fontSize: 15,
-                                fontWeight: FontWeight.w800,
-                                color: textPrimary,
-                                letterSpacing: -0.2,
-                              ),
-                            ),
-                            const SizedBox(height: 2),
-                            Text(
-                              '$enrolled ${enrolled == 1 ? "Student" : "Students"}',
-                              style: TextStyle(
-                                fontSize: 12,
-                                fontWeight: FontWeight.w600,
-                                color: textSecondary,
-                              ),
-                            ),
-
-                            const SizedBox(height: 10),
-
-                            // Bottom: Clean Full-Width Form Master Pill
-                            Container(
-                              width: double.infinity,
-                              padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 6),
-                              decoration: BoxDecoration(
-                                color: hasFm
-                                    ? (isDark ? const Color(0xFF064E3B).withValues(alpha: 0.35) : const Color(0xFFF0FDF4))
-                                    : (isDark ? const Color(0xFF78350F).withValues(alpha: 0.35) : const Color(0xFFFFFBEB)),
-                                borderRadius: BorderRadius.circular(9),
-                                border: Border.all(
-                                  color: hasFm
-                                      ? (isDark ? const Color(0xFF064E3B) : const Color(0xFFBBF7D0))
-                                      : (isDark ? const Color(0xFF78350F) : const Color(0xFFFDE68A)),
-                                ),
-                              ),
+                        return Material(
+                          color: cardBg,
+                          borderRadius: BorderRadius.circular(22),
+                          clipBehavior: Clip.antiAlias,
+                          child: InkWell(
+                            onTap: () => attCtrl.switchClassById(c.id),
+                            child: Padding(
+                              padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 14),
                               child: Row(
                                 children: [
-                                  Icon(
-                                    hasFm ? Icons.person_pin_rounded : Icons.person_add_alt_1_rounded,
-                                    size: 13.5,
-                                    color: hasFm
-                                        ? (isDark ? const Color(0xFF86EFAC) : brandColor)
-                                        : (isDark ? const Color(0xFFFCD34D) : const Color(0xFFB45309)),
-                                  ),
-                                  const SizedBox(width: 5),
-                                  Expanded(
+                                  Container(
+                                    width: 44,
+                                    height: 44,
+                                    alignment: Alignment.center,
+                                    decoration: BoxDecoration(
+                                      color: isCurrent
+                                          ? brandColor
+                                          : brandColor.withValues(alpha: isDark ? 0.22 : 0.10),
+                                      shape: BoxShape.circle,
+                                    ),
                                     child: Text(
-                                      hasFm ? fmName : 'Assign Teacher',
-                                      maxLines: 1,
-                                      overflow: TextOverflow.ellipsis,
+                                      c.numericLevel == 0 ? 'K' : '${c.numericLevel}',
                                       style: TextStyle(
-                                        fontSize: 11,
+                                        fontSize: 16,
                                         fontWeight: FontWeight.w800,
-                                        color: hasFm
-                                            ? (isDark ? const Color(0xFF86EFAC) : brandColor)
-                                            : (isDark ? const Color(0xFFFCD34D) : const Color(0xFFB45309)),
+                                        color: isCurrent ? AppTheme.primaryCtaFg(context) : brandColor,
                                       ),
                                     ),
                                   ),
+                                  const SizedBox(width: 14),
+                                  Expanded(
+                                    child: Column(
+                                      crossAxisAlignment: CrossAxisAlignment.start,
+                                      children: [
+                                        Row(
+                                          children: [
+                                            Flexible(
+                                              child: Text(
+                                                c.name,
+                                                maxLines: 1,
+                                                overflow: TextOverflow.ellipsis,
+                                                style: TextStyle(
+                                                  fontSize: 15.5,
+                                                  fontWeight: FontWeight.w700,
+                                                  color: textPrimary,
+                                                  letterSpacing: -0.2,
+                                                ),
+                                              ),
+                                            ),
+                                            if (isCurrent) ...[
+                                              const SizedBox(width: 8),
+                                              Container(
+                                                padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 2.5),
+                                                decoration: BoxDecoration(
+                                                  color: AppTheme.brandSoftBg(context),
+                                                  borderRadius: BorderRadius.circular(999),
+                                                ),
+                                                child: Text(
+                                                  'Active',
+                                                  style: TextStyle(
+                                                    fontSize: 10.5,
+                                                    fontWeight: FontWeight.w700,
+                                                    color: AppTheme.onBrandSoftBg(context),
+                                                  ),
+                                                ),
+                                              ),
+                                            ],
+                                          ],
+                                        ),
+                                        const SizedBox(height: 3),
+                                        Text(
+                                          hasFm
+                                              ? '$enrolled ${enrolled == 1 ? "Student" : "Students"}  ·  $fmName'
+                                              : '$enrolled ${enrolled == 1 ? "Student" : "Students"}',
+                                          maxLines: 1,
+                                          overflow: TextOverflow.ellipsis,
+                                          style: TextStyle(
+                                            fontSize: 12.5,
+                                            fontWeight: FontWeight.w500,
+                                            color: textSecondary,
+                                          ),
+                                        ),
+                                      ],
+                                    ),
+                                  ),
+                                  if (isAdmin)
+                                    PopupMenuButton<String>(
+                                      padding: EdgeInsets.zero,
+                                      icon: Icon(Icons.more_vert_rounded, size: 20, color: textSecondary),
+                                      color: cardBg,
+                                      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(18)),
+                                      onSelected: (action) {
+                                        if (action == 'active') {
+                                          attCtrl.switchClassById(c.id);
+                                        } else if (action == 'rename') {
+                                          final nameCtrl = TextEditingController(text: c.name);
+                                          showDialog<void>(
+                                            context: context,
+                                            builder: (dCtx) => AlertDialog(
+                                              shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(24)),
+                                              title: const Text(
+                                                'Rename Class',
+                                                style: TextStyle(fontSize: 17, fontWeight: FontWeight.w800),
+                                              ),
+                                              content: TextField(
+                                                controller: nameCtrl,
+                                                autofocus: true,
+                                                textCapitalization: TextCapitalization.words,
+                                                decoration: InputDecoration(
+                                                  labelText: 'Class Name',
+                                                  hintText: 'e.g. Grade 1 / Class 1',
+                                                  isDense: true,
+                                                  border: OutlineInputBorder(borderRadius: BorderRadius.circular(14)),
+                                                ),
+                                              ),
+                                              actions: [
+                                                TextButton(
+                                                  onPressed: () => Navigator.pop(dCtx),
+                                                  child: const Text('Cancel'),
+                                                ),
+                                                FilledButton(
+                                                  onPressed: () async {
+                                                    final val = nameCtrl.text.trim();
+                                                    if (val.isEmpty) return;
+                                                    Navigator.pop(dCtx);
+                                                    await adminCtrl.renameClass(classId: c.id, newName: val);
+                                                  },
+                                                  child: const Text('Save', style: TextStyle(fontWeight: FontWeight.w700)),
+                                                ),
+                                              ],
+                                            ),
+                                          );
+                                        }
+                                      },
+                                      itemBuilder: (_) => const [
+                                        PopupMenuItem(value: 'active', child: Text('Set Active Class', style: TextStyle(fontSize: 13.5))),
+                                        PopupMenuItem(value: 'rename', child: Text('Rename Class', style: TextStyle(fontSize: 13.5))),
+                                      ],
+                                    ),
                                 ],
                               ),
                             ),
-                          ],
-                        ),
-                      ),
+                          ),
+                        );
+                      },
                     ),
-                  ),
-                  );
-                },
-              ),
             ),
 
             if (isAdmin)
-              Container(
+              Padding(
                 padding: EdgeInsets.fromLTRB(
-                  14,
-                  10,
-                  14,
-                  MediaQuery.of(context).padding.bottom + 10,
-                ),
-                decoration: BoxDecoration(
-                  color: cardBg,
-                  border: Border(top: BorderSide(color: borderColor)),
+                  Responsive.pagePadding(context),
+                  8,
+                  Responsive.pagePadding(context),
+                  MediaQuery.of(context).padding.bottom + 14,
                 ),
                 child: SizedBox(
                   width: double.infinity,
-                  height: 48,
+                  height: 50,
                   child: ElevatedButton.icon(
                     style: ElevatedButton.styleFrom(
                       backgroundColor: AppTheme.primaryCtaBg(context),
@@ -1473,10 +1411,10 @@ class ClassesManagementSubPage extends StatelessWidget {
                       shape: const StadiumBorder(),
                       elevation: 0,
                     ),
-                    icon: const Icon(Icons.add_rounded, size: 19),
+                    icon: const Icon(Icons.add_rounded, size: 20),
                     label: const Text(
-                      'Add New Class & Assign Form Master',
-                      style: TextStyle(fontSize: 13, fontWeight: FontWeight.w800),
+                      'Add New Class',
+                      style: TextStyle(fontSize: 14.5, fontWeight: FontWeight.w700),
                     ),
                     onPressed: () => _showAddClassSheet(context, adminCtrl, attCtrl),
                   ),
