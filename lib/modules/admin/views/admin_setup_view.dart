@@ -3058,45 +3058,106 @@ Future<void> _showEditStaffSheet(
     backgroundColor: Colors.transparent,
     builder: (ctx) => StatefulBuilder(
       builder: (modalCtx, setModalState) {
+        final canvas = AppTheme.canvas(modalCtx);
         final surface = AppTheme.surface(modalCtx);
-        final border = AppTheme.bentoBorder(modalCtx);
+        final headline = AppTheme.headline(modalCtx);
+        final muted = AppTheme.muted(modalCtx);
         final brand = AppTheme.brand(modalCtx);
+
+        InputDecoration oneUiDeco(String label, {Widget? suffixIcon}) => InputDecoration(
+              labelText: label,
+              isDense: true,
+              filled: true,
+              fillColor: canvas,
+              contentPadding: const EdgeInsets.symmetric(horizontal: 14, vertical: 13),
+              border: OutlineInputBorder(
+                borderRadius: BorderRadius.circular(16),
+                borderSide: BorderSide.none,
+              ),
+              enabledBorder: OutlineInputBorder(
+                borderRadius: BorderRadius.circular(16),
+                borderSide: BorderSide.none,
+              ),
+              focusedBorder: OutlineInputBorder(
+                borderRadius: BorderRadius.circular(16),
+                borderSide: BorderSide(color: brand, width: 1.4),
+              ),
+              suffixIcon: suffixIcon,
+            );
+
+        Widget readOnlyRow(IconData icon, String label, String value) => Padding(
+              padding: const EdgeInsets.symmetric(vertical: 8),
+              child: Row(
+                children: [
+                  Icon(icon, size: 17, color: muted),
+                  const SizedBox(width: 10),
+                  Text(label, style: TextStyle(fontSize: 12.5, color: muted, fontWeight: FontWeight.w600)),
+                  const Spacer(),
+                  Flexible(
+                    child: Text(
+                      value.trim().isEmpty ? 'Not set' : value.trim(),
+                      textAlign: TextAlign.right,
+                      overflow: TextOverflow.ellipsis,
+                      style: TextStyle(
+                        fontSize: 13,
+                        fontWeight: FontWeight.w700,
+                        color: value.trim().isEmpty ? muted : headline,
+                      ),
+                    ),
+                  ),
+                ],
+              ),
+            );
 
         return Container(
           height: MediaQuery.of(modalCtx).size.height * 0.88,
           decoration: BoxDecoration(
-            color: surface,
-            borderRadius: const BorderRadius.vertical(top: Radius.circular(20)),
+            color: canvas,
+            borderRadius: const BorderRadius.vertical(top: Radius.circular(28)),
           ),
           child: Column(
             children: [
+              const SizedBox(height: 10),
               Container(
-                padding: const EdgeInsets.fromLTRB(16, 12, 8, 12),
+                width: 38,
+                height: 4,
                 decoration: BoxDecoration(
-                  border: Border(bottom: BorderSide(color: border)),
+                  color: muted.withValues(alpha: 0.3),
+                  borderRadius: BorderRadius.circular(999),
                 ),
+              ),
+              Padding(
+                padding: const EdgeInsets.fromLTRB(20, 14, 12, 10),
                 child: Row(
                   children: [
-                    Icon(Icons.manage_accounts_rounded, color: brand, size: 22),
-                    const SizedBox(width: 10),
+                    Container(
+                      width: 42,
+                      height: 42,
+                      decoration: BoxDecoration(
+                        color: AppTheme.brandSoftBg(modalCtx),
+                        shape: BoxShape.circle,
+                      ),
+                      child: Icon(Icons.manage_accounts_rounded, color: brand, size: 22),
+                    ),
+                    const SizedBox(width: 12),
                     Expanded(
                       child: Column(
                         crossAxisAlignment: CrossAxisAlignment.start,
                         children: [
                           Text(
                             u.name,
-                            style: const TextStyle(fontSize: 15, fontWeight: FontWeight.w800),
+                            style: TextStyle(fontSize: 16.5, fontWeight: FontWeight.w800, color: headline),
                             overflow: TextOverflow.ellipsis,
                           ),
-                          const Text(
-                            'Edit Staff Profile, Role, Class & Password',
-                            style: TextStyle(fontSize: 11, color: AppColors.textSecondary),
+                          Text(
+                            'Manage Role, Class & Account',
+                            style: TextStyle(fontSize: 12, color: muted),
                           ),
                         ],
                       ),
                     ),
                     IconButton(
-                      icon: const Icon(Icons.close_rounded),
+                      icon: Icon(Icons.close_rounded, color: muted),
                       onPressed: () => Navigator.pop(ctx),
                     ),
                   ],
@@ -3104,192 +3165,190 @@ Future<void> _showEditStaffSheet(
               ),
               Expanded(
                 child: ListView(
-                  padding: const EdgeInsets.all(16),
+                  padding: const EdgeInsets.fromLTRB(16, 4, 16, 16),
                   children: [
+                    // Card 1: Read-Only Staff Personal Details
                     Container(
-                      margin: const EdgeInsets.only(bottom: 12),
+                      padding: const EdgeInsets.all(16),
                       decoration: BoxDecoration(
-                        color: !isTeaching
-                            ? const Color(0xFFFFF7ED)
-                            : const Color(0xFFF0FDF4),
-                        borderRadius: BorderRadius.circular(11),
-                        border: Border.all(
-                          color: !isTeaching
-                              ? const Color(0xFFFDBA74)
-                              : const Color(0xFF86EFAC),
-                        ),
-                      ),
-                      child: SwitchListTile.adaptive(
-                        dense: true,
-                        title: Text(
-                          isTeaching
-                              ? 'Teaching Staff (تدریسی عملہ)'
-                              : 'Non-Teaching Staff (Class-IV / Chowkidar)',
-                          style: const TextStyle(fontSize: 12.5, fontWeight: FontWeight.w800),
-                        ),
-                        subtitle: Text(
-                          isTeaching
-                              ? 'Can be assigned as Form Master to a class'
-                              : 'Cannot be assigned to teach a class',
-                          style: const TextStyle(fontSize: 11, color: AppColors.textSecondary),
-                        ),
-                        value: isTeaching,
-                        onChanged: (val) {
-                          setModalState(() {
-                            isTeaching = val;
-                            if (!val) {
-                              selectedClassId = null;
-                            }
-                          });
-                        },
-                      ),
-                    ),
-                    TextField(
-                      controller: nameCtrl,
-                      decoration: const InputDecoration(labelText: 'Full Name', isDense: true, border: OutlineInputBorder()),
-                    ),
-                    const SizedBox(height: 10),
-                    TextField(
-                      controller: desigCtrl,
-                      decoration: const InputDecoration(
-                        labelText: 'Designation (e.g. PSHT, SPST, PST, Chowkidar, Class-IV)',
-                        isDense: true,
-                        border: OutlineInputBorder(),
-                      ),
-                    ),
-                    const SizedBox(height: 10),
-                    Row(
-                      children: [
-                        Expanded(
-                          child: TextField(
-                            controller: phoneCtrl,
-                            keyboardType: TextInputType.phone,
-                            decoration: const InputDecoration(labelText: 'Phone', isDense: true, border: OutlineInputBorder()),
-                          ),
-                        ),
-                        const SizedBox(width: 10),
-                        Expanded(
-                          child: TextField(
-                            controller: cnicCtrl,
-                            decoration: const InputDecoration(labelText: 'CNIC', isDense: true, border: OutlineInputBorder()),
-                          ),
-                        ),
-                      ],
-                    ),
-                    const SizedBox(height: 10),
-                    TextField(
-                      controller: emailCtrl,
-                      keyboardType: TextInputType.emailAddress,
-                      decoration: const InputDecoration(labelText: 'Email (Optional)', isDense: true, border: OutlineInputBorder()),
-                    ),
-                    const SizedBox(height: 10),
-                    DropdownButtonFormField<String>(
-                      initialValue: selectedRole,
-                      decoration: const InputDecoration(labelText: 'Account Role', isDense: true, border: OutlineInputBorder()),
-                      items: const [
-                        DropdownMenuItem(value: 'teacher', child: Text('Staff / Teacher')),
-                        DropdownMenuItem(value: 'admin', child: Text('Head Teacher / Admin')),
-                      ],
-                      onChanged: (val) {
-                        if (val != null) setModalState(() => selectedRole = val);
-                      },
-                    ),
-                    const SizedBox(height: 10),
-                    if (isTeaching) ...[
-                      Builder(
-                        builder: (_) {
-                          final attCtrl = Get.find<AttendanceController>();
-                          return DropdownButtonFormField<String?>(
-                            key: ValueKey('cls_${selectedClassId ?? 'none'}'),
-                            initialValue: attCtrl.classesList.any((c) => c.id == selectedClassId) ? selectedClassId : null,
-                            decoration: const InputDecoration(
-                              labelText: 'Assign Form Master Class',
-                              isDense: true,
-                              border: OutlineInputBorder(),
-                            ),
-                            items: [
-                              const DropdownMenuItem<String?>(value: null, child: Text('No Class Assigned')),
-                              ...attCtrl.classesList.map(
-                                (c) => DropdownMenuItem<String?>(value: c.id, child: Text(c.name)),
-                              ),
-                            ],
-                            onChanged: (val) => setModalState(() => selectedClassId = val),
-                          );
-                        },
-                      ),
-                    ]
-                    else
-                      Container(
-                        padding: const EdgeInsets.all(10),
-                        decoration: BoxDecoration(
-                          color: Colors.grey.withValues(alpha: 0.08),
-                          borderRadius: BorderRadius.circular(8),
-                          border: Border.all(color: border),
-                        ),
-                        child: const Row(
-                          children: [
-                            Icon(Icons.info_outline_rounded, size: 16, color: AppColors.textSecondary),
-                            SizedBox(width: 8),
-                            Expanded(
-                              child: Text(
-                                'Class assignment is disabled for Non-Teaching staff.',
-                                style: TextStyle(fontSize: 11.5, color: AppColors.textSecondary),
-                              ),
-                            ),
-                          ],
-                        ),
-                      ),
-                    const SizedBox(height: 10),
-                    Container(
-                      decoration: BoxDecoration(
-                        color: AppTheme.canvas(modalCtx),
-                        borderRadius: BorderRadius.circular(14),
+                        color: surface,
+                        borderRadius: BorderRadius.circular(22),
                       ),
                       child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
                         children: [
-                          SwitchListTile.adaptive(
-                            dense: true,
-                            title: const Text(
-                              'Change Login Password',
-                              style: TextStyle(fontSize: 12.5, fontWeight: FontWeight.w700),
+                          Row(
+                            children: [
+                              Icon(Icons.lock_outline_rounded, size: 15, color: muted),
+                              const SizedBox(width: 6),
+                              Text(
+                                'Personal Details (Staff Managed)',
+                                style: TextStyle(fontSize: 12, fontWeight: FontWeight.w800, color: muted),
+                              ),
+                            ],
+                          ),
+                          const SizedBox(height: 6),
+                          readOnlyRow(Icons.person_outline_rounded, 'Name', nameCtrl.text),
+                          Divider(height: 1, color: AppTheme.bentoBorder(modalCtx).withValues(alpha: 0.4)),
+                          readOnlyRow(Icons.badge_outlined, 'CNIC', cnicCtrl.text),
+                          Divider(height: 1, color: AppTheme.bentoBorder(modalCtx).withValues(alpha: 0.4)),
+                          readOnlyRow(Icons.phone_outlined, 'Phone', phoneCtrl.text),
+                          Divider(height: 1, color: AppTheme.bentoBorder(modalCtx).withValues(alpha: 0.4)),
+                          readOnlyRow(Icons.email_outlined, 'Email', emailCtrl.text),
+                        ],
+                      ),
+                    ),
+                    const SizedBox(height: 14),
+
+                    // Card 2: Admin Assignment & Role Controls
+                    Container(
+                      padding: const EdgeInsets.all(16),
+                      decoration: BoxDecoration(
+                        color: surface,
+                        borderRadius: BorderRadius.circular(22),
+                      ),
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.stretch,
+                        children: [
+                          Container(
+                            decoration: BoxDecoration(
+                              color: canvas,
+                              borderRadius: BorderRadius.circular(16),
                             ),
-                            subtitle: Text(
-                              changePassword
-                                  ? 'Enter a new password below'
-                                  : 'Off • Existing password will remain unchanged',
-                              style: const TextStyle(fontSize: 11, color: AppColors.textSecondary),
+                            child: SwitchListTile.adaptive(
+                              dense: true,
+                              title: Text(
+                                isTeaching ? 'Teaching Staff' : 'Non-Teaching Staff',
+                                style: TextStyle(fontSize: 13.5, fontWeight: FontWeight.w700, color: headline),
+                              ),
+                              subtitle: Text(
+                                isTeaching
+                                    ? 'Can be assigned as Form Master to a class'
+                                    : 'Class assignment disabled for non-teaching staff',
+                                style: TextStyle(fontSize: 11.5, color: muted),
+                              ),
+                              value: isTeaching,
+                              onChanged: (val) {
+                                setModalState(() {
+                                  isTeaching = val;
+                                  if (!val) {
+                                    selectedClassId = null;
+                                  }
+                                });
+                              },
                             ),
-                            value: changePassword,
+                          ),
+                          const SizedBox(height: 12),
+                          TextField(
+                            controller: desigCtrl,
+                            style: TextStyle(fontSize: 13.5, fontWeight: FontWeight.w600, color: headline),
+                            decoration: oneUiDeco('Designation (e.g. PSHT, PST, Chowkidar)'),
+                          ),
+                          const SizedBox(height: 12),
+                          DropdownButtonFormField<String>(
+                            initialValue: selectedRole,
+                            decoration: oneUiDeco('Account Role'),
+                            items: const [
+                              DropdownMenuItem(value: 'teacher', child: Text('Staff / Teacher')),
+                              DropdownMenuItem(value: 'admin', child: Text('Head Teacher / Admin')),
+                            ],
                             onChanged: (val) {
-                              setModalState(() {
-                                changePassword = val;
-                                if (!val) passwordCtrl.clear();
-                              });
+                              if (val != null) setModalState(() => selectedRole = val);
                             },
                           ),
-                          if (changePassword)
-                            Padding(
-                              padding: const EdgeInsets.fromLTRB(12, 0, 12, 12),
-                              child: TextField(
-                                controller: passwordCtrl,
-                                obscureText: obscurePwd,
-                                enableSuggestions: false,
-                                autocorrect: false,
-                                autofillHints: null,
-                                decoration: InputDecoration(
-                                  labelText: 'New Password',
-                                  isDense: true,
-                                  border: const OutlineInputBorder(),
-                                  suffixIcon: IconButton(
-                                    icon: Icon(
-                                      obscurePwd ? Icons.visibility_off_outlined : Icons.visibility_outlined,
-                                      size: 18,
+                          const SizedBox(height: 12),
+                          if (isTeaching)
+                            Builder(
+                              builder: (_) {
+                                final attCtrl = Get.find<AttendanceController>();
+                                return DropdownButtonFormField<String?>(
+                                  key: ValueKey('cls_${selectedClassId ?? 'none'}'),
+                                  initialValue: attCtrl.classesList.any((c) => c.id == selectedClassId)
+                                      ? selectedClassId
+                                      : null,
+                                  decoration: oneUiDeco('Assign Form Master Class'),
+                                  items: [
+                                    const DropdownMenuItem<String?>(value: null, child: Text('No Class Assigned')),
+                                    ...attCtrl.classesList.map(
+                                      (c) => DropdownMenuItem<String?>(value: c.id, child: Text(c.name)),
                                     ),
-                                    onPressed: () => setModalState(() => obscurePwd = !obscurePwd),
+                                  ],
+                                  onChanged: (val) => setModalState(() => selectedClassId = val),
+                                );
+                              },
+                            )
+                          else
+                            Container(
+                              padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
+                              decoration: BoxDecoration(
+                                color: canvas,
+                                borderRadius: BorderRadius.circular(14),
+                              ),
+                              child: Row(
+                                children: [
+                                  Icon(Icons.info_outline_rounded, size: 16, color: muted),
+                                  const SizedBox(width: 8),
+                                  Expanded(
+                                    child: Text(
+                                      'Class assignment is disabled for Non-Teaching staff.',
+                                      style: TextStyle(fontSize: 11.5, color: muted),
+                                    ),
                                   ),
-                                ),
+                                ],
                               ),
                             ),
+                          const SizedBox(height: 12),
+                          Container(
+                            decoration: BoxDecoration(
+                              color: canvas,
+                              borderRadius: BorderRadius.circular(16),
+                            ),
+                            child: Column(
+                              children: [
+                                SwitchListTile.adaptive(
+                                  dense: true,
+                                  title: Text(
+                                    'Change Login Password',
+                                    style: TextStyle(fontSize: 13, fontWeight: FontWeight.w700, color: headline),
+                                  ),
+                                  subtitle: Text(
+                                    changePassword
+                                        ? 'Enter a new password below'
+                                        : 'Off • Existing password stays unchanged',
+                                    style: TextStyle(fontSize: 11, color: muted),
+                                  ),
+                                  value: changePassword,
+                                  onChanged: (val) {
+                                    setModalState(() {
+                                      changePassword = val;
+                                      if (!val) passwordCtrl.clear();
+                                    });
+                                  },
+                                ),
+                                if (changePassword)
+                                  Padding(
+                                    padding: const EdgeInsets.fromLTRB(12, 0, 12, 12),
+                                    child: TextField(
+                                      controller: passwordCtrl,
+                                      obscureText: obscurePwd,
+                                      enableSuggestions: false,
+                                      autocorrect: false,
+                                      autofillHints: null,
+                                      decoration: oneUiDeco(
+                                        'New Password',
+                                        suffixIcon: IconButton(
+                                          icon: Icon(
+                                            obscurePwd ? Icons.visibility_off_outlined : Icons.visibility_outlined,
+                                            size: 18,
+                                          ),
+                                          onPressed: () => setModalState(() => obscurePwd = !obscurePwd),
+                                        ),
+                                      ),
+                                    ),
+                                  ),
+                              ],
+                            ),
+                          ),
                         ],
                       ),
                     ),
@@ -3298,36 +3357,34 @@ Future<void> _showEditStaffSheet(
               ),
               SafeArea(
                 child: Padding(
-                  padding: const EdgeInsets.fromLTRB(16, 8, 16, 12),
+                  padding: const EdgeInsets.fromLTRB(16, 8, 16, 14),
                   child: SizedBox(
                     width: double.infinity,
-                    height: 44,
-                    child: ElevatedButton.icon(
-                      style: ElevatedButton.styleFrom(
+                    height: 52,
+                    child: FilledButton.icon(
+                      style: FilledButton.styleFrom(
                         backgroundColor: brand,
                         foregroundColor: Colors.white,
-                        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
+                        shape: const StadiumBorder(),
                       ),
-                      icon: const Icon(Icons.save_rounded, size: 18),
+                      icon: isSaving
+                          ? const SizedBox(
+                              width: 18,
+                              height: 18,
+                              child: CircularProgressIndicator(color: Colors.white, strokeWidth: 2),
+                            )
+                          : const Icon(Icons.check_rounded, size: 20),
                       label: Text(
                         isSaving ? 'Saving...' : 'Save Changes',
-                        style: const TextStyle(fontWeight: FontWeight.w800),
+                        style: const TextStyle(fontSize: 14.5, fontWeight: FontWeight.w800),
                       ),
                       onPressed: isSaving
                           ? null
                           : () async {
-                              if (nameCtrl.text.trim().isEmpty) {
-                                Get.snackbar('Required', 'Staff name cannot be empty.');
-                                return;
-                              }
                               setModalState(() => isSaving = true);
                               try {
                                 await adminCtrl.updateTeacherProfile(
                                   teacherId: u.id,
-                                  name: nameCtrl.text.trim(),
-                                  email: emailCtrl.text.trim(),
-                                  phone: phoneCtrl.text.trim(),
-                                  cnic: cnicCtrl.text.trim(),
                                   designation: desigCtrl.text.trim(),
                                   role: selectedRole,
                                   password: (changePassword && passwordCtrl.text.trim().isNotEmpty)

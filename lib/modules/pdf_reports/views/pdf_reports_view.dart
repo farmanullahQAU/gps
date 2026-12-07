@@ -359,13 +359,13 @@ class PdfReportsView extends StatelessWidget {
                               ),
                               const SizedBox(height: 10),
 
-                              // Row 4: Permanent School-Wide Dakhil Kharij Register (رجسٹر داخل خارج)
+                              // Row 4: Permanent School-Wide Dakhil Kharij
                               _selectableBentoCard(
                                 context: context,
                                 icon: Icons.menu_book_rounded,
                                 iconColor: const Color(0xFF1D4ED8),
-                                title: 'Dakhil Kharij Register (رجسٹر داخل خارج)',
-                                subtitle: 'Permanent School Admission & Withdrawal Ledger (AWR)',
+                                title: 'Dakhil Kharij',
+                                subtitle: '',
                                 isSelected: false,
                                 isLauncher: true,
                                 onTap: () => Get.to(() => const DakhilKharijRegisterView()),
