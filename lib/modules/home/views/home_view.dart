@@ -550,8 +550,16 @@ class _DirectoryCell extends StatelessWidget {
     final headline = AppTheme.headline(context);
     final isDark = AppTheme.isDark(context);
 
+    final tintedBg = Color.alphaBlend(
+      data.accent.withValues(alpha: isDark ? 0.11 : 0.055),
+      AppTheme.surface(context),
+    );
+
     return Container(
-      decoration: _enterprisePanel(context, radius: 22),
+      decoration: BoxDecoration(
+        color: tintedBg,
+        borderRadius: BorderRadius.circular(22),
+      ),
       clipBehavior: Clip.antiAlias,
       child: Material(
         color: Colors.transparent,

@@ -491,6 +491,11 @@ class PdfReportsView extends StatelessWidget {
     final muted = AppTheme.muted(context);
     final brand = AppTheme.brand(context);
 
+    final tintedCardColor = Color.alphaBlend(
+      iconColor.withValues(alpha: isDark ? 0.11 : 0.055),
+      cardColor,
+    );
+
     return GestureDetector(
       onTap: () {
         HapticFeedback.selectionClick();
@@ -500,7 +505,7 @@ class PdfReportsView extends StatelessWidget {
         duration: const Duration(milliseconds: 160),
         padding: const EdgeInsets.all(14),
         decoration: BoxDecoration(
-          color: cardColor,
+          color: tintedCardColor,
           borderRadius: BorderRadius.circular(20),
           border: isSelected ? Border.all(color: brand, width: 1.8) : null,
         ),
