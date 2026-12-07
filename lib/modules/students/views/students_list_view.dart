@@ -12,7 +12,6 @@ import '../students_controller.dart';
 import '../../attendance/attendance_controller.dart';
 import '../../auth/auth_controller.dart';
 import 'student_id_card_view.dart';
-import 'student_status_governance_view.dart';
 import 'enroll_student_view.dart';
 import 'whatsapp_parent_alert_view.dart';
 
@@ -816,40 +815,6 @@ class StudentsListView extends StatelessWidget {
                     ],
                   ),
                   const SizedBox(height: 10),
-
-                  // Action: Dedicated Student Status, Strike-Off & Re-Admission Governance (Admin / Head Teacher Only)
-                  if (Get.isRegistered<AuthController>() &&
-                      (Get.find<AuthController>().currentUser.value?.isAdmin ?? false)) ...[
-                    SizedBox(
-                      width: double.infinity,
-                      height: 44,
-                      child: OutlinedButton.icon(
-                        style: OutlinedButton.styleFrom(
-                          foregroundColor: isActive ? const Color(0xFFDC2626) : const Color(0xFF16A34A),
-                          side: BorderSide(
-                            color: isActive ? const Color(0xFFF87171) : const Color(0xFF4ADE80),
-                            width: 1.2,
-                          ),
-                          shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
-                        ),
-                        icon: Icon(
-                          isActive ? Icons.person_remove_outlined : Icons.how_to_reg_rounded,
-                          size: 18,
-                        ),
-                        label: Text(
-                          isActive
-                              ? 'Strike Off / Manage Status'
-                              : (student.status == 'inactive' ? 'Re-Admit / Status Record' : 'View SLC / Status Record'),
-                          style: const TextStyle(fontWeight: FontWeight.w800, fontSize: 13),
-                        ),
-                        onPressed: () {
-                          Navigator.pop(ctx);
-                          Get.to(() => StudentStatusGovernanceView(student: student));
-                        },
-                      ),
-                    ),
-                    const SizedBox(height: 10),
-                  ],
 
                   // Action: WhatsApp Parent (Clean, focused single action)
                   SizedBox(
