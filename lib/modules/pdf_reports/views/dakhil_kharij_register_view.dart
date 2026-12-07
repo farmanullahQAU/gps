@@ -8,6 +8,7 @@ import 'package:pdf/widgets.dart' as pw;
 import '../../../core/database/app_database.dart';
 import '../../../core/theme/app_theme.dart';
 import '../../../core/widgets/empty_state_widget.dart';
+import '../../../core/widgets/one_ui_toast.dart';
 import '../../../data/repositories/student_repository.dart';
 import '../../auth/auth_controller.dart';
 import '../../students/views/student_status_governance_view.dart';
@@ -247,7 +248,11 @@ class _DakhilKharijRegisterViewState extends State<DakhilKharijRegisterView> {
         filename: '${code}_Dakhil_Kharij_Register_$stamp.pdf',
       );
     } catch (e) {
-      Get.snackbar('Export Failed', 'Could not generate Dakhil Kharij PDF: $e', snackPosition: SnackPosition.BOTTOM);
+      OneUiToast.show(
+        'Could not generate Dakhil Kharij PDF: $e',
+        title: 'Export Failed',
+        type: OneUiToastType.error,
+      );
     } finally {
       if (mounted) setState(() => _isExporting = false);
     }
@@ -799,122 +804,264 @@ class _DakhilKharijRegisterViewState extends State<DakhilKharijRegisterView> {
     final isStruck = s.status == 'inactive';
     final isReadmittedActive = isActive && StudentRepository.isReadmittedEntry(ext);
     final statusColor = isActive
-        ? const Color(0xFF16A34A)
-        : (isStruck ? const Color(0xFFDC2626) : const Color(0xFFD97706));
+        ? (dark ? const Color(0xFF34D399) : const Color(0xFF16A34A))
+        : (isStruck
+            ? (dark ? const Color(0xFFFB7185) : const Color(0xFFDC2626))
+            : (dark ? const Color(0xFFFBBF24) : const Color(0xFFD97706)));
     final statusLabel = isActive
         ? (isReadmittedActive ? 'Re-admitted' : 'Active')
         : (isStruck ? 'Struck Off' : (s.status == 'graduated' ? 'Graduated' : 'SLC'));
 
-    // Light red surface tint for Struck-Off rows (adaptive in dark mode)
     final cardBg = isStruck
-        ? (dark ? const Color(0xFF2B1416) : const Color(0xFFFEF2F2))
+        ? (dark ? const Color(0xFF2A1519) : const Color(0xFFFEF2F2))
         : surface;
-    final cardBorder = isStruck
-        ? (dark ? const Color(0xFF7F1D1D) : const Color(0xFFFECACA))
-        : border;
-
-    final reason = (ext?.leavingReason ?? '').trim();
 
     return Material(
       color: cardBg,
-      borderRadius: BorderRadius.circular(13),
+      borderRadius: BorderRadius.circular(22),
       child: InkWell(
-        borderRadius: BorderRadius.circular(13),
-        onTap: (Get.isRegistered<AuthController>() &&
-                (Get.find<AuthController>().currentUser.value?.isAdmin ?? false))
-            ? () async {
-                final changed = await Get.to<bool>(() => StudentStatusGovernanceView(student: s));
-                if (changed == true) {
-                  await _reloadFromStart();
-                }
-              }
-            : null,
-        child: Container(
-          padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
-          decoration: BoxDecoration(
-            borderRadius: BorderRadius.circular(13),
-            border: Border.all(color: cardBorder),
-          ),
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
+        borderRadius: BorderRadius.circular(22),
+        onTap: () => _showRecordDetailSheet(s, ext, clsName, statusLabel, statusColor),
+        child: Padding(
+          padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 13),
+          child: Row(
             children: [
-              Row(
-                children: [
-                  Container(
-                    constraints: const BoxConstraints(minWidth: 44),
-                    padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 4),
-                    alignment: Alignment.center,
-                    decoration: BoxDecoration(
-                      color: isStruck
-                          ? const Color(0xFFDC2626).withValues(alpha: dark ? 0.25 : 0.12)
-                          : AppTheme.brandSoftBg(context),
-                      borderRadius: BorderRadius.circular(7),
+              Container(
+                constraints: const BoxConstraints(minWidth: 48),
+                padding: const EdgeInsets.symmetric(horizontal: 9, vertical: 7),
+                alignment: Alignment.center,
+                decoration: BoxDecoration(
+                  color: isStruck
+                      ? statusColor.withValues(alpha: dark ? 0.20 : 0.12)
+                      : AppTheme.brandSoftBg(context),
+                  borderRadius: BorderRadius.circular(14),
+                ),
+                child: Text(
+                  '#${s.admissionNumber}',
+                  style: TextStyle(
+                    fontSize: 11.5,
+                    fontWeight: FontWeight.w900,
+                    color: isStruck ? statusColor : AppTheme.onBrandSoftBg(context),
+                  ),
+                ),
+              ),
+              const SizedBox(width: 12),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(
+                      s.fullName,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: TextStyle(fontSize: 14.5, fontWeight: FontWeight.w800, color: headline),
                     ),
+                    const SizedBox(height: 2),
+                    Text(
+                      'S/O ${s.fatherOrGuardianName} • $clsName',
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: TextStyle(fontSize: 12, color: muted, fontWeight: FontWeight.w500),
+                    ),
+                  ],
+                ),
+              ),
+              const SizedBox(width: 8),
+              Container(
+                padding: const EdgeInsets.symmetric(horizontal: 9, vertical: 4),
+                decoration: BoxDecoration(
+                  color: statusColor.withValues(alpha: dark ? 0.20 : 0.12),
+                  borderRadius: BorderRadius.circular(999),
+                ),
+                child: Text(
+                  statusLabel,
+                  style: TextStyle(fontSize: 10.5, fontWeight: FontWeight.w800, color: statusColor),
+                ),
+              ),
+              const SizedBox(width: 4),
+              Icon(Icons.chevron_right_rounded, size: 18, color: muted.withValues(alpha: 0.7)),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+
+  Future<void> _showRecordDetailSheet(
+    Student s,
+    StudentExtendedInfoModel? ext,
+    String clsName,
+    String statusLabel,
+    Color statusColor,
+  ) async {
+    final isAdmin = Get.isRegistered<AuthController>() &&
+        (Get.find<AuthController>().currentUser.value?.isAdmin ?? false);
+    final parsedAdm = PdfGeneratorService.parseFlexibleDate(s.admissionDate);
+    final admStr = parsedAdm != null ? DateFormat('dd-MM-yyyy').format(parsedAdm) : s.admissionDate;
+    final parsedDob = PdfGeneratorService.parseFlexibleDate(s.dateOfBirth);
+    final dobStr = parsedDob != null
+        ? DateFormat('dd-MM-yyyy').format(parsedDob)
+        : ((s.dateOfBirth ?? '').trim().isNotEmpty ? s.dateOfBirth! : 'Not set');
+    final bForm = (ext?.studentBForm ?? s.studentCnic ?? '').trim();
+    final fatherCnic = (ext?.fatherCnic ?? s.fatherCnic ?? '').trim();
+    final residence = (ext?.domicileDistrict ?? '').trim();
+    final leavingDt = (ext?.leavingDate ?? '').trim();
+    final slcNo = (ext?.slcNumber ?? '').trim();
+    final reason = (ext?.leavingReason ?? '').trim();
+
+    await showModalBottomSheet<void>(
+      context: context,
+      isScrollControlled: true,
+      backgroundColor: Colors.transparent,
+      builder: (ctx) {
+        final canvas = AppTheme.canvas(ctx);
+        final surface = AppTheme.surface(ctx);
+        final headline = AppTheme.headline(ctx);
+        final muted = AppTheme.muted(ctx);
+        final brand = AppTheme.brand(ctx);
+
+        Widget infoRow(String label, String value) => Padding(
+              padding: const EdgeInsets.symmetric(vertical: 8),
+              child: Row(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text(label, style: TextStyle(fontSize: 12.5, color: muted, fontWeight: FontWeight.w600)),
+                  const SizedBox(width: 12),
+                  Expanded(
                     child: Text(
-                      '#${s.admissionNumber}',
-                      style: TextStyle(
-                        fontSize: 11,
-                        fontWeight: FontWeight.w900,
-                        color: isStruck
-                            ? (dark ? const Color(0xFFFCA5A5) : const Color(0xFF991B1B))
-                            : AppTheme.onBrandSoftBg(context),
-                      ),
+                      value.isEmpty ? '—' : value,
+                      textAlign: TextAlign.right,
+                      style: TextStyle(fontSize: 13, fontWeight: FontWeight.w700, color: headline),
                     ),
                   ),
-                  const SizedBox(width: 10),
+                ],
+              ),
+            );
+
+        return Container(
+          decoration: BoxDecoration(
+            color: canvas,
+            borderRadius: const BorderRadius.vertical(top: Radius.circular(28)),
+          ),
+          padding: EdgeInsets.fromLTRB(16, 10, 16, MediaQuery.of(ctx).padding.bottom + 16),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              Center(
+                child: Container(
+                  width: 38,
+                  height: 4,
+                  decoration: BoxDecoration(
+                    color: muted.withValues(alpha: 0.3),
+                    borderRadius: BorderRadius.circular(999),
+                  ),
+                ),
+              ),
+              const SizedBox(height: 14),
+              Row(
+                children: [
                   Expanded(
                     child: Column(
                       crossAxisAlignment: CrossAxisAlignment.start,
                       children: [
                         Text(
                           s.fullName,
-                          maxLines: 1,
-                          overflow: TextOverflow.ellipsis,
-                          style: TextStyle(fontSize: 13.5, fontWeight: FontWeight.w800, color: headline),
+                          style: TextStyle(fontSize: 17, fontWeight: FontWeight.w800, color: headline),
                         ),
-                        const SizedBox(height: 1.5),
+                        const SizedBox(height: 2),
                         Text(
-                          'S/O ${s.fatherOrGuardianName} • $clsName',
-                          maxLines: 1,
-                          overflow: TextOverflow.ellipsis,
-                          style: TextStyle(fontSize: 11.5, color: muted, fontWeight: FontWeight.w500),
+                          'S/O ${s.fatherOrGuardianName} • Adm #${s.admissionNumber}',
+                          style: TextStyle(fontSize: 12.5, color: muted, fontWeight: FontWeight.w600),
                         ),
                       ],
                     ),
                   ),
-                  const SizedBox(width: 8),
                   Container(
-                    padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
+                    padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 5),
                     decoration: BoxDecoration(
-                      color: statusColor.withValues(alpha: dark ? 0.22 : 0.12),
-                      borderRadius: BorderRadius.circular(6),
+                      color: statusColor.withValues(alpha: 0.14),
+                      borderRadius: BorderRadius.circular(999),
                     ),
                     child: Text(
                       statusLabel,
-                      style: TextStyle(fontSize: 10, fontWeight: FontWeight.w800, color: statusColor),
+                      style: TextStyle(fontSize: 11, fontWeight: FontWeight.w800, color: statusColor),
                     ),
                   ),
                 ],
               ),
-              if (!isActive && reason.isNotEmpty) ...[
-                const SizedBox(height: 5),
-                Text(
-                  reason,
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
-                  style: TextStyle(
-                    fontSize: 11,
-                    fontWeight: FontWeight.w600,
-                    color: isStruck
-                        ? (dark ? const Color(0xFFFCA5A5) : const Color(0xFF991B1B))
-                        : muted,
+              const SizedBox(height: 14),
+              Container(
+                padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
+                decoration: BoxDecoration(
+                  color: surface,
+                  borderRadius: BorderRadius.circular(22),
+                ),
+                child: Column(
+                  children: [
+                    infoRow('Class', clsName),
+                    Divider(height: 1, color: AppTheme.bentoBorder(ctx).withValues(alpha: 0.4)),
+                    infoRow('Admission Date', admStr),
+                    Divider(height: 1, color: AppTheme.bentoBorder(ctx).withValues(alpha: 0.4)),
+                    infoRow('Date of Birth', dobStr),
+                    if (fatherCnic.isNotEmpty) ...[
+                      Divider(height: 1, color: AppTheme.bentoBorder(ctx).withValues(alpha: 0.4)),
+                      infoRow('Father CNIC', fatherCnic),
+                    ],
+                    if (bForm.isNotEmpty) ...[
+                      Divider(height: 1, color: AppTheme.bentoBorder(ctx).withValues(alpha: 0.4)),
+                      infoRow('Student B-Form', bForm),
+                    ],
+                    if (residence.isNotEmpty) ...[
+                      Divider(height: 1, color: AppTheme.bentoBorder(ctx).withValues(alpha: 0.4)),
+                      infoRow('Residence', residence),
+                    ],
+                    if (leavingDt.isNotEmpty) ...[
+                      Divider(height: 1, color: AppTheme.bentoBorder(ctx).withValues(alpha: 0.4)),
+                      infoRow('Leaving Date', leavingDt),
+                    ],
+                    if (slcNo.isNotEmpty) ...[
+                      Divider(height: 1, color: AppTheme.bentoBorder(ctx).withValues(alpha: 0.4)),
+                      infoRow('SLC Number', slcNo),
+                    ],
+                    if (reason.isNotEmpty) ...[
+                      Divider(height: 1, color: AppTheme.bentoBorder(ctx).withValues(alpha: 0.4)),
+                      infoRow('Remarks', reason),
+                    ],
+                  ],
+                ),
+              ),
+              if (isAdmin) ...[
+                const SizedBox(height: 14),
+                SizedBox(
+                  height: 52,
+                  child: FilledButton.icon(
+                    style: FilledButton.styleFrom(
+                      backgroundColor: brand,
+                      foregroundColor: Colors.white,
+                      shape: const StadiumBorder(),
+                    ),
+                    onPressed: () async {
+                      Navigator.pop(ctx);
+                      final changed = await Get.to<bool>(() => StudentStatusGovernanceView(student: s));
+                      if (changed == true) {
+                        await _reloadFromStart();
+                      }
+                    },
+                    icon: const Icon(Icons.tune_rounded, size: 19),
+                    label: Text(
+                      s.status == 'active'
+                          ? 'Strike Off / Manage Status'
+                          : (s.status == 'inactive' ? 'Re-Admit / Status Record' : 'View Status Record'),
+                      style: const TextStyle(fontSize: 14.5, fontWeight: FontWeight.w800),
+                    ),
                   ),
                 ),
               ],
             ],
           ),
-        ),
-      ),
+        );
+      },
     );
   }
 
