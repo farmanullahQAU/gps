@@ -5,6 +5,7 @@ import 'package:intl/intl.dart';
 import '../../../core/database/app_database.dart';
 import '../../../core/services/notification_service.dart';
 import '../../../core/theme/app_theme.dart';
+import '../../../core/widgets/one_ui_toast.dart';
 import '../../../core/widgets/student_avatar.dart';
 import '../../../data/repositories/student_repository.dart';
 import '../../attendance/attendance_controller.dart';
@@ -177,23 +178,19 @@ class _StudentStatusGovernanceViewState extends State<StudentStatusGovernanceVie
     final finalReason = _customReasonCtrl.text.trim();
 
     if (finalReason.isEmpty) {
-      Get.snackbar(
-        'Reason Required',
+      OneUiToast.show(
         'Please select or type the exact official struck-off reason.',
-        snackPosition: SnackPosition.BOTTOM,
-        backgroundColor: const Color(0xFFFEF3C7),
-        colorText: const Color(0xFF92400E),
+        title: 'Reason Required',
+        type: OneUiToastType.warning,
       );
       return;
     }
 
     if (!_confirmed) {
-      Get.snackbar(
-        'Confirmation Needed',
-        'Please check the confirmation box before striking off this student.',
-        snackPosition: SnackPosition.BOTTOM,
-        backgroundColor: const Color(0xFFFEF3C7),
-        colorText: const Color(0xFF92400E),
+      OneUiToast.show(
+        'Please toggle the confirmation switch before striking off.',
+        title: 'Confirmation Needed',
+        type: OneUiToastType.warning,
       );
       return;
     }
@@ -228,15 +225,17 @@ class _StudentStatusGovernanceViewState extends State<StudentStatusGovernanceVie
       }
       if (!mounted) return;
       Get.back(result: true);
-      Get.snackbar(
-        'Student Struck Off',
-        '${_student.fullName} has been recorded as Struck Off with remark in the register & Dakhil Kharij.',
-        snackPosition: SnackPosition.BOTTOM,
-        backgroundColor: const Color(0xFFFEE2E2),
-        colorText: const Color(0xFF991B1B),
+      OneUiToast.show(
+        '${_student.fullName} recorded as Struck Off in register & Dakhil Kharij.',
+        title: 'Student Struck Off',
+        type: OneUiToastType.success,
       );
     } catch (e) {
-      Get.snackbar('Action Failed', e.toString().replaceAll('Exception: ', ''), snackPosition: SnackPosition.BOTTOM);
+      OneUiToast.show(
+        e.toString().replaceAll('Exception: ', ''),
+        title: 'Action Failed',
+        type: OneUiToastType.error,
+      );
     } finally {
       if (mounted) setState(() => _isSubmitting = false);
     }
@@ -246,11 +245,19 @@ class _StudentStatusGovernanceViewState extends State<StudentStatusGovernanceVie
     if (!_isAdmin) return;
     final newAdm = _newAdmNoCtrl.text.trim();
     if (newAdm.isEmpty) {
-      Get.snackbar('Admission No Required', 'Please enter a new Dakhil Kharij / Admission Number.', snackPosition: SnackPosition.BOTTOM);
+      OneUiToast.show(
+        'Please enter a new Dakhil Kharij / Admission Number.',
+        title: 'Admission No Required',
+        type: OneUiToastType.warning,
+      );
       return;
     }
     if (_targetClass == null || _targetSection == null) {
-      Get.snackbar('Class Required', 'Please select a class for re-admission.', snackPosition: SnackPosition.BOTTOM);
+      OneUiToast.show(
+        'Please select a class for re-admission.',
+        title: 'Class Required',
+        type: OneUiToastType.warning,
+      );
       return;
     }
 
@@ -287,15 +294,17 @@ class _StudentStatusGovernanceViewState extends State<StudentStatusGovernanceVie
       }
       if (!mounted) return;
       Get.back(result: true);
-      Get.snackbar(
-        'Student Re-Admitted',
-        '${newStudent.fullName} re-admitted with NEW Admission #${newStudent.admissionNumber} (previous struck-off entry preserved in Dakhil Kharij).',
-        snackPosition: SnackPosition.BOTTOM,
-        backgroundColor: const Color(0xFFDCFCE7),
-        colorText: const Color(0xFF166534),
+      OneUiToast.show(
+        '${newStudent.fullName} re-admitted with NEW Adm #${newStudent.admissionNumber}.',
+        title: 'Student Re-Admitted',
+        type: OneUiToastType.success,
       );
     } catch (e) {
-      Get.snackbar('Re-Admission Failed', e.toString().replaceAll('Exception: ', ''), snackPosition: SnackPosition.BOTTOM);
+      OneUiToast.show(
+        e.toString().replaceAll('Exception: ', ''),
+        title: 'Re-Admission Failed',
+        type: OneUiToastType.error,
+      );
     } finally {
       if (mounted) setState(() => _isSubmitting = false);
     }
