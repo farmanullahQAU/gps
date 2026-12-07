@@ -566,7 +566,9 @@ class AdminController extends GetxController {
     );
     await loadAllAdminData();
     if (Get.isRegistered<AttendanceController>()) {
-      await Get.find<AttendanceController>().refreshSchoolWideKpis();
+      final att = Get.find<AttendanceController>();
+      await att.loadClasses();
+      await att.refreshSchoolWideKpis();
     }
     Get.snackbar('Staff Profile Updated', 'Saved changes to staff record and assignments.');
   }

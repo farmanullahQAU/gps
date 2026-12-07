@@ -1692,7 +1692,9 @@ class TeachersManagementSubPage extends StatelessWidget {
         children: [
           Expanded(
             child: Obx(() {
-              final staff = adminCtrl.teachers;
+              final staff = adminCtrl.teachers.toList();
+              final formMasterMap = Map<String, String?>.from(attCtrl.classFormMasterIdMap);
+              final classes = attCtrl.classesList.toList();
               if (staff.isEmpty) {
                 return Center(
                   child: Text('No teaching or support staff registered yet.', style: TextStyle(color: textSecondary)),
@@ -1710,9 +1712,9 @@ class TeachersManagementSubPage extends StatelessWidget {
                   // Find assigned class name & id
                   String? assignedClassName;
                   String? assignedClassId;
-                  for (final entry in attCtrl.classFormMasterIdMap.entries) {
+                  for (final entry in formMasterMap.entries) {
                     if (entry.value == u.id) {
-                      final cls = attCtrl.classesList.firstWhereOrNull((c) => c.id == entry.key);
+                      final cls = classes.firstWhereOrNull((c) => c.id == entry.key);
                       assignedClassName = cls?.name;
                       assignedClassId = entry.key;
                       break;

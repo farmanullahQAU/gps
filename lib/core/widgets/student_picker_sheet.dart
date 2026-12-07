@@ -388,13 +388,20 @@ Future<Student?> showStudentPickerSheet({
   return showModalBottomSheet<Student>(
     context: context,
     isScrollControlled: true,
-    backgroundColor: Colors.white,
+    backgroundColor: AppTheme.canvas(context),
     shape: const RoundedRectangleBorder(
-      borderRadius: BorderRadius.vertical(top: Radius.circular(20)),
+      borderRadius: BorderRadius.vertical(top: Radius.circular(28)),
     ),
     builder: (ctx) {
       return StatefulBuilder(
-        builder: (context, setModalState) {
+        builder: (modalCtx, setModalState) {
+          final isDark = AppTheme.isDark(modalCtx);
+          final surface = AppTheme.surface(modalCtx);
+          final headline = AppTheme.headline(modalCtx);
+          final muted = AppTheme.muted(modalCtx);
+          final brand = AppTheme.brand(modalCtx);
+          final brandSoftBg = AppTheme.brandSoftBg(modalCtx);
+
           final totalBoys = students.where((s) {
             final g = s.gender.trim().toLowerCase();
             return g != 'female' && g != 'f';
@@ -417,73 +424,71 @@ Future<Student?> showStudentPickerSheet({
 
           return DraggableScrollableSheet(
             expand: false,
-            initialChildSize: 0.72,
-            maxChildSize: 0.92,
-            minChildSize: 0.45,
+            initialChildSize: 0.78,
+            maxChildSize: 0.94,
+            minChildSize: 0.48,
             builder: (_, scrollController) {
               return Column(
                 children: [
                   // Drag Handle
                   Container(
-                    margin: const EdgeInsets.only(top: 10, bottom: 6),
+                    margin: const EdgeInsets.only(top: 10, bottom: 8),
                     width: 38,
                     height: 4,
                     decoration: BoxDecoration(
-                      color: const Color(0xFFCBD5E1),
-                      borderRadius: BorderRadius.circular(2),
+                      color: muted.withValues(alpha: 0.3),
+                      borderRadius: BorderRadius.circular(999),
                     ),
                   ),
 
                   // Header Row
                   Padding(
-                    padding: const EdgeInsets.fromLTRB(16, 4, 16, 10),
+                    padding: const EdgeInsets.fromLTRB(20, 4, 20, 12),
                     child: Row(
                       children: [
                         Container(
-                          width: 36,
-                          height: 36,
+                          width: 42,
+                          height: 42,
                           decoration: BoxDecoration(
-                            color: const Color(0xFFF0FDF4),
-                            borderRadius: BorderRadius.circular(10),
-                            border: Border.all(color: const Color(0xFFBBF7D0)),
+                            color: brandSoftBg,
+                            shape: BoxShape.circle,
                           ),
-                          child: const Icon(Icons.person_search_rounded, color: AppColors.primaryDark, size: 19),
+                          child: Icon(Icons.person_search_rounded, color: brand, size: 21),
                         ),
-                        const SizedBox(width: 10),
+                        const SizedBox(width: 12),
                         Expanded(
                           child: Column(
                             crossAxisAlignment: CrossAxisAlignment.start,
                             children: [
                               Text(
-                                className != null && className.isNotEmpty
-                                    ? 'Select Student — $className'
-                                    : 'Select Student',
-                                style: const TextStyle(
-                                  fontSize: 15,
+                                'Select Student',
+                                style: TextStyle(
+                                  fontSize: 17,
                                   fontWeight: FontWeight.w800,
-                                  color: AppColors.textPrimary,
+                                  color: headline,
+                                  letterSpacing: -0.25,
                                 ),
                               ),
-                              Text(
-                                'Search by roll number, student name, father name or admission #',
-                                style: const TextStyle(fontSize: 11, color: AppColors.textSecondary),
-                              ),
+                              if (className != null && className.isNotEmpty)
+                                Text(
+                                  className,
+                                  style: TextStyle(fontSize: 12, fontWeight: FontWeight.w600, color: muted),
+                                ),
                             ],
                           ),
                         ),
                         Container(
-                          padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
+                          padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 5),
                           decoration: BoxDecoration(
-                            color: const Color(0xFFF0FDF4),
-                            borderRadius: BorderRadius.circular(8),
-                            border: Border.all(color: const Color(0xFFBBF7D0)),
+                            color: brandSoftBg,
+                            borderRadius: BorderRadius.circular(999),
                           ),
                           child: Text(
                             '${filtered.length} / ${students.length}',
-                            style: const TextStyle(
-                              fontSize: 11,
+                            style: TextStyle(
+                              fontSize: 11.5,
                               fontWeight: FontWeight.w800,
-                              color: AppColors.primaryDark,
+                              color: AppTheme.onBrandSoftBg(modalCtx),
                             ),
                           ),
                         ),
@@ -491,96 +496,97 @@ Future<Student?> showStudentPickerSheet({
                     ),
                   ),
 
-                  // Search Field
+                  // Samsung One UI Search Pill
                   Padding(
                     padding: const EdgeInsets.symmetric(horizontal: 16),
                     child: TextField(
                       autofocus: false,
-                      style: const TextStyle(fontSize: 13, fontWeight: FontWeight.w600),
+                      style: TextStyle(fontSize: 13.5, fontWeight: FontWeight.w600, color: headline),
                       decoration: InputDecoration(
-                        hintText: 'Type Roll #, Student Name, Father Name, or Adm #...',
-                        hintStyle: const TextStyle(fontSize: 12, color: AppColors.textMuted),
-                        prefixIcon: const Icon(Icons.search_rounded, size: 19, color: AppColors.primaryDark),
+                        hintText: 'Search name, father, roll #, adm #...',
+                        hintStyle: TextStyle(fontSize: 13, color: muted),
+                        prefixIcon: Icon(Icons.search_rounded, size: 20, color: muted),
                         suffixIcon: query.isNotEmpty
                             ? IconButton(
-                                icon: const Icon(Icons.clear_rounded, size: 17),
+                                icon: Icon(Icons.clear_rounded, size: 18, color: muted),
                                 onPressed: () => setModalState(() => query = ''),
                               )
                             : null,
                         isDense: true,
-                        contentPadding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
+                        contentPadding: const EdgeInsets.symmetric(horizontal: 16, vertical: 13),
                         filled: true,
-                        fillColor: const Color(0xFFF8FAFC),
+                        fillColor: surface,
                         border: OutlineInputBorder(
-                          borderRadius: BorderRadius.circular(11),
-                          borderSide: const BorderSide(color: AppColors.border),
+                          borderRadius: BorderRadius.circular(999),
+                          borderSide: BorderSide.none,
                         ),
                         enabledBorder: OutlineInputBorder(
-                          borderRadius: BorderRadius.circular(11),
-                          borderSide: const BorderSide(color: AppColors.border),
+                          borderRadius: BorderRadius.circular(999),
+                          borderSide: BorderSide.none,
                         ),
                         focusedBorder: OutlineInputBorder(
-                          borderRadius: BorderRadius.circular(11),
-                          borderSide: const BorderSide(color: AppColors.primaryDark, width: 1.4),
+                          borderRadius: BorderRadius.circular(999),
+                          borderSide: BorderSide(color: brand, width: 1.4),
                         ),
                       ),
                       onChanged: (val) => setModalState(() => query = val),
                     ),
                   ),
 
-                  // Quick Gender Filter Pills (All | Boys | Girls)
+                  // Gender Filter Pills
                   if (totalBoys > 0 && totalGirls > 0)
                     Padding(
-                      padding: const EdgeInsets.fromLTRB(16, 8, 16, 4),
+                      padding: const EdgeInsets.fromLTRB(16, 10, 16, 6),
                       child: Row(
                         children: [
                           _filterPill(
+                            context: modalCtx,
                             label: 'All (${students.length})',
                             selected: genderFilter == 'ALL',
-                            color: AppColors.primaryDark,
+                            color: brand,
                             onTap: () => setModalState(() => genderFilter = 'ALL'),
                           ),
-                          const SizedBox(width: 6),
+                          const SizedBox(width: 8),
                           _filterPill(
+                            context: modalCtx,
                             label: 'Boys ($totalBoys)',
                             selected: genderFilter == 'BOYS',
-                            color: const Color(0xFF0369A1),
+                            color: const Color(0xFF0284C7),
                             onTap: () => setModalState(() => genderFilter = 'BOYS'),
                           ),
-                          const SizedBox(width: 6),
+                          const SizedBox(width: 8),
                           _filterPill(
+                            context: modalCtx,
                             label: 'Girls ($totalGirls)',
                             selected: genderFilter == 'GIRLS',
-                            color: const Color(0xFFBE185D),
+                            color: const Color(0xFFDB2777),
                             onTap: () => setModalState(() => genderFilter = 'GIRLS'),
                           ),
                         ],
                       ),
                     )
                   else
-                    const SizedBox(height: 8),
-
-                  const Divider(height: 1, color: Color(0xFFE2E8F0)),
+                    const SizedBox(height: 10),
 
                   // Student Roster List
                   Expanded(
                     child: filtered.isEmpty
                         ? Center(
                             child: Padding(
-                              padding: const EdgeInsets.all(24),
+                              padding: const EdgeInsets.all(28),
                               child: Column(
                                 mainAxisSize: MainAxisSize.min,
                                 children: [
-                                  const Icon(Icons.search_off_rounded, size: 36, color: AppColors.textMuted),
-                                  const SizedBox(height: 8),
-                                  const Text(
-                                    'No matching student found',
-                                    style: TextStyle(fontSize: 13.5, fontWeight: FontWeight.w800, color: AppColors.textPrimary),
-                                  ),
-                                  const SizedBox(height: 2),
+                                  Icon(Icons.search_off_rounded, size: 40, color: muted.withValues(alpha: 0.6)),
+                                  const SizedBox(height: 10),
                                   Text(
-                                    'No student matches "$query"',
-                                    style: const TextStyle(fontSize: 11.5, color: AppColors.textSecondary),
+                                    'No matching student',
+                                    style: TextStyle(fontSize: 14.5, fontWeight: FontWeight.w800, color: headline),
+                                  ),
+                                  const SizedBox(height: 3),
+                                  Text(
+                                    'Try searching by name, roll number, or admission #',
+                                    style: TextStyle(fontSize: 12, color: muted),
                                   ),
                                 ],
                               ),
@@ -588,140 +594,112 @@ Future<Student?> showStudentPickerSheet({
                           )
                         : ListView.separated(
                             controller: scrollController,
-                            padding: const EdgeInsets.fromLTRB(14, 10, 14, 18),
+                            padding: const EdgeInsets.fromLTRB(16, 6, 16, 24),
                             itemCount: filtered.length,
-                            separatorBuilder: (_, _) => const SizedBox(height: 6),
-                            itemBuilder: (context, index) {
+                            separatorBuilder: (_, _) => const SizedBox(height: 10),
+                            itemBuilder: (_, index) {
                               final st = filtered[index];
                               final isSelected = st.id == selectedStudent?.id;
                               final roll = (st.rollNumber ?? '-').trim();
-                              final isGirl = st.gender.trim().toLowerCase() == 'female' ||
-                                  st.gender.trim().toLowerCase() == 'f';
+                              final isStruckOff = st.status == 'inactive';
+                              final isSlc = st.status == 'transferred' || st.status == 'graduated';
 
-                                return Material(
-                                  color: isSelected ? const Color(0xFFF0FDF4) : Colors.white,
-                                  borderRadius: BorderRadius.circular(11),
-                                  child: InkWell(
-                                    onTap: () {
-                                      Navigator.pop(ctx, st);
-                                      onSelected?.call(st);
-                                    },
-                                    borderRadius: BorderRadius.circular(11),
-                                    child: Container(
-                                      decoration: BoxDecoration(
-                                        borderRadius: BorderRadius.circular(11),
-                                        border: Border.all(
-                                          color: isSelected ? AppColors.primary : const Color(0xFFE2E8F0),
-                                          width: isSelected ? 1.5 : 1.0,
+                              final tileBg = isSelected
+                                  ? Color.alphaBlend(brand.withValues(alpha: isDark ? 0.16 : 0.08), surface)
+                                  : surface;
+
+                              return Material(
+                                color: tileBg,
+                                borderRadius: BorderRadius.circular(20),
+                                child: InkWell(
+                                  onTap: () {
+                                    Navigator.pop(ctx, st);
+                                    onSelected?.call(st);
+                                  },
+                                  borderRadius: BorderRadius.circular(20),
+                                  child: Padding(
+                                    padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
+                                    child: Row(
+                                      children: [
+                                        StudentAvatar(
+                                          name: st.fullName,
+                                          photoUrl: st.photoUrl,
+                                          gender: st.gender,
+                                          radius: 22,
+                                          badgeText: roll.isEmpty ? '-' : roll,
+                                          badgeColor: isStruckOff
+                                              ? const Color(0xFFDC2626)
+                                              : (isSlc ? const Color(0xFFD97706) : brand),
                                         ),
-                                      ),
-                                      child: IntrinsicHeight(
-                                        child: Row(
-                                          children: [
-                                            // Left status indicator strip
-                                            Container(
-                                              width: 4,
-                                              decoration: BoxDecoration(
-                                                color: isSelected ? AppColors.primary : const Color(0xFFE2E8F0),
-                                                borderRadius: const BorderRadius.horizontal(left: Radius.circular(10)),
-                                              ),
-                                            ),
-                                            const SizedBox(width: 8),
-                                            // Student Avatar with Photo/Initial & Roll number badge exactly like Attendance page
-                                            StudentAvatar(
-                                              name: st.fullName,
-                                              photoUrl: st.photoUrl,
-                                              gender: st.gender,
-                                              radius: 17,
-                                              badgeText: roll.isEmpty ? '-' : roll,
-                                              badgeColor: isSelected ? AppColors.primaryDark : AppColors.textSecondary,
-                                            ),
-                                            const SizedBox(width: 10),
-                                            Expanded(
-                                              child: Padding(
-                                                padding: const EdgeInsets.symmetric(vertical: 8),
-                                                child: Column(
-                                                  mainAxisAlignment: MainAxisAlignment.center,
-                                                  crossAxisAlignment: CrossAxisAlignment.start,
-                                                  children: [
-                                                    Row(
-                                                      children: [
-                                                        Flexible(
-                                                          child: Text(
-                                                            st.fullName,
-                                                            maxLines: 1,
-                                                            overflow: TextOverflow.ellipsis,
-                                                            style: TextStyle(
-                                                              fontSize: 13.5,
-                                                              fontWeight: isSelected ? FontWeight.w800 : FontWeight.w700,
-                                                              color: isSelected ? AppColors.primaryDark : AppColors.textPrimary,
-                                                            ),
-                                                          ),
-                                                        ),
-                                                        const SizedBox(width: 6),
-                                                        Container(
-                                                          padding: const EdgeInsets.symmetric(horizontal: 5, vertical: 1),
-                                                          decoration: BoxDecoration(
-                                                            color: isGirl ? const Color(0xFFFCE7F3) : const Color(0xFFE0F2FE),
-                                                            borderRadius: BorderRadius.circular(4),
-                                                          ),
-                                                          child: Text(
-                                                            isGirl ? 'F' : 'M',
-                                                            style: TextStyle(
-                                                              fontSize: 9,
-                                                              fontWeight: FontWeight.w800,
-                                                              color: isGirl ? const Color(0xFFBE185D) : const Color(0xFF0369A1),
-                                                            ),
-                                                          ),
-                                                        ),
-                                                      ],
-                                                    ),
-                                                    const SizedBox(height: 1.5),
-                                                    Row(
-                                                      children: [
-                                                        Flexible(
-                                                          child: Text(
-                                                            'S/O ${st.fatherOrGuardianName}',
-                                                            maxLines: 1,
-                                                            overflow: TextOverflow.ellipsis,
-                                                            style: const TextStyle(
-                                                              fontSize: 11,
-                                                              fontWeight: FontWeight.w500,
-                                                              color: AppColors.textSecondary,
-                                                            ),
-                                                          ),
-                                                        ),
-                                                        const SizedBox(width: 6),
-                                                        Text(
-                                                          '• Adm #${st.admissionNumber}',
-                                                          style: const TextStyle(
-                                                            fontSize: 10.5,
-                                                            color: AppColors.textMuted,
-                                                          ),
-                                                        ),
-                                                      ],
-                                                    ),
-                                                  ],
+                                        const SizedBox(width: 12),
+                                        Expanded(
+                                          child: Column(
+                                            crossAxisAlignment: CrossAxisAlignment.start,
+                                            children: [
+                                              Text(
+                                                st.fullName,
+                                                maxLines: 1,
+                                                overflow: TextOverflow.ellipsis,
+                                                style: TextStyle(
+                                                  fontSize: 14.5,
+                                                  fontWeight: FontWeight.w800,
+                                                  color: headline,
                                                 ),
                                               ),
-                                            ),
-                                            const SizedBox(width: 8),
-                                            if (isSelected)
-                                              const Padding(
-                                                padding: EdgeInsets.only(right: 10),
-                                                child: Icon(Icons.check_circle_rounded, color: AppColors.primaryDark, size: 20),
-                                              )
-                                            else
-                                              const Padding(
-                                                padding: EdgeInsets.only(right: 10),
-                                                child: Icon(Icons.chevron_right_rounded, color: AppColors.textMuted, size: 18),
+                                              const SizedBox(height: 2),
+                                              Text(
+                                                'S/O ${st.fatherOrGuardianName} • Adm #${st.admissionNumber}',
+                                                maxLines: 1,
+                                                overflow: TextOverflow.ellipsis,
+                                                style: TextStyle(
+                                                  fontSize: 12,
+                                                  fontWeight: FontWeight.w500,
+                                                  color: muted,
+                                                ),
                                               ),
-                                          ],
+                                            ],
+                                          ),
                                         ),
-                                      ),
+                                        const SizedBox(width: 8),
+                                        if (isStruckOff || isSlc)
+                                          Container(
+                                            margin: const EdgeInsets.only(right: 6),
+                                            padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
+                                            decoration: BoxDecoration(
+                                              color: (isStruckOff
+                                                      ? const Color(0xFFDC2626)
+                                                      : const Color(0xFFD97706))
+                                                  .withValues(alpha: isDark ? 0.22 : 0.12),
+                                              borderRadius: BorderRadius.circular(999),
+                                            ),
+                                            child: Text(
+                                              isStruckOff ? 'Struck Off' : 'SLC',
+                                              style: TextStyle(
+                                                fontSize: 10,
+                                                fontWeight: FontWeight.w800,
+                                                color: isStruckOff
+                                                    ? (isDark ? const Color(0xFFFB7185) : const Color(0xFFDC2626))
+                                                    : (isDark ? const Color(0xFFFBBF24) : const Color(0xFFD97706)),
+                                              ),
+                                            ),
+                                          ),
+                                        if (isSelected)
+                                          Container(
+                                            width: 24,
+                                            height: 24,
+                                            decoration: BoxDecoration(
+                                              color: brand,
+                                              shape: BoxShape.circle,
+                                            ),
+                                            child: const Icon(Icons.check_rounded, size: 15, color: Colors.white),
+                                          )
+                                        else
+                                          Icon(Icons.chevron_right_rounded, size: 18, color: muted.withValues(alpha: 0.6)),
+                                      ],
                                     ),
                                   ),
-                                );
+                                ),
+                              );
                             },
                           ),
                   ),
@@ -736,30 +714,30 @@ Future<Student?> showStudentPickerSheet({
 }
 
 Widget _filterPill({
+  required BuildContext context,
   required String label,
   required bool selected,
   required Color color,
   required VoidCallback onTap,
 }) {
+  final surface = AppTheme.surface(context);
+  final muted = AppTheme.muted(context);
   return InkWell(
     onTap: onTap,
-    borderRadius: BorderRadius.circular(8),
-    child: Container(
-      padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4.5),
+    borderRadius: BorderRadius.circular(999),
+    child: AnimatedContainer(
+      duration: const Duration(milliseconds: 150),
+      padding: const EdgeInsets.symmetric(horizontal: 13, vertical: 7),
       decoration: BoxDecoration(
-        color: selected ? color.withValues(alpha: 0.12) : const Color(0xFFF8FAFC),
-        borderRadius: BorderRadius.circular(8),
-        border: Border.all(
-          color: selected ? color : const Color(0xFFE2E8F0),
-          width: selected ? 1.3 : 1.0,
-        ),
+        color: selected ? color : surface,
+        borderRadius: BorderRadius.circular(999),
       ),
       child: Text(
         label,
         style: TextStyle(
-          fontSize: 11,
+          fontSize: 12,
           fontWeight: selected ? FontWeight.w800 : FontWeight.w600,
-          color: selected ? color : AppColors.textSecondary,
+          color: selected ? Colors.white : muted,
         ),
       ),
     ),
