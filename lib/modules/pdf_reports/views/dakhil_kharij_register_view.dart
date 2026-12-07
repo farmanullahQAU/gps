@@ -233,8 +233,13 @@ class _DakhilKharijRegisterViewState extends State<DakhilKharijRegisterView> {
       final allExt = await repo.getExtendedInfoMapForStudents(
         allMatching.map((s) => s.id).toList(),
       );
+      final urduNameMap = <String, String>{};
+      for (final s in allMatching) {
+        final u = await StudentRepository.getStudentUrduName(s.id);
+        if (u.isNotEmpty) urduNameMap[s.id] = u;
+      }
 
-      final bytes = await _buildDakhilKharijPdf(allMatching, allExt);
+      final bytes = await _buildDakhilKharijPdf(allMatching, allExt, urduNameMap);
       final code = (_school?.code ?? 'EMIS').replaceAll(RegExp(r'[^a-zA-Z0-9]+'), '_');
       final stamp = DateFormat('yyyy-MM-dd').format(DateTime.now());
       await PdfGeneratorService.shareOrPrintPdf(
@@ -251,6 +256,7 @@ class _DakhilKharijRegisterViewState extends State<DakhilKharijRegisterView> {
   Future<Uint8List> _buildDakhilKharijPdf(
     List<Student> entries,
     Map<String, StudentExtendedInfoModel> extMap,
+    Map<String, String> urduNameMap,
   ) async {
     final assets = await PdfGeneratorService.preloadPdfAssets();
     final regularFont = assets.regularFontBytes.isNotEmpty
@@ -259,6 +265,7 @@ class _DakhilKharijRegisterViewState extends State<DakhilKharijRegisterView> {
     final boldFont = assets.boldFontBytes.isNotEmpty
         ? pw.Font.ttf(assets.boldFontBytes.buffer.asByteData())
         : regularFont;
+    final urduFont = regularFont;
 
     final pdf = pw.Document(
       theme: regularFont != null
@@ -274,10 +281,10 @@ class _DakhilKharijRegisterViewState extends State<DakhilKharijRegisterView> {
     const headers = [
       'Adm #',
       'Adm Date',
-      'Student Name',
-      'Father Name',
-      'Form-B / CNIC',
-      'DOB',
+      'Student Name (Eng / Urdu)',
+      'Father Name & CNIC',
+      'B-Form & Residence',
+      'DOB (Figures & Words)',
       'Class',
       'Status',
       'Exit Date',
@@ -377,45 +384,144 @@ class _DakhilKharijRegisterViewState extends State<DakhilKharijRegisterView> {
                   'inactive' => 'Struck Off',
                   _ => s.status,
                 };
-                final dob = (s.dateOfBirth ?? '').trim().isNotEmpty ? s.dateOfBirth! : '-';
+                final parsedAdm = PdfGeneratorService.parseFlexibleDate(s.admissionDate);
+                final admDateStr = parsedAdm != null
+                    ? DateFormat('dd-MM-yyyy').format(parsedAdm)
+                    : s.admissionDate;
+                final parsedDob = PdfGeneratorService.parseFlexibleDate(s.dateOfBirth);
+                final dobFig = parsedDob != null
+                    ? DateFormat('dd-MM-yyyy').format(parsedDob)
+                    : ((s.dateOfBirth ?? '').trim().isNotEmpty ? s.dateOfBirth! : '-');
+                final dobWords = parsedDob != null ? PdfGeneratorService.dobToWords(parsedDob) : '';
                 final bForm = (ext?.studentBForm ?? s.studentCnic ?? '').trim();
+                final residence = (ext?.domicileDistrict ?? '').trim();
+                final fatherCnicDigits =
+                    (ext?.fatherCnic ?? s.fatherCnic ?? '').replaceAll(RegExp(r'[^0-9]'), '').split('');
+                final urduName = (urduNameMap[s.id] ?? '').trim();
                 final leavingDt = (ext?.leavingDate ?? '').trim();
                 final slcNo = (ext?.slcNumber ?? '').trim();
                 final reason = (ext?.leavingReason ?? '').trim();
+                final textColor = isStruck ? PdfColors.red900 : PdfColors.black;
 
-                final values = [
-                  s.admissionNumber,
-                  s.admissionDate,
-                  s.fullName,
-                  s.fatherOrGuardianName,
-                  bForm.isEmpty ? '-' : bForm,
-                  dob,
-                  cls,
-                  statusStr,
-                  leavingDt.isEmpty ? '-' : leavingDt,
-                  slcNo.isEmpty ? '-' : slcNo,
-                  reason.isEmpty ? '-' : reason,
-                ];
+                pw.Widget miniCnicCube(String ch) => pw.Container(
+                      width: 7.2,
+                      height: 8.5,
+                      alignment: pw.Alignment.center,
+                      decoration: pw.BoxDecoration(
+                        border: pw.Border.all(color: PdfColors.grey700, width: 0.4),
+                      ),
+                      child: pw.Text(
+                        ch,
+                        style: pw.TextStyle(fontSize: 5.2, fontWeight: pw.FontWeight.bold, color: textColor),
+                      ),
+                    );
+
+                pw.Widget buildFatherCnicCubes() {
+                  String d(int idx) => idx < fatherCnicDigits.length ? fatherCnicDigits[idx] : '';
+                  return pw.FittedBox(
+                    fit: pw.BoxFit.scaleDown,
+                    alignment: pw.Alignment.centerLeft,
+                    child: pw.Row(
+                      mainAxisSize: pw.MainAxisSize.min,
+                      children: [
+                        for (int i = 0; i < 5; i++) miniCnicCube(d(i)),
+                        pw.Padding(
+                          padding: const pw.EdgeInsets.symmetric(horizontal: 1),
+                          child: pw.Text('-', style: pw.TextStyle(fontSize: 5.5, color: textColor)),
+                        ),
+                        for (int i = 5; i < 12; i++) miniCnicCube(d(i)),
+                        pw.Padding(
+                          padding: const pw.EdgeInsets.symmetric(horizontal: 1),
+                          child: pw.Text('-', style: pw.TextStyle(fontSize: 5.5, color: textColor)),
+                        ),
+                        miniCnicCube(d(12)),
+                      ],
+                    ),
+                  );
+                }
+
+                pw.Widget cellBox(pw.Widget child, {bool left = false}) => pw.Container(
+                      padding: const pw.EdgeInsets.symmetric(horizontal: 3.5, vertical: 3.5),
+                      alignment: left ? pw.Alignment.centerLeft : pw.Alignment.center,
+                      child: child,
+                    );
+
+                pw.Text cellTxt(String t, {bool bold = false, double size = 6.8}) => pw.Text(
+                      t,
+                      style: pw.TextStyle(
+                        fontSize: size,
+                        fontWeight: bold ? pw.FontWeight.bold : pw.FontWeight.normal,
+                        color: textColor,
+                      ),
+                    );
 
                 return pw.TableRow(
                   decoration: isStruck ? const pw.BoxDecoration(color: PdfColors.red50) : null,
-                  children: List.generate(values.length, (colIdx) {
-                    final leftAlign = colIdx == 2 || colIdx == 3 || colIdx == 10;
-                    return pw.Container(
-                      padding: const pw.EdgeInsets.symmetric(horizontal: 3.5, vertical: 3.5),
-                      alignment: leftAlign ? pw.Alignment.centerLeft : pw.Alignment.center,
-                      child: pw.Text(
-                        values[colIdx],
-                        style: pw.TextStyle(
-                          fontSize: 7.0,
-                          fontWeight: (colIdx == 0 || (isStruck && colIdx == 7))
-                              ? pw.FontWeight.bold
-                              : pw.FontWeight.normal,
-                          color: isStruck ? PdfColors.red900 : PdfColors.black,
-                        ),
+                  children: [
+                    cellBox(cellTxt(s.admissionNumber, bold: true)),
+                    cellBox(cellTxt(admDateStr)),
+                    cellBox(
+                      pw.Column(
+                        crossAxisAlignment: pw.CrossAxisAlignment.start,
+                        children: [
+                          cellTxt(s.fullName, bold: true),
+                          if (urduName.isNotEmpty && urduFont != null)
+                            pw.Padding(
+                              padding: const pw.EdgeInsets.only(top: 1.5),
+                              child: pw.Directionality(
+                                textDirection: pw.TextDirection.rtl,
+                                child: pw.Text(
+                                  urduName,
+                                  style: pw.TextStyle(font: urduFont, fontSize: 7.5, color: textColor),
+                                ),
+                              ),
+                            ),
+                        ],
                       ),
-                    );
-                  }),
+                      left: true,
+                    ),
+                    cellBox(
+                      pw.Column(
+                        crossAxisAlignment: pw.CrossAxisAlignment.start,
+                        children: [
+                          cellTxt(s.fatherOrGuardianName, bold: true),
+                          pw.SizedBox(height: 2),
+                          buildFatherCnicCubes(),
+                        ],
+                      ),
+                      left: true,
+                    ),
+                    cellBox(
+                      pw.Column(
+                        crossAxisAlignment: pw.CrossAxisAlignment.start,
+                        children: [
+                          cellTxt(bForm.isEmpty ? '-' : bForm, size: 6.4),
+                          if (residence.isNotEmpty)
+                            cellTxt(residence, size: 6.0),
+                        ],
+                      ),
+                      left: true,
+                    ),
+                    cellBox(
+                      pw.Column(
+                        crossAxisAlignment: pw.CrossAxisAlignment.center,
+                        children: [
+                          cellTxt(dobFig, bold: true, size: 6.6),
+                          if (dobWords.isNotEmpty)
+                            pw.Text(
+                              dobWords,
+                              textAlign: pw.TextAlign.center,
+                              style: pw.TextStyle(fontSize: 5.3, color: textColor),
+                            ),
+                        ],
+                      ),
+                    ),
+                    cellBox(cellTxt(cls)),
+                    cellBox(cellTxt(statusStr, bold: isStruck)),
+                    cellBox(cellTxt(leavingDt.isEmpty ? '-' : leavingDt)),
+                    cellBox(cellTxt(slcNo.isEmpty ? '-' : slcNo)),
+                    cellBox(cellTxt(reason.isEmpty ? '-' : reason), left: true),
+                  ],
                 );
               }),
             ],
