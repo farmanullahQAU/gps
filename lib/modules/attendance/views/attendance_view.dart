@@ -314,6 +314,7 @@ class _AttendanceViewState extends State<AttendanceView> {
                     icon: _ctrl.isHalfDay ? Icons.lock_outline_rounded : Icons.wb_twilight_rounded,
                     title: '2nd Time',
                     countText: _ctrl.isHalfDay ? '' : '$s2Count/$total',
+                    disabled: _ctrl.isHalfDay,
                   ),
                 ],
               ),
@@ -349,16 +350,19 @@ class _AttendanceViewState extends State<AttendanceView> {
     required IconData icon,
     required String title,
     required String countText,
+    bool disabled = false,
   }) {
     return Expanded(
-      child: GestureDetector(
-        onTap: () => _ctrl.selectedTimeSlot.value = slot,
-        child: AnimatedContainer(
-          duration: const Duration(milliseconds: 150),
-          padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 7),
-          decoration: BoxDecoration(
-            color: isSelected ? AppColors.primaryDark : Colors.transparent,
-            borderRadius: BorderRadius.circular(8),
+      child: Opacity(
+        opacity: disabled ? 0.45 : 1.0,
+        child: GestureDetector(
+          onTap: disabled ? null : () => _ctrl.selectedTimeSlot.value = slot,
+          child: AnimatedContainer(
+            duration: const Duration(milliseconds: 150),
+            padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 7),
+            decoration: BoxDecoration(
+              color: isSelected ? AppColors.primaryDark : Colors.transparent,
+              borderRadius: BorderRadius.circular(8),
             boxShadow: isSelected
                 ? [
                     BoxShadow(
@@ -407,6 +411,7 @@ class _AttendanceViewState extends State<AttendanceView> {
             ],
           ),
         ),
+      ),
       ),
     );
   }
