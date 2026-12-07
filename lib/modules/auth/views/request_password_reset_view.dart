@@ -22,7 +22,7 @@ class RequestPasswordResetView extends StatefulWidget {
 class _RequestPasswordResetViewState extends State<RequestPasswordResetView> {
   final AuthController _authCtrl = Get.find<AuthController>();
 
-  // 0 = Request Admin (CNIC), 1 = Reset via Email
+  // 0 = Via Email, 1 = Via CNIC
   int _activeTab = 0;
 
   // CNIC tab state
@@ -47,9 +47,10 @@ class _RequestPasswordResetViewState extends State<RequestPasswordResetView> {
     final raw = (widget.initialCnic ?? '').trim();
     if (raw.contains('@')) {
       _emailCtrl.text = raw;
-      _activeTab = 1;
+      _activeTab = 0;
     } else if (RegExp(r'^[\d\-]{5,15}$').hasMatch(raw)) {
       _cnicCtrl.text = raw;
+      _activeTab = 1;
     }
   }
 
@@ -237,7 +238,7 @@ class _RequestPasswordResetViewState extends State<RequestPasswordResetView> {
     final muted = AppTheme.muted(context);
     final brand = AppTheme.brand(context);
 
-    final isDone = (_activeTab == 0 && _isCnicSubmitted) || (_activeTab == 1 && _isEmailResetDone);
+    final isDone = (_activeTab == 0 && _isEmailResetDone) || (_activeTab == 1 && _isCnicSubmitted);
 
     return Scaffold(
       backgroundColor: canvas,
@@ -276,8 +277,8 @@ class _RequestPasswordResetViewState extends State<RequestPasswordResetView> {
                       children: [
                         Expanded(
                           child: _tabPill(
-                            label: 'Via Admin (CNIC)',
-                            icon: Icons.badge_outlined,
+                            label: 'Via Email',
+                            icon: Icons.email_outlined,
                             selected: _activeTab == 0,
                             brand: brand,
                             muted: muted,
@@ -286,8 +287,8 @@ class _RequestPasswordResetViewState extends State<RequestPasswordResetView> {
                         ),
                         Expanded(
                           child: _tabPill(
-                            label: 'Via Email',
-                            icon: Icons.email_outlined,
+                            label: 'Via CNIC',
+                            icon: Icons.badge_outlined,
                             selected: _activeTab == 1,
                             brand: brand,
                             muted: muted,
@@ -309,8 +310,8 @@ class _RequestPasswordResetViewState extends State<RequestPasswordResetView> {
                     child: isDone
                         ? _buildSuccessState(headline, muted, brand)
                         : (_activeTab == 0
-                            ? _buildCnicTab(context, headline, muted, brand)
-                            : _buildEmailTab(context, headline, muted, brand)),
+                            ? _buildEmailTab(context, headline, muted, brand)
+                            : _buildCnicTab(context, headline, muted, brand)),
                   ),
                 ],
               ),
@@ -362,7 +363,7 @@ class _RequestPasswordResetViewState extends State<RequestPasswordResetView> {
   }
 
   Widget _buildSuccessState(Color headline, Color muted, Color brand) {
-    final isEmail = _activeTab == 1;
+    final isEmail = _activeTab == 0;
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
@@ -558,7 +559,7 @@ class _RequestPasswordResetViewState extends State<RequestPasswordResetView> {
           style: TextStyle(fontSize: 14, fontWeight: FontWeight.w600, color: headline),
           decoration: _oneUiInput(
             context,
-            hint: 'teacher@kpese.gov.pk',
+            hint: 'Enter your email',
             prefixIcon: Icons.email_outlined,
           ),
         ),

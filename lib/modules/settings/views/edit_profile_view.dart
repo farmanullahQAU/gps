@@ -917,7 +917,7 @@ class _EditProfileViewState extends State<EditProfileView> {
                 enabled: !locked,
                 keyboardType: TextInputType.emailAddress,
                 style: TextStyle(fontSize: 13.5, fontWeight: FontWeight.w600, color: locked ? muted : headline),
-                decoration: _inputDecoration(context, hintText: 'teacher@kpese.gov.pk'),
+                decoration: _inputDecoration(context, hintText: 'Enter your email'),
               ),
             ],
           ),
