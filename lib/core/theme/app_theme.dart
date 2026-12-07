@@ -316,6 +316,20 @@ class AppTheme {
           letterSpacing: -0.35,
         ),
       ),
+      snackBarTheme: SnackBarThemeData(
+        behavior: SnackBarBehavior.floating,
+        backgroundColor: Colors.white,
+        elevation: 6,
+        shape: RoundedRectangleBorder(
+          borderRadius: BorderRadius.circular(999),
+          side: const BorderSide(color: Color(0xFFE2E8F0), width: 0.8),
+        ),
+        contentTextStyle: const TextStyle(
+          color: Color(0xFF0F172A),
+          fontSize: 13,
+          fontWeight: FontWeight.w600,
+        ),
+      ),
       cardTheme: CardThemeData(
         color: AppColors.lightCard,
         elevation: 0,
@@ -449,6 +463,20 @@ class AppTheme {
           fontSize: 17.5,
           fontWeight: FontWeight.w700,
           letterSpacing: -0.35,
+        ),
+      ),
+      snackBarTheme: SnackBarThemeData(
+        behavior: SnackBarBehavior.floating,
+        backgroundColor: const Color(0xFF1C2638),
+        elevation: 8,
+        shape: RoundedRectangleBorder(
+          borderRadius: BorderRadius.circular(999),
+          side: const BorderSide(color: Color(0xFF2E3C54), width: 0.8),
+        ),
+        contentTextStyle: const TextStyle(
+          color: Color(0xFFF8FAFC),
+          fontSize: 13,
+          fontWeight: FontWeight.w600,
         ),
       ),
       cardTheme: CardThemeData(
