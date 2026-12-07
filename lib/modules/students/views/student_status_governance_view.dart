@@ -4,6 +4,7 @@ import 'package:get/get.dart';
 import 'package:intl/intl.dart';
 import '../../../core/database/app_database.dart';
 import '../../../core/services/notification_service.dart';
+import '../../../core/services/subscription_service.dart';
 import '../../../core/theme/app_theme.dart';
 import '../../../core/widgets/one_ui_toast.dart';
 import '../../../core/widgets/student_avatar.dart';
@@ -132,7 +133,7 @@ class _StudentStatusGovernanceViewState extends State<StudentStatusGovernanceVie
   }
 
   Future<void> _pickDate({required bool isReadmit}) async {
-    final now = DateTime.now();
+    final now = SubscriptionService.instance.effectiveNow;
     final today = DateTime(now.year, now.month, now.day);
     final monthStart = DateTime(now.year, now.month, 1);
 
@@ -175,6 +176,14 @@ class _StudentStatusGovernanceViewState extends State<StudentStatusGovernanceVie
 
   Future<void> _submitStrikeOff() async {
     if (!_isAdmin) return;
+    if (SubscriptionService.instance.isClockTampered) {
+      OneUiToast.show(
+        'Phone date/time was manually altered. Enable Automatic Date & Time to continue.',
+        title: 'Clock Integrity Alert',
+        type: OneUiToastType.error,
+      );
+      return;
+    }
     final finalReason = _customReasonCtrl.text.trim();
 
     if (finalReason.isEmpty) {
@@ -243,6 +252,14 @@ class _StudentStatusGovernanceViewState extends State<StudentStatusGovernanceVie
 
   Future<void> _submitReadmission() async {
     if (!_isAdmin) return;
+    if (SubscriptionService.instance.isClockTampered) {
+      OneUiToast.show(
+        'Phone date/time was manually altered. Enable Automatic Date & Time to continue.',
+        title: 'Clock Integrity Alert',
+        type: OneUiToastType.error,
+      );
+      return;
+    }
     final newAdm = _newAdmNoCtrl.text.trim();
     if (newAdm.isEmpty) {
       OneUiToast.show(

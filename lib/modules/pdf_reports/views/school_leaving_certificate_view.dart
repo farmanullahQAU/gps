@@ -1633,12 +1633,14 @@ class _SchoolLeavingCertificateViewState extends State<SchoolLeavingCertificateV
                           )
                         : Icon(primaryIcon, size: 17),
                     label: Text(
-                      primaryLabel,
+                      _activeStudent?.status == 'active'
+                          ? 'Strike Off Student First'
+                          : primaryLabel,
                       maxLines: 1,
                       overflow: TextOverflow.ellipsis,
                       style: const TextStyle(fontWeight: FontWeight.w800, fontSize: 13),
                     ),
-                    onPressed: busy ? null : _issue,
+                    onPressed: (busy || _activeStudent?.status == 'active') ? null : _issue,
                   ),
                 ),
               ),
