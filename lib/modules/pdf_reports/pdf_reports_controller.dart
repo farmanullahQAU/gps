@@ -369,6 +369,15 @@ class PdfReportsController extends GetxController {
     final attendanceCtrl = Get.find<AttendanceController>();
     final authCtrl = Get.find<AuthController>();
 
+    if (selectedReportType.value == ReportType.monthlyMatrix) {
+      final s = DateTime(startDate.value.year, startDate.value.month, startDate.value.day);
+      final e = DateTime(endDate.value.year, endDate.value.month, endDate.value.day);
+      final totalDays = e.difference(s).inDays + 1;
+      if (totalDays > 31) {
+        throw Exception('Monthly Matrix Grid supports up to 31 days (1 month) maximum. Please narrow the date range.');
+      }
+    }
+
     final schoolId = authCtrl.currentUser.value?.schoolId;
     if (schoolId == null || schoolId.isEmpty) {
       throw Exception('No active authenticated school found.');

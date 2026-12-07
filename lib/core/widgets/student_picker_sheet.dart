@@ -33,67 +33,55 @@ class StudentSelectorCard extends StatelessWidget {
     this.label = 'SELECTED STUDENT',
   });
 
-  int get _activeIndex {
-    final active = selectedStudent;
-    if (active == null) return -1;
-    return students.indexWhere((s) => s.id == active.id);
-  }
-
-  void _step(int delta) {
-    final idx = _activeIndex;
-    final next = idx + delta;
-    if (idx < 0 || next < 0 || next >= students.length) return;
-    onStudentSelected(students[next]);
-  }
-
   @override
   Widget build(BuildContext context) {
     final surface = AppTheme.surface(context);
-    final border = AppTheme.bentoBorder(context);
     final headline = AppTheme.headline(context);
     final muted = AppTheme.muted(context);
-    final brand = AppTheme.brand(context);
 
     if (students.isEmpty) {
       return Container(
-        padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
+        padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 14),
         decoration: BoxDecoration(
           color: surface,
-          borderRadius: BorderRadius.circular(13),
-          border: Border.all(color: border),
+          borderRadius: BorderRadius.circular(22),
         ),
         child: Row(
           children: [
             Container(
-              width: 38,
-              height: 38,
+              width: 42,
+              height: 42,
               decoration: BoxDecoration(
                 color: AppTheme.iconTileBg(context),
-                borderRadius: BorderRadius.circular(10),
+                shape: BoxShape.circle,
               ),
               child: Icon(Icons.person_off_outlined, size: 20, color: muted),
             ),
-            const SizedBox(width: 12),
+            const SizedBox(width: 14),
             Expanded(
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
                   Text(
-                    'No Enrolled Students in Class',
-                    style: TextStyle(fontSize: 13, fontWeight: FontWeight.w800, color: headline),
+                    'No students in this class',
+                    style: TextStyle(fontSize: 14, fontWeight: FontWeight.w700, color: headline),
                   ),
+                  const SizedBox(height: 2),
                   Text(
-                    'Select a class with enrolled students to proceed',
-                    style: TextStyle(fontSize: 11, color: muted),
+                    'Switch class to choose a student',
+                    style: TextStyle(fontSize: 12, color: muted),
                   ),
                 ],
               ),
             ),
             if (onClassTap != null)
-              TextButton.icon(
+              TextButton(
                 onPressed: onClassTap,
-                icon: const Icon(Icons.class_outlined, size: 15),
-                label: const Text('Change Class', style: TextStyle(fontSize: 11.5, fontWeight: FontWeight.w800)),
+                style: TextButton.styleFrom(
+                  shape: const StadiumBorder(),
+                  padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
+                ),
+                child: const Text('Change', style: TextStyle(fontSize: 12.5, fontWeight: FontWeight.w700)),
               ),
           ],
         ),
@@ -105,269 +93,107 @@ class StudentSelectorCard extends StatelessWidget {
         : students.first;
     final idx = students.indexWhere((s) => s.id == current.id);
     final total = students.length;
-    final isFemale = current.gender.trim().toLowerCase() == 'female' ||
-        current.gender.trim().toLowerCase() == 'f';
-    final isStruckOff = current.status != 'active';
-    final roll = (current.rollNumber ?? '-').trim();
+    final roll = (current.rollNumber ?? '').trim();
+    final father = current.fatherOrGuardianName.trim();
+    final subtitleParts = <String>[
+      if (father.isNotEmpty) 'S/O $father',
+      if (roll.isNotEmpty) 'Roll #$roll',
+    ];
 
-    return Container(
-      decoration: BoxDecoration(
-        color: surface,
-        borderRadius: BorderRadius.circular(14),
-        border: Border.all(color: brand.withValues(alpha: 0.35), width: 1.3),
-        boxShadow: [
-          BoxShadow(
-            color: brand.withValues(alpha: 0.05),
-            blurRadius: 8,
-            offset: const Offset(0, 2),
-          ),
-        ],
-      ),
-      child: Column(
-        mainAxisSize: MainAxisSize.min,
-        children: [
-          // Top compact bar: Label / Class Pill + Index & Prev/Next Stepper
-          Container(
-            padding: const EdgeInsets.fromLTRB(12, 7, 8, 7),
-            decoration: const BoxDecoration(
-              color: Color(0xFFF8FAFC),
-              borderRadius: BorderRadius.vertical(top: Radius.circular(13)),
-              border: Border(bottom: BorderSide(color: Color(0xFFE2E8F0))),
-            ),
-            child: Row(
-              children: [
-                if (className != null && className!.isNotEmpty) ...[
-                  InkWell(
-                    onTap: onClassTap,
-                    borderRadius: BorderRadius.circular(7),
-                    child: Container(
-                      padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3.5),
-                      decoration: BoxDecoration(
-                        color: const Color(0xFFF0FDF4),
-                        borderRadius: BorderRadius.circular(7),
-                        border: Border.all(color: const Color(0xFF86EFAC)),
-                      ),
-                      child: Row(
-                        mainAxisSize: MainAxisSize.min,
-                        children: [
-                          const Icon(Icons.school_rounded, size: 13, color: AppColors.primaryDark),
-                          const SizedBox(width: 5),
-                          Text(
-                            className!,
-                            style: const TextStyle(
-                              fontSize: 11,
-                              fontWeight: FontWeight.w800,
-                              color: AppColors.primaryDark,
-                            ),
-                          ),
-                          if (onClassTap != null) ...[
-                            const SizedBox(width: 2),
-                            const Icon(Icons.arrow_drop_down_rounded, size: 15, color: AppColors.primaryDark),
-                          ],
-                        ],
-                      ),
-                    ),
-                  ),
-                ] else ...[
-                  const Icon(Icons.person_pin_rounded, size: 14, color: AppColors.primaryDark),
-                  const SizedBox(width: 5),
-                  Text(
-                    label,
-                    style: const TextStyle(
-                      fontSize: 10,
-                      fontWeight: FontWeight.w800,
-                      letterSpacing: 0.6,
-                      color: AppColors.primaryDark,
-                    ),
-                  ),
-                ],
-                const Spacer(),
-                if (showPrevNext && total > 1) ...[
-                  _stepperIconBtn(
-                    icon: Icons.chevron_left_rounded,
-                    tooltip: 'Previous student',
-                    onTap: idx > 0 ? () => _step(-1) : null,
-                  ),
-                  Padding(
-                    padding: const EdgeInsets.symmetric(horizontal: 6),
-                    child: Text(
-                      '${idx + 1} / $total',
-                      style: const TextStyle(
-                        fontSize: 11,
-                        fontWeight: FontWeight.w800,
-                        color: AppColors.textSecondary,
-                      ),
-                    ),
-                  ),
-                  _stepperIconBtn(
-                    icon: Icons.chevron_right_rounded,
-                    tooltip: 'Next student',
-                    onTap: idx >= 0 && idx < total - 1 ? () => _step(1) : null,
-                  ),
-                ] else
-                  Container(
-                    padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 2),
-                    decoration: BoxDecoration(
-                      color: const Color(0xFFF1F5F9),
-                      borderRadius: BorderRadius.circular(6),
-                    ),
-                    child: Text(
-                      '$total Students',
-                      style: const TextStyle(fontSize: 10, fontWeight: FontWeight.w700, color: AppColors.textSecondary),
-                    ),
-                  ),
-              ],
-            ),
-          ),
-
-          // Main interactive student row (tapping opens searchable picker sheet)
-          InkWell(
-            onTap: () => showStudentPickerSheet(
-              context: context,
-              students: students,
-              selectedStudent: current,
-              className: className,
-              onSelected: onStudentSelected,
-            ),
-            borderRadius: const BorderRadius.vertical(bottom: Radius.circular(13)),
-            child: Padding(
-              padding: const EdgeInsets.fromLTRB(12, 10, 12, 10),
-              child: Row(
-                children: [
-                  StudentAvatar(
-                    name: current.fullName,
-                    photoUrl: current.photoUrl,
-                    gender: current.gender,
-                    radius: 21,
-                    badgeText: roll.isEmpty ? '-' : roll,
-                    badgeColor: AppColors.primaryDark,
-                  ),
-                  const SizedBox(width: 12),
-                  Expanded(
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        Row(
-                          children: [
-                            Flexible(
-                              child: Text(
-                                current.fullName,
-                                maxLines: 1,
-                                overflow: TextOverflow.ellipsis,
-                                style: const TextStyle(
-                                  fontSize: 14.5,
-                                  fontWeight: FontWeight.w900,
-                                  color: AppColors.textPrimary,
-                                ),
-                              ),
-                            ),
-                            const SizedBox(width: 6),
-                            Container(
-                              padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 1.5),
-                              decoration: BoxDecoration(
-                                color: isFemale ? const Color(0xFFFCE7F3) : const Color(0xFFE0F2FE),
-                                borderRadius: BorderRadius.circular(5),
-                              ),
-                              child: Text(
-                                isFemale ? 'Girl' : 'Boy',
-                                style: TextStyle(
-                                  fontSize: 9.5,
-                                  fontWeight: FontWeight.w800,
-                                  color: isFemale ? const Color(0xFFBE185D) : const Color(0xFF0369A1),
-                                ),
-                              ),
-                            ),
-                            if (isStruckOff) ...[
-                              const SizedBox(width: 4),
-                              Container(
-                                padding: const EdgeInsets.symmetric(horizontal: 5, vertical: 1.5),
-                                decoration: BoxDecoration(
-                                  color: const Color(0xFFFEE2E2),
-                                  borderRadius: BorderRadius.circular(5),
-                                ),
-                                child: Text(
-                                  current.status.toUpperCase(),
-                                  style: const TextStyle(
-                                    fontSize: 8.5,
-                                    fontWeight: FontWeight.w800,
-                                    color: Color(0xFFB91C1C),
-                                  ),
-                                ),
-                              ),
-                            ],
-                          ],
-                        ),
-                        const SizedBox(height: 3),
-                        Text(
-                          'Roll #$roll • S/O ${current.fatherOrGuardianName} • Adm #${current.admissionNumber}',
-                          maxLines: 1,
-                          overflow: TextOverflow.ellipsis,
-                          style: const TextStyle(
-                            fontSize: 11.5,
-                            fontWeight: FontWeight.w600,
-                            color: AppColors.textSecondary,
-                          ),
-                        ),
-                      ],
-                    ),
-                  ),
-                  const SizedBox(width: 8),
-                  Container(
-                    padding: const EdgeInsets.symmetric(horizontal: 9, vertical: 6),
-                    decoration: BoxDecoration(
-                      color: const Color(0xFFF0FDF4),
-                      borderRadius: BorderRadius.circular(9),
-                      border: Border.all(color: const Color(0xFFBBF7D0)),
-                    ),
-                    child: const Row(
-                      mainAxisSize: MainAxisSize.min,
-                      children: [
-                        Icon(Icons.person_search_rounded, size: 15, color: AppColors.primaryDark),
-                        SizedBox(width: 4),
-                        Text(
-                          'Change',
-                          style: TextStyle(
-                            fontSize: 11,
-                            fontWeight: FontWeight.w800,
-                            color: AppColors.primaryDark,
-                          ),
-                        ),
-                      ],
-                    ),
-                  ),
-                ],
-              ),
-            ),
-          ),
-        ],
-      ),
-    );
-  }
-
-  Widget _stepperIconBtn({
-    required IconData icon,
-    required String tooltip,
-    required VoidCallback? onTap,
-  }) {
-    final enabled = onTap != null;
-    return InkWell(
-      onTap: onTap,
-      borderRadius: BorderRadius.circular(6),
-      child: Container(
-        width: 26,
-        height: 24,
-        alignment: Alignment.center,
-        decoration: BoxDecoration(
-          color: enabled ? Colors.white : Colors.transparent,
-          borderRadius: BorderRadius.circular(6),
-          border: Border.all(
-            color: enabled ? const Color(0xFFCBD5E1) : const Color(0xFFE2E8F0),
-          ),
+    return Material(
+      color: surface,
+      borderRadius: BorderRadius.circular(22),
+      clipBehavior: Clip.antiAlias,
+      child: InkWell(
+        onTap: () => showStudentPickerSheet(
+          context: context,
+          students: students,
+          selectedStudent: current,
+          className: className,
+          onSelected: onStudentSelected,
         ),
-        child: Icon(
-          icon,
-          size: 17,
-          color: enabled ? AppColors.textPrimary : Colors.grey.shade400,
+        child: Padding(
+          padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 14),
+          child: Row(
+            children: [
+              StudentAvatar(
+                name: current.fullName,
+                photoUrl: current.photoUrl,
+                gender: current.gender,
+                radius: 22,
+              ),
+              const SizedBox(width: 14),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    Text(
+                      total > 1 ? '$label  ·  ${idx + 1}/$total' : label,
+                      style: TextStyle(
+                        fontSize: 10.5,
+                        fontWeight: FontWeight.w700,
+                        letterSpacing: 0.4,
+                        color: muted,
+                      ),
+                    ),
+                    const SizedBox(height: 3),
+                    Text(
+                      current.fullName,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: TextStyle(
+                        fontSize: 15,
+                        fontWeight: FontWeight.w700,
+                        color: headline,
+                        letterSpacing: -0.2,
+                      ),
+                    ),
+                    if (subtitleParts.isNotEmpty) ...[
+                      const SizedBox(height: 2),
+                      Text(
+                        subtitleParts.join(' · '),
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: TextStyle(
+                          fontSize: 12.5,
+                          fontWeight: FontWeight.w500,
+                          color: muted,
+                        ),
+                      ),
+                    ],
+                  ],
+                ),
+              ),
+              const SizedBox(width: 10),
+              Container(
+                padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 7),
+                decoration: BoxDecoration(
+                  color: AppTheme.brandSoftBg(context),
+                  borderRadius: BorderRadius.circular(999),
+                ),
+                child: Row(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    Text(
+                      'Change',
+                      style: TextStyle(
+                        fontSize: 12,
+                        fontWeight: FontWeight.w700,
+                        color: AppTheme.onBrandSoftBg(context),
+                      ),
+                    ),
+                    const SizedBox(width: 2),
+                    Icon(
+                      Icons.chevron_right_rounded,
+                      size: 16,
+                      color: AppTheme.onBrandSoftBg(context),
+                    ),
+                  ],
+                ),
+              ),
+            ],
+          ),
         ),
       ),
     );

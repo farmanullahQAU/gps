@@ -680,14 +680,8 @@ class PdfGeneratorService {
     final startStr = DateFormat('yyyy-MM-dd').format(cur);
     final endStr = DateFormat('yyyy-MM-dd').format(end);
 
-    // If startDate is the 1st of a month and endDate is within that same month,
-    // render all calendar days of that month (28, 29, 30, or 31) in the matrix grid
-    // while keeping calculations bounded by [startDate, endDate].
-    final isSingleMonthFromFirst =
-        cur.day == 1 && cur.year == end.year && cur.month == end.month;
-    final matrixGridEnd = isSingleMonthFromFirst
-        ? KpkMonthlySummary.lastDayOfMonth(cur.year, cur.month)
-        : end;
+    // Render the exact selected date range (any number of days, capped at 31 days / 1 month max).
+    final matrixGridEnd = end;
     while (!cur.isAfter(matrixGridEnd) && daysInPeriod.length < 31) {
       daysInPeriod.add(cur);
       cur = DateTime(cur.year, cur.month, cur.day + 1);
