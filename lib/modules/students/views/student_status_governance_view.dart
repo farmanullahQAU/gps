@@ -402,16 +402,20 @@ class _StudentStatusGovernanceViewState extends State<StudentStatusGovernanceVie
       );
     }
 
+    final isDark = AppTheme.isDark(context);
+    final danger = isDark ? const Color(0xFFFB7185) : const Color(0xFFDC2626);
+    final dangerSoft = isDark ? const Color(0xFF3A1A1F) : const Color(0xFFFEF2F2);
+    final canvas = AppTheme.canvas(context);
+
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
-        // Official KPK Reason Selector Card
+        // Card 1: Official Reason Selection (Samsung One UI 24px borderless squircle)
         Container(
-          padding: const EdgeInsets.all(14),
+          padding: const EdgeInsets.fromLTRB(18, 18, 18, 10),
           decoration: BoxDecoration(
             color: surface,
-            borderRadius: BorderRadius.circular(16),
-            border: Border.all(color: border),
+            borderRadius: BorderRadius.circular(24),
           ),
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.start,
@@ -419,202 +423,224 @@ class _StudentStatusGovernanceViewState extends State<StudentStatusGovernanceVie
               Row(
                 children: [
                   Container(
-                    padding: const EdgeInsets.all(7),
+                    width: 40,
+                    height: 40,
                     decoration: BoxDecoration(
-                      color: const Color(0xFFFEE2E2),
-                      borderRadius: BorderRadius.circular(9),
+                      color: dangerSoft,
+                      shape: BoxShape.circle,
                     ),
-                    child: const Icon(Icons.person_remove_rounded, size: 18, color: Color(0xFFDC2626)),
+                    child: Icon(Icons.person_remove_rounded, size: 20, color: danger),
                   ),
-                  const SizedBox(width: 10),
+                  const SizedBox(width: 12),
                   Expanded(
                     child: Column(
                       crossAxisAlignment: CrossAxisAlignment.start,
                       children: [
                         Text(
-                          'Strike Off from Register (خارج از رجسٹر)',
-                          style: TextStyle(fontSize: 14, fontWeight: FontWeight.w800, color: headline),
+                          'Strike Off from Register',
+                          style: TextStyle(fontSize: 15.5, fontWeight: FontWeight.w800, color: headline, letterSpacing: -0.2),
                         ),
+                        const SizedBox(height: 1),
                         Text(
-                          'Select the official KP E&SED reason for removal',
-                          style: TextStyle(fontSize: 11, color: muted),
+                          'Select the official KP E&SED withdrawal reason',
+                          style: TextStyle(fontSize: 12, color: muted),
                         ),
                       ],
                     ),
                   ),
                 ],
               ),
-              const SizedBox(height: 12),
-
-              ..._kpkStruckOffReasons.map((item) {
+              const SizedBox(height: 14),
+              ...List.generate(_kpkStruckOffReasons.length, (idx) {
+                final item = _kpkStruckOffReasons[idx];
                 final title = item['title']!;
                 final urdu = item['urdu']!;
                 final selected = _selectedReason == title;
-                return Padding(
-                  padding: const EdgeInsets.only(bottom: 8),
-                  child: InkWell(
-                    borderRadius: BorderRadius.circular(11),
-                    onTap: () {
-                      HapticFeedback.selectionClick();
-                      setState(() {
-                        _selectedReason = title;
-                        if (title == 'Other Official Reason') {
-                          _customReasonCtrl.clear();
-                        } else {
-                          _customReasonCtrl.text = title;
-                        }
-                      });
-                    },
-                    child: AnimatedContainer(
-                      duration: const Duration(milliseconds: 140),
-                      padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
-                      decoration: BoxDecoration(
-                        color: selected ? const Color(0xFFFEF2F2) : AppTheme.canvas(context),
-                        borderRadius: BorderRadius.circular(11),
-                        border: Border.all(
-                          color: selected ? const Color(0xFFDC2626) : border,
-                          width: selected ? 1.4 : 1,
+                final isLast = idx == _kpkStruckOffReasons.length - 1;
+                return Column(
+                  children: [
+                    InkWell(
+                      borderRadius: BorderRadius.circular(14),
+                      onTap: () {
+                        HapticFeedback.selectionClick();
+                        setState(() {
+                          _selectedReason = title;
+                          if (title == 'Other Official Reason') {
+                            _customReasonCtrl.clear();
+                          } else {
+                            _customReasonCtrl.text = title;
+                          }
+                        });
+                      },
+                      child: AnimatedContainer(
+                        duration: const Duration(milliseconds: 140),
+                        padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 11),
+                        decoration: BoxDecoration(
+                          color: selected ? dangerSoft : Colors.transparent,
+                          borderRadius: BorderRadius.circular(14),
+                        ),
+                        child: Row(
+                          children: [
+                            Icon(
+                              selected ? Icons.radio_button_checked_rounded : Icons.radio_button_off_rounded,
+                              size: 20,
+                              color: selected ? danger : muted,
+                            ),
+                            const SizedBox(width: 12),
+                            Expanded(
+                              child: Column(
+                                crossAxisAlignment: CrossAxisAlignment.start,
+                                children: [
+                                  Text(
+                                    title,
+                                    style: TextStyle(
+                                      fontSize: 13.5,
+                                      fontWeight: selected ? FontWeight.w700 : FontWeight.w600,
+                                      color: selected ? danger : headline,
+                                    ),
+                                  ),
+                                  const SizedBox(height: 1),
+                                  Text(
+                                    urdu,
+                                    style: TextStyle(fontSize: 11.5, color: muted),
+                                  ),
+                                ],
+                              ),
+                            ),
+                          ],
                         ),
                       ),
-                      child: Row(
-                        children: [
-                          Icon(
-                            selected ? Icons.radio_button_checked_rounded : Icons.radio_button_off_rounded,
-                            size: 18,
-                            color: selected ? const Color(0xFFDC2626) : muted,
-                          ),
-                          const SizedBox(width: 10),
-                          Expanded(
-                            child: Column(
-                              crossAxisAlignment: CrossAxisAlignment.start,
-                              children: [
-                                Text(
-                                  title,
-                                  style: TextStyle(
-                                    fontSize: 12.5,
-                                    fontWeight: selected ? FontWeight.w800 : FontWeight.w600,
-                                    color: selected ? const Color(0xFF991B1B) : headline,
-                                  ),
-                                ),
-                                Text(
-                                  urdu,
-                                  style: TextStyle(fontSize: 10.5, color: muted),
-                                ),
-                              ],
-                            ),
-                          ),
-                        ],
-                      ),
                     ),
-                  ),
+                    if (!isLast)
+                      Divider(height: 1, indent: 44, color: border.withValues(alpha: 0.45)),
+                  ],
                 );
               }),
+            ],
+          ),
+        ),
+        const SizedBox(height: 14),
 
-              const SizedBox(height: 6),
+        // Card 2: Register Remark, Effective Date & Confirmation (Samsung One UI 24px squircle)
+        Container(
+          padding: const EdgeInsets.all(18),
+          decoration: BoxDecoration(
+            color: surface,
+            borderRadius: BorderRadius.circular(24),
+          ),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
               Text(
-                'Exact Reason Recorded in Register & Dakhil Kharij *',
-                style: TextStyle(fontSize: 11.5, fontWeight: FontWeight.w700, color: muted),
+                'Register & Dakhil Kharij Remark',
+                style: TextStyle(fontSize: 12.5, fontWeight: FontWeight.w700, color: muted),
               ),
-              const SizedBox(height: 5),
+              const SizedBox(height: 8),
               TextField(
                 controller: _customReasonCtrl,
                 maxLines: 2,
                 minLines: 1,
-                style: TextStyle(fontSize: 12.5, fontWeight: FontWeight.w600, color: headline),
+                style: TextStyle(fontSize: 13.5, fontWeight: FontWeight.w600, color: headline),
                 decoration: InputDecoration(
-                  hintText: 'Edit or type exact struck-off reason for reports & Dakhil Kharij...',
+                  hintText: 'Exact struck-off reason recorded in official registers...',
                   filled: true,
-                  fillColor: AppTheme.canvas(context),
-                  contentPadding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
-                  border: OutlineInputBorder(borderRadius: BorderRadius.circular(10)),
+                  fillColor: canvas,
+                  contentPadding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
+                  border: OutlineInputBorder(
+                    borderRadius: BorderRadius.circular(16),
+                    borderSide: BorderSide.none,
+                  ),
                 ),
               ),
-              const SizedBox(height: 10),
+              const SizedBox(height: 14),
 
-              // Effective Date picker
-              const SizedBox(height: 4),
+              // Effective Date Row
               InkWell(
                 onTap: () => _pickDate(isReadmit: false),
-                borderRadius: BorderRadius.circular(10),
+                borderRadius: BorderRadius.circular(16),
                 child: Container(
-                  padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
+                  padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 13),
                   decoration: BoxDecoration(
-                    color: AppTheme.canvas(context),
-                    borderRadius: BorderRadius.circular(10),
-                    border: Border.all(color: border),
+                    color: canvas,
+                    borderRadius: BorderRadius.circular(16),
                   ),
                   child: Row(
                     children: [
-                      const Icon(Icons.calendar_month_rounded, size: 17, color: Color(0xFFDC2626)),
-                      const SizedBox(width: 8),
-                      Text('Effective Strike-Off Date:', style: TextStyle(fontSize: 12, color: muted, fontWeight: FontWeight.w600)),
+                      Icon(Icons.calendar_today_rounded, size: 17, color: danger),
+                      const SizedBox(width: 10),
+                      Text(
+                        'Effective Date',
+                        style: TextStyle(fontSize: 13.5, color: muted, fontWeight: FontWeight.w600),
+                      ),
                       const Spacer(),
                       Text(
                         DateFormat('dd MMM yyyy').format(_effectiveDate),
-                        style: TextStyle(fontSize: 12.5, fontWeight: FontWeight.w800, color: headline),
+                        style: TextStyle(fontSize: 13.5, fontWeight: FontWeight.w800, color: headline),
                       ),
+                      const SizedBox(width: 4),
+                      Icon(Icons.chevron_right_rounded, size: 18, color: muted),
                     ],
                   ),
                 ),
               ),
-              const SizedBox(height: 12),
+              const SizedBox(height: 14),
 
-              // Register impact note
+              // Subtle Register Impact Note
               Container(
-                padding: const EdgeInsets.all(10),
+                padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 11),
                 decoration: BoxDecoration(
-                  color: const Color(0xFFFFFBEB),
-                  borderRadius: BorderRadius.circular(10),
-                  border: Border.all(color: const Color(0xFFFDE68A)),
+                  color: canvas,
+                  borderRadius: BorderRadius.circular(16),
                 ),
-                child: const Text(
-                  '• Student stays in this month\'s attendance register with the selected remark.\n'
-                  '• Automatically removed from active roll numbers starting next month.\n'
-                  '• Permanent withdrawal entry is logged in the Dakhil Kharij Register.',
-                  style: TextStyle(fontSize: 11, height: 1.4, fontWeight: FontWeight.w600, color: Color(0xFF92400E)),
-                ),
-              ),
-              const SizedBox(height: 8),
-
-              // Simple Confirmation Checkbox (NO PIN)
-              InkWell(
-                onTap: () => setState(() => _confirmed = !_confirmed),
-                borderRadius: BorderRadius.circular(8),
                 child: Row(
+                  crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
-                    Checkbox(
-                      value: _confirmed,
-                      activeColor: const Color(0xFFDC2626),
-                      onChanged: (v) => setState(() => _confirmed = v ?? false),
-                    ),
+                    Icon(Icons.info_outline_rounded, size: 17, color: muted),
+                    const SizedBox(width: 10),
                     Expanded(
                       child: Text(
-                        'I confirm striking off ${_student.fullName} from the class register.',
-                        style: TextStyle(fontSize: 12, fontWeight: FontWeight.w700, color: headline),
+                        'Remains in this month\'s register with hatched pattern after the effective date, removed from next month\'s active roll, and logged permanently in Dakhil Kharij.',
+                        style: TextStyle(fontSize: 11.8, height: 1.4, color: muted),
                       ),
                     ),
                   ],
                 ),
               ),
-              const SizedBox(height: 10),
+              const SizedBox(height: 8),
+
+              // Clean Confirmation Switch (NO PIN)
+              SwitchListTile.adaptive(
+                contentPadding: const EdgeInsets.symmetric(horizontal: 2),
+                activeThumbColor: danger,
+                title: Text(
+                  'Confirm striking off ${_student.fullName}',
+                  style: TextStyle(fontSize: 13.5, fontWeight: FontWeight.w700, color: headline),
+                ),
+                value: _confirmed,
+                onChanged: (v) => setState(() => _confirmed = v),
+              ),
+              const SizedBox(height: 12),
 
               SizedBox(
                 width: double.infinity,
-                height: 46,
-                child: ElevatedButton.icon(
-                  style: ElevatedButton.styleFrom(
+                height: 52,
+                child: FilledButton.icon(
+                  style: FilledButton.styleFrom(
                     backgroundColor: const Color(0xFFDC2626),
                     foregroundColor: Colors.white,
-                    elevation: 0,
-                    shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
+                    shape: const StadiumBorder(),
                   ),
                   onPressed: _isSubmitting ? null : _submitStrikeOff,
                   icon: _isSubmitting
-                      ? const SizedBox(width: 16, height: 16, child: CircularProgressIndicator(color: Colors.white, strokeWidth: 2))
-                      : const Icon(Icons.person_remove_rounded, size: 18),
+                      ? const SizedBox(
+                          width: 18,
+                          height: 18,
+                          child: CircularProgressIndicator(color: Colors.white, strokeWidth: 2),
+                        )
+                      : const Icon(Icons.person_remove_rounded, size: 19),
                   label: Text(
                     _isSubmitting ? 'Processing...' : 'Confirm Strike Off',
-                    style: const TextStyle(fontSize: 13.5, fontWeight: FontWeight.w800),
+                    style: const TextStyle(fontSize: 14.5, fontWeight: FontWeight.w800),
                   ),
                 ),
               ),
