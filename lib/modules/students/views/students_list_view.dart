@@ -139,48 +139,89 @@ class StudentsListView extends StatelessWidget {
                     ),
                   ],
                 ),
-                const SizedBox(height: 10),
-                Obx(() => SingleChildScrollView(
-                      scrollDirection: Axis.horizontal,
-                      child: Row(
+                const SizedBox(height: 12),
+                Obx(() {
+                  final hasCustomFilter = controller.statusFilter.value != 'active' ||
+                      controller.genderFilter.value != 'all' ||
+                      controller.searchQuery.value.trim().isNotEmpty;
+                  return Column(
+                    crossAxisAlignment: CrossAxisAlignment.stretch,
+                    children: [
+                      // Row 1: Full-width Samsung One UI Status Segmented Pills (no hidden scroll)
+                      Container(
+                        padding: const EdgeInsets.all(4),
+                        decoration: BoxDecoration(
+                          color: canvas,
+                          borderRadius: BorderRadius.circular(999),
+                        ),
+                        child: Row(
+                          children: [
+                            Expanded(child: _statusChip(context, controller, 'active', 'Active')),
+                            Expanded(child: _statusChip(context, controller, 'inactive', 'Struck Off')),
+                            Expanded(child: _statusChip(context, controller, 'slc_issued', 'SLC')),
+                            Expanded(child: _statusChip(context, controller, 'all', 'All')),
+                          ],
+                        ),
+                      ),
+                      const SizedBox(height: 8),
+                      // Row 2: Clearly Labeled Gender Pills + 1-Tap Reset
+                      Row(
                         children: [
-                          Container(
-                            padding: const EdgeInsets.all(3),
-                            decoration: BoxDecoration(
-                              color: canvas,
-                              borderRadius: BorderRadius.circular(10),
-                              border: Border.all(color: border),
-                            ),
-                            child: Row(
-                              mainAxisSize: MainAxisSize.min,
-                              children: [
-                                _statusChip(controller, 'active', 'Active'),
-                                _statusChip(controller, 'slc_issued', 'SLC Issued'),
-                                _statusChip(controller, 'inactive', 'Struck Off'),
-                                _statusChip(controller, 'all', 'All'),
-                              ],
+                          Text(
+                            'Gender',
+                            style: TextStyle(
+                              fontSize: 11.5,
+                              fontWeight: FontWeight.w700,
+                              color: muted,
                             ),
                           ),
                           const SizedBox(width: 8),
-                          Container(
-                            padding: const EdgeInsets.all(3),
-                            decoration: BoxDecoration(
-                              color: canvas,
-                              borderRadius: BorderRadius.circular(10),
-                              border: Border.all(color: border),
-                            ),
-                            child: Row(
-                              mainAxisSize: MainAxisSize.min,
-                              children: [
-                                _genderChip(controller, 'all', 'All', Icons.people_outline_rounded),
-                                _genderChip(controller, 'male', 'Male', Icons.male_rounded),
-                                _genderChip(controller, 'female', 'Female', Icons.female_rounded),
-                              ],
+                          Expanded(
+                            child: SingleChildScrollView(
+                              scrollDirection: Axis.horizontal,
+                              child: Row(
+                                children: [
+                                  _genderChip(context, controller, 'all', 'All', Icons.people_outline_rounded),
+                                  const SizedBox(width: 6),
+                                  _genderChip(context, controller, 'male', 'Boys', Icons.male_rounded),
+                                  const SizedBox(width: 6),
+                                  _genderChip(context, controller, 'female', 'Girls', Icons.female_rounded),
+                                ],
+                              ),
                             ),
                           ),
+                          if (hasCustomFilter) ...[
+                            const SizedBox(width: 6),
+                            InkWell(
+                              borderRadius: BorderRadius.circular(999),
+                              onTap: () {
+                                controller.statusFilter.value = 'active';
+                                controller.genderFilter.value = 'all';
+                                controller.searchQuery.value = '';
+                                controller.loadStudents();
+                              },
+                              child: Container(
+                                padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 5),
+                                decoration: BoxDecoration(
+                                  color: AppTheme.brandSoftBg(context),
+                                  borderRadius: BorderRadius.circular(999),
+                                ),
+                                child: Text(
+                                  'Reset',
+                                  style: TextStyle(
+                                    fontSize: 11,
+                                    fontWeight: FontWeight.w800,
+                                    color: AppTheme.onBrandSoftBg(context),
+                                  ),
+                                ),
+                              ),
+                            ),
+                          ],
                         ],
                       ),
-                    )),
+                    ],
+                  );
+                }),
               ],
             ),
           ),
@@ -531,8 +572,10 @@ class StudentsListView extends StatelessWidget {
     );
   }
 
-  Widget _statusChip(StudentsController controller, String statusKey, String label) {
+  Widget _statusChip(BuildContext context, StudentsController controller, String statusKey, String label) {
     final isSelected = controller.statusFilter.value == statusKey;
+    final brand = AppTheme.brand(context);
+    final muted = AppTheme.muted(context);
     return GestureDetector(
       onTap: () {
         controller.statusFilter.value = statusKey;
@@ -540,25 +583,37 @@ class StudentsListView extends StatelessWidget {
       },
       child: AnimatedContainer(
         duration: const Duration(milliseconds: 160),
-        padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
+        padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 7),
+        alignment: Alignment.center,
         decoration: BoxDecoration(
-          color: isSelected ? AppColors.primaryDark : Colors.transparent,
-          borderRadius: BorderRadius.circular(7),
+          color: isSelected ? brand : Colors.transparent,
+          borderRadius: BorderRadius.circular(999),
         ),
         child: Text(
           label,
+          maxLines: 1,
+          overflow: TextOverflow.ellipsis,
           style: TextStyle(
             fontSize: 11.5,
-            fontWeight: isSelected ? FontWeight.w700 : FontWeight.w600,
-            color: isSelected ? Colors.white : AppColors.textSecondary,
+            fontWeight: isSelected ? FontWeight.w800 : FontWeight.w600,
+            color: isSelected ? Colors.white : muted,
           ),
         ),
       ),
     );
   }
 
-  Widget _genderChip(StudentsController controller, String genderKey, String label, IconData icon) {
+  Widget _genderChip(
+    BuildContext context,
+    StudentsController controller,
+    String genderKey,
+    String label,
+    IconData icon,
+  ) {
     final isSelected = controller.genderFilter.value == genderKey;
+    final brand = AppTheme.brand(context);
+    final muted = AppTheme.muted(context);
+    final canvas = AppTheme.canvas(context);
     return GestureDetector(
       onTap: () {
         controller.genderFilter.value = genderKey;
@@ -566,10 +621,10 @@ class StudentsListView extends StatelessWidget {
       },
       child: AnimatedContainer(
         duration: const Duration(milliseconds: 160),
-        padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
+        padding: const EdgeInsets.symmetric(horizontal: 11, vertical: 6),
         decoration: BoxDecoration(
-          color: isSelected ? AppColors.primary : Colors.transparent,
-          borderRadius: BorderRadius.circular(7),
+          color: isSelected ? brand : canvas,
+          borderRadius: BorderRadius.circular(999),
         ),
         child: Row(
           mainAxisSize: MainAxisSize.min,
@@ -577,7 +632,7 @@ class StudentsListView extends StatelessWidget {
             Icon(
               icon,
               size: 13.5,
-              color: isSelected ? Colors.white : AppColors.textSecondary,
+              color: isSelected ? Colors.white : muted,
             ),
             const SizedBox(width: 4),
             Text(
@@ -585,7 +640,7 @@ class StudentsListView extends StatelessWidget {
               style: TextStyle(
                 fontSize: 11.5,
                 fontWeight: isSelected ? FontWeight.w700 : FontWeight.w600,
-                color: isSelected ? Colors.white : AppColors.textSecondary,
+                color: isSelected ? Colors.white : muted,
               ),
             ),
           ],
