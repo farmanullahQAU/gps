@@ -56,7 +56,6 @@ class _EditProfileViewState extends State<EditProfileView> {
   String? _selectedClassId;
   bool _obscurePassword = true;
   bool _obscureConfirmPassword = true;
-  bool _obscurePin = true;
   bool _isSaving = false;
 
   // Goshwara Service Particulars
@@ -1114,24 +1113,6 @@ class _EditProfileViewState extends State<EditProfileView> {
               suffixIcon: IconButton(
                 icon: Icon(_obscureConfirmPassword ? Icons.visibility_off_outlined : Icons.visibility_outlined, size: 18),
                 onPressed: () => setState(() => _obscureConfirmPassword = !_obscureConfirmPassword),
-              ),
-            ),
-          ),
-          const SizedBox(height: 12),
-          _fieldLabel('4-Digit Offline PIN', context),
-          TextFormField(
-            controller: _pinController,
-            keyboardType: TextInputType.number,
-            maxLength: 4,
-            obscureText: _obscurePin,
-            style: TextStyle(fontSize: 14, fontWeight: FontWeight.w800, letterSpacing: 4, color: AppTheme.headline(context)),
-            inputFormatters: [FilteringTextInputFormatter.digitsOnly],
-            decoration: _inputDecoration(
-              context,
-              hintText: 'Leave blank to keep existing PIN',
-              suffixIcon: IconButton(
-                icon: Icon(_obscurePin ? Icons.visibility_off_outlined : Icons.visibility_outlined, size: 18),
-                onPressed: () => setState(() => _obscurePin = !_obscurePin),
               ),
             ),
           ),

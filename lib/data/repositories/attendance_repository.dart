@@ -456,6 +456,8 @@ class AttendanceRepository {
       if (decision == 'approved') {
         final isReopenReq = request.proposedStatus == 'reopen_register' ||
             request.studentId == '__reopen_register__';
+        final isPasswordResetReq = request.proposedStatus == 'password_reset' ||
+            request.studentId == '__password_reset__';
         if (isReopenReq) {
           await updateSessionStatus(
             schoolId: request.schoolId,
@@ -466,7 +468,7 @@ class AttendanceRepository {
             userId: reviewedByUserId,
             notes: 'Reopen approved for ${request.requestedByName}: ${request.reason}',
           );
-        } else {
+        } else if (!isPasswordResetReq) {
           await markAttendance(
             schoolId: request.schoolId,
             studentId: request.studentId,

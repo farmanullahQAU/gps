@@ -2789,9 +2789,11 @@ class _ApprovalsAuditSubPageState extends State<ApprovalsAuditSubPage> {
               ),
               const SizedBox(height: 6),
               Text(
-                (r.proposedStatus == 'reopen_register' || r.studentId == '__reopen_register__')
-                    ? 'Action: Reopen Locked Attendance Register'
-                    : 'Change: ${r.oldStatus.toUpperCase()} → ${r.proposedStatus.toUpperCase()}',
+                (r.proposedStatus == 'password_reset' || r.studentId == '__password_reset__')
+                    ? 'Action: Staff Password Reset Request'
+                    : (r.proposedStatus == 'reopen_register' || r.studentId == '__reopen_register__')
+                        ? 'Action: Reopen Locked Attendance Register'
+                        : 'Change: ${r.oldStatus.toUpperCase()} → ${r.proposedStatus.toUpperCase()}',
                 style: TextStyle(
                   fontSize: 12.5,
                   fontWeight: FontWeight.w700,
@@ -2820,14 +2822,66 @@ class _ApprovalsAuditSubPageState extends State<ApprovalsAuditSubPage> {
                     ),
                     const SizedBox(width: 10),
                     Expanded(
-                      child: ElevatedButton.icon(
-                        style: ElevatedButton.styleFrom(
+                      child: FilledButton.icon(
+                        style: FilledButton.styleFrom(
                           backgroundColor: AppColors.present,
                           foregroundColor: Colors.white,
                         ),
-                        icon: const Icon(Icons.check_rounded, size: 17),
-                        label: const Text('Approve'),
-                        onPressed: () => controller.decideCorrectionRequest(r, 'approved'),
+                        icon: Icon(
+                          (r.proposedStatus == 'password_reset' || r.studentId == '__password_reset__')
+                              ? Icons.key_rounded
+                              : Icons.check_rounded,
+                          size: 17,
+                        ),
+                        label: Text(
+                          (r.proposedStatus == 'password_reset' || r.studentId == '__password_reset__')
+                              ? 'Set Password'
+                              : 'Approve',
+                        ),
+                        onPressed: () {
+                          if (r.proposedStatus == 'password_reset' || r.studentId == '__password_reset__') {
+                            final pwdCtrl = TextEditingController();
+                            showDialog(
+                              context: context,
+                              builder: (dCtx) => AlertDialog(
+                                shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(24)),
+                                title: Text('Set New Password • ${r.requestedByName}'),
+                                content: TextField(
+                                  controller: pwdCtrl,
+                                  decoration: const InputDecoration(
+                                    labelText: 'New Password (min 6 chars)',
+                                    hintText: 'Enter new password',
+                                  ),
+                                ),
+                                actions: [
+                                  TextButton(
+                                    onPressed: () => Navigator.pop(dCtx),
+                                    child: const Text('Cancel'),
+                                  ),
+                                  FilledButton(
+                                    onPressed: () async {
+                                      final newPwd = pwdCtrl.text.trim();
+                                      if (newPwd.length < 6) {
+                                        Get.snackbar('Too Short', 'Password must be at least 6 characters.');
+                                        return;
+                                      }
+                                      Navigator.pop(dCtx);
+                                      await controller.resetTeacherCredentials(
+                                        teacherId: r.requestedByUserId,
+                                        teacherName: r.requestedByName,
+                                        newPassword: newPwd,
+                                      );
+                                      await controller.decideCorrectionRequest(r, 'approved');
+                                    },
+                                    child: const Text('Save Password'),
+                                  ),
+                                ],
+                              ),
+                            );
+                          } else {
+                            controller.decideCorrectionRequest(r, 'approved');
+                          }
+                        },
                       ),
                     ),
                   ],
