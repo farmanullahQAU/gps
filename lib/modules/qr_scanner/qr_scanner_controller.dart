@@ -199,10 +199,13 @@ class QrScannerController extends GetxController {
 
       if (student.status != 'active') {
         HapticFeedback.vibrate();
+        final isStruckOff = student.status == 'inactive';
         _emit(
           student: student,
           status: 'ineligible',
-          message: '${student.fullName} status is ${student.status.toUpperCase()} — cannot mark attendance.',
+          message: isStruckOff
+              ? 'STRUCK OFF: ${student.fullName} is struck off from the register — attendance blocked.'
+              : 'SLC ISSUED: ${student.fullName} has left school — attendance blocked.',
           holdMs: _kRejectHoldMs,
         );
         return;

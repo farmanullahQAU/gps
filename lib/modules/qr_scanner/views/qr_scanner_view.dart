@@ -3,6 +3,7 @@ import 'package:flutter/services.dart';
 import 'package:get/get.dart';
 import 'package:mobile_scanner/mobile_scanner.dart';
 import '../../../core/theme/app_theme.dart';
+import '../../../core/widgets/student_avatar.dart';
 import '../qr_scanner_controller.dart';
 import '../../attendance/attendance_controller.dart';
 
@@ -585,21 +586,25 @@ class _QrScannerViewState extends State<QrScannerView> with TickerProviderStateM
       statusBadgeColor = AppColors.leave;
       statusBadgeText = 'ALREADY MARKED';
     } else if (status.isNotEmpty) {
-      statusIcon = Icons.error_outline_rounded;
+      statusIcon = Icons.block_rounded;
       iconColor = AppColors.absent;
       bgTint = AppColors.absentBg;
       statusBadgeColor = AppColors.absent;
-      statusBadgeText = status == 'revoked' ? 'REVOKED' : 'WARNING';
+      statusBadgeText = status == 'revoked'
+          ? 'REVOKED'
+          : (status == 'ineligible' && hasStudent && student.status == 'inactive')
+              ? 'STRUCK OFF'
+              : 'BLOCKED';
     }
 
     return Container(
       padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 14),
       decoration: BoxDecoration(
-        color: Colors.white,
-        borderRadius: BorderRadius.circular(18),
+        color: AppTheme.surface(context),
+        borderRadius: BorderRadius.circular(24),
         boxShadow: [
           BoxShadow(
-            color: Colors.black.withValues(alpha: 0.35),
+            color: Colors.black.withValues(alpha: 0.32),
             blurRadius: 18,
             offset: const Offset(0, 6),
           ),
@@ -610,16 +615,44 @@ class _QrScannerViewState extends State<QrScannerView> with TickerProviderStateM
         children: [
           Row(
             children: [
-              // Left Badge / Avatar
-              Container(
-                width: 48,
-                height: 48,
-                decoration: BoxDecoration(
-                  color: bgTint,
-                  borderRadius: BorderRadius.circular(14),
+              // Instant Student Photo (Mini Virtual ID) with status badge overlay
+              if (hasStudent)
+                Stack(
+                  clipBehavior: Clip.none,
+                  children: [
+                    StudentAvatar(
+                      name: student.fullName,
+                      photoUrl: student.photoUrl,
+                      gender: student.gender,
+                      radius: 28,
+                      badgeText: student.rollNumber,
+                      badgeColor: statusBadgeColor,
+                    ),
+                    Positioned(
+                      right: -3,
+                      bottom: -3,
+                      child: Container(
+                        padding: const EdgeInsets.all(2.5),
+                        decoration: BoxDecoration(
+                          color: statusBadgeColor,
+                          shape: BoxShape.circle,
+                          border: Border.all(color: AppTheme.surface(context), width: 2),
+                        ),
+                        child: Icon(statusIcon, size: 13, color: Colors.white),
+                      ),
+                    ),
+                  ],
+                )
+              else
+                Container(
+                  width: 52,
+                  height: 52,
+                  decoration: BoxDecoration(
+                    color: bgTint,
+                    shape: BoxShape.circle,
+                  ),
+                  child: Icon(statusIcon, size: 26, color: iconColor),
                 ),
-                child: Icon(statusIcon, size: 28, color: iconColor),
-              ),
               const SizedBox(width: 14),
 
               // Middle info
