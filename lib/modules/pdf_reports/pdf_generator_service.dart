@@ -593,16 +593,19 @@ class PdfGeneratorService {
           _buildKpkMonthlyFormulaBanner(kpkSummary),
           pw.SizedBox(height: 10),
           pw.TableHelper.fromTextArray(
-            headerStyle: pw.TextStyle(fontWeight: pw.FontWeight.bold, fontSize: 7.3, color: PdfColors.white),
-            headerDecoration: const pw.BoxDecoration(color: PdfColors.green900),
+            border: pw.TableBorder.all(color: PdfColors.grey300, width: 0.5),
+            headerStyle: pw.TextStyle(fontWeight: pw.FontWeight.bold, fontSize: 7.6, color: PdfColors.white),
+            headerDecoration: const pw.BoxDecoration(color: PdfColor.fromInt(0xFF0D4A2E)),
+            headerPadding: const pw.EdgeInsets.symmetric(horizontal: 4, vertical: 6),
+            oddRowDecoration: const pw.BoxDecoration(color: PdfColor.fromInt(0xFFF8FAF8)),
             cellAlignment: pw.Alignment.center,
             cellAlignments: const {
               2: pw.Alignment.centerLeft,
               3: pw.Alignment.centerLeft,
               13: pw.Alignment.centerLeft,
             },
-            cellPadding: const pw.EdgeInsets.symmetric(horizontal: 3.5, vertical: 3.5),
-            cellStyle: const pw.TextStyle(fontSize: 7.3),
+            cellPadding: const pw.EdgeInsets.symmetric(horizontal: 4, vertical: 5),
+            cellStyle: const pw.TextStyle(fontSize: 7.5, color: PdfColors.grey900),
             columnWidths: const {
               0: pw.FixedColumnWidth(20), // Sr
               1: pw.FixedColumnWidth(48), // Adm No
@@ -1366,14 +1369,17 @@ class PdfGeneratorService {
           pw.Text('Chronological Attendance Log', style: pw.TextStyle(fontWeight: pw.FontWeight.bold, fontSize: 10.5, color: PdfColors.green900)),
           pw.SizedBox(height: 6),
           pw.TableHelper.fromTextArray(
-            headerStyle: pw.TextStyle(fontWeight: pw.FontWeight.bold, fontSize: 8.2, color: PdfColors.white),
-            headerDecoration: const pw.BoxDecoration(color: PdfColors.green900),
+            border: pw.TableBorder.all(color: PdfColors.grey300, width: 0.5),
+            headerStyle: pw.TextStyle(fontWeight: pw.FontWeight.bold, fontSize: 8.4, color: PdfColors.white),
+            headerDecoration: const pw.BoxDecoration(color: PdfColor.fromInt(0xFF0D4A2E)),
+            headerPadding: const pw.EdgeInsets.symmetric(horizontal: 8, vertical: 6.5),
+            oddRowDecoration: const pw.BoxDecoration(color: PdfColor.fromInt(0xFFF8FAF8)),
             cellAlignment: pw.Alignment.center,
             cellAlignments: const {
               0: pw.Alignment.centerLeft,
             },
-            cellPadding: const pw.EdgeInsets.symmetric(horizontal: 6, vertical: 4),
-            cellStyle: const pw.TextStyle(fontSize: 8.2),
+            cellPadding: const pw.EdgeInsets.symmetric(horizontal: 8, vertical: 5.5),
+            cellStyle: const pw.TextStyle(fontSize: 8.4, color: PdfColors.grey900),
             columnWidths: const {
               0: pw.FlexColumnWidth(1.4), // Date
               1: pw.FlexColumnWidth(1.0), // 1st Time
@@ -1385,8 +1391,10 @@ class PdfGeneratorService {
             headers: ['Date', '1st Time', '2nd Time', 'Status', 'Arrival', 'Departure'],
             data: studentRecords.map((r) {
               final mark = KpkDayMark.fromRecord(r);
+              final dt = parseFlexibleDate(r.date);
+              final dateLabel = dt != null ? DateFormat('dd-MM-yyyy').format(dt) : r.date;
               return [
-                r.date,
+                dateLabel,
                 mark.firstTime == '_' ? '-' : mark.firstTime,
                 mark.secondTime == '_' ? '-' : mark.secondTime,
                 _formatStatusLabel(r.status),
@@ -2703,22 +2711,29 @@ class PdfGeneratorService {
           ),
           pw.SizedBox(height: 8),
           pw.TableHelper.fromTextArray(
-            headerStyle: pw.TextStyle(fontWeight: pw.FontWeight.bold, fontSize: 8.5, color: PdfColors.white),
-            headerDecoration: const pw.BoxDecoration(color: PdfColors.green900),
+            border: pw.TableBorder.all(color: PdfColors.grey300, width: 0.5),
+            headerStyle: pw.TextStyle(fontWeight: pw.FontWeight.bold, fontSize: 8.4, color: PdfColors.white),
+            headerDecoration: const pw.BoxDecoration(color: PdfColor.fromInt(0xFF0D4A2E)),
+            headerPadding: const pw.EdgeInsets.symmetric(horizontal: 6, vertical: 7),
+            oddRowDecoration: const pw.BoxDecoration(color: PdfColor.fromInt(0xFFF8FAF8)),
             cellAlignment: pw.Alignment.center,
-            cellStyle: const pw.TextStyle(fontSize: 8.5),
+            cellAlignments: const {
+              0: pw.Alignment.centerLeft,
+            },
+            cellPadding: const pw.EdgeInsets.symmetric(horizontal: 6, vertical: 6),
+            cellStyle: const pw.TextStyle(fontSize: 8.4, color: PdfColors.grey900),
             headers: [
               'Class',
               'Section',
-              'Boys (Male)',
-              'Girls (Female)',
-              'Total Enrolled',
+              'Boys',
+              'Girls',
+              'Enrolled',
               'Present',
               'Absent',
               'Late',
               'Leave',
               'Unmarked',
-              'Attendance %',
+              'Attend %',
             ],
             data: [
               ...summaries.map((s) => [
