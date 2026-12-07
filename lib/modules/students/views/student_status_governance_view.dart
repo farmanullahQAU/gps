@@ -3,6 +3,7 @@ import 'package:flutter/services.dart';
 import 'package:get/get.dart';
 import 'package:intl/intl.dart';
 import '../../../core/database/app_database.dart';
+import '../../../core/services/notification_service.dart';
 import '../../../core/theme/app_theme.dart';
 import '../../../core/widgets/student_avatar.dart';
 import '../../../data/repositories/student_repository.dart';
@@ -183,6 +184,20 @@ class _StudentStatusGovernanceViewState extends State<StudentStatusGovernanceVie
         reason: finalReason,
         leavingDateIso: isoDate,
       );
+      try {
+        final adminName = Get.isRegistered<AuthController>()
+            ? (Get.find<AuthController>().currentUser.value?.name ?? 'Head Teacher')
+            : 'Head Teacher';
+        NotificationService.instance.sendSchoolAlert(
+          type: 'student_struck_off',
+          title: '🚫 Student Struck Off',
+          bodyText: '$adminName struck off ${_student.fullName} (Adm #${_student.admissionNumber}) effective $isoDate — $finalReason.',
+          data: {
+            'studentId': _student.id,
+            'admissionNumber': _student.admissionNumber,
+          },
+        );
+      } catch (_) {}
       await _studentsCtrl.loadStudents();
       await _attCtrl.loadStudentsAndAttendance();
       if (Get.isRegistered<PdfReportsController>()) {
@@ -228,6 +243,20 @@ class _StudentStatusGovernanceViewState extends State<StudentStatusGovernanceVie
         readmissionDateIso: isoDate,
         readmissionRemarks: _readmitRemarksCtrl.text.trim(),
       );
+      try {
+        final adminName = Get.isRegistered<AuthController>()
+            ? (Get.find<AuthController>().currentUser.value?.name ?? 'Head Teacher')
+            : 'Head Teacher';
+        NotificationService.instance.sendSchoolAlert(
+          type: 'student_readmitted',
+          title: '✅ Student Re-Admitted',
+          bodyText: '$adminName re-admitted ${newStudent.fullName} with Adm #${newStudent.admissionNumber} (Prev #${_student.admissionNumber}) in ${_targetClass!.name}.',
+          data: {
+            'studentId': newStudent.id,
+            'admissionNumber': newStudent.admissionNumber,
+          },
+        );
+      } catch (_) {}
       await _studentsCtrl.loadStudents();
       await _attCtrl.loadStudentsAndAttendance();
       if (Get.isRegistered<PdfReportsController>()) {
