@@ -139,7 +139,7 @@ class _StudentStatusGovernanceViewState extends State<StudentStatusGovernanceVie
     if (isReadmit) {
       final struckDt = DateTime.tryParse((_extInfo?.leavingDate ?? '').trim());
       minDate = struckDt != null
-          ? DateTime(struckDt.year, struckDt.month, struckDt.day)
+          ? DateTime(struckDt.year, struckDt.month + 1, 1)
           : monthStart;
     } else {
       final admDt = DateTime.tryParse(_student.admissionDate.trim());

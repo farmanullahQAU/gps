@@ -966,6 +966,21 @@ class StudentRepository {
       );
     }
 
+    // KPK Rule: A student struck off in a month cannot be re-admitted in the same month — only from the 1st of next month.
+    final struckDt = DateTime.tryParse((prevExt.leavingDate ?? '').trim());
+    final readmitDt = DateTime.tryParse(readmissionDateIso.trim());
+    if (struckDt != null && readmitDt != null) {
+      final nextMonthFirst = DateTime(struckDt.year, struckDt.month + 1, 1);
+      final readmitDay = DateTime(readmitDt.year, readmitDt.month, readmitDt.day);
+      if (readmitDay.isBefore(nextMonthFirst)) {
+        final nextMonthLabel =
+            '${nextMonthFirst.day.toString().padLeft(2, '0')}-${nextMonthFirst.month.toString().padLeft(2, '0')}-${nextMonthFirst.year}';
+        throw Exception(
+          'A student struck off in the current month cannot be re-admitted in the same month. Re-admission is allowed starting from $nextMonthLabel.',
+        );
+      }
+    }
+
     final prevParent = await studentDao.getParentContact(previousRecord.id);
 
     final newStudent = await createStudent(
