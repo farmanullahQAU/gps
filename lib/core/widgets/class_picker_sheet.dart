@@ -6,6 +6,67 @@ import '../../modules/auth/auth_controller.dart';
 import '../database/app_database.dart';
 import '../theme/app_theme.dart';
 
+/// Reusable Samsung One UI pill chip for switching the active class across the app.
+class OneUiClassChip extends StatelessWidget {
+  final AttendanceController attendanceCtrl;
+  final Future<void> Function()? onClassChanged;
+  final bool showSection;
+
+  const OneUiClassChip({
+    super.key,
+    required this.attendanceCtrl,
+    this.onClassChanged,
+    this.showSection = false,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    final bg = AppTheme.brandSoftBg(context);
+    final fg = AppTheme.onBrandSoftBg(context);
+
+    return Obx(() {
+      final cls = attendanceCtrl.selectedClass.value?.name ?? 'Select Class';
+      final sec = attendanceCtrl.selectedSection.value?.name;
+      final label = (showSection && sec != null && sec.isNotEmpty) ? '$cls · $sec' : cls;
+
+      return Material(
+        color: bg,
+        borderRadius: BorderRadius.circular(999),
+        child: InkWell(
+          borderRadius: BorderRadius.circular(999),
+          onTap: () async {
+            await showClassPickerSheet(context, attendanceCtrl);
+            if (onClassChanged != null) {
+              await onClassChanged!();
+            }
+          },
+          child: Padding(
+            padding: const EdgeInsets.symmetric(horizontal: 13, vertical: 9),
+            child: Row(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                Icon(Icons.class_rounded, size: 15, color: fg),
+                const SizedBox(width: 6),
+                Text(
+                  label,
+                  style: TextStyle(
+                    fontSize: 12.5,
+                    fontWeight: FontWeight.w800,
+                    color: fg,
+                    letterSpacing: -0.1,
+                  ),
+                ),
+                const SizedBox(width: 3),
+                Icon(Icons.keyboard_arrow_down_rounded, size: 18, color: fg),
+              ],
+            ),
+          ),
+        ),
+      );
+    });
+  }
+}
+
 /// Shared Samsung One UI bottom sheet for choosing the active class (Kachi – Class 5).
 Future<void> showClassPickerSheet(BuildContext context, AttendanceController controller) async {
   await showModalBottomSheet(

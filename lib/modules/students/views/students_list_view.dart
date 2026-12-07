@@ -72,46 +72,15 @@ class StudentsListView extends StatelessWidget {
               children: [
                 Row(
                   children: [
-                    // Precise, professional Class Selection Dropdown
-                    Obx(() {
-                      final cls = attendanceCtrl.selectedClass.value?.name ?? 'Class';
-                      final sec = attendanceCtrl.selectedSection.value?.name;
-                      final label = sec == null ? cls : '$cls · $sec';
-
-                      return InkWell(
-                        onTap: () async {
-                          await showClassPickerSheet(context, attendanceCtrl);
-                          await controller.loadStudents();
-                        },
-                        borderRadius: BorderRadius.circular(10),
-                        child: Container(
-                          padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
-                          decoration: BoxDecoration(
-                            borderRadius: BorderRadius.circular(10),
-                            border: Border.all(color: border, width: 1.2),
-                          ),
-                          child: Row(
-                            mainAxisSize: MainAxisSize.min,
-                            children: [
-                              Text(
-                                label,
-                                style: TextStyle(
-                                  fontSize: 13,
-                                  fontWeight: FontWeight.w800,
-                                  color: headline,
-                                ),
-                              ),
-                              const SizedBox(width: 4),
-                              Icon(Icons.arrow_drop_down_rounded, size: 20, color: muted),
-                            ],
-                          ),
-                        ),
-                      );
-                    }),
+                    // Unified Samsung One UI Switch Class Pill
+                    OneUiClassChip(
+                      attendanceCtrl: attendanceCtrl,
+                      onClassChanged: () => controller.loadStudents(),
+                    ),
                     const SizedBox(width: 10),
                     Expanded(
                       child: SizedBox(
-                        height: 42,
+                        height: 40,
                         child: TextField(
                           onChanged: (val) {
                             controller.searchQuery.value = val;
@@ -119,19 +88,23 @@ class StudentsListView extends StatelessWidget {
                           },
                           style: TextStyle(fontSize: 13, color: headline),
                           decoration: InputDecoration(
-                            hintText: 'Search roll, name, admission...',
-                            hintStyle: TextStyle(fontSize: 12, color: muted),
+                            hintText: 'Search roll, name, adm...',
+                            hintStyle: TextStyle(fontSize: 12.5, color: muted),
                             prefixIcon: Icon(Icons.search_rounded, size: 18, color: muted),
-                            contentPadding: const EdgeInsets.symmetric(vertical: 0, horizontal: 10),
+                            contentPadding: const EdgeInsets.symmetric(vertical: 0, horizontal: 12),
                             filled: true,
                             fillColor: canvas,
                             border: OutlineInputBorder(
-                              borderRadius: BorderRadius.circular(10),
-                              borderSide: BorderSide(color: border),
+                              borderRadius: BorderRadius.circular(999),
+                              borderSide: BorderSide.none,
                             ),
                             enabledBorder: OutlineInputBorder(
-                              borderRadius: BorderRadius.circular(10),
-                              borderSide: BorderSide(color: border),
+                              borderRadius: BorderRadius.circular(999),
+                              borderSide: BorderSide.none,
+                            ),
+                            focusedBorder: OutlineInputBorder(
+                              borderRadius: BorderRadius.circular(999),
+                              borderSide: BorderSide(color: AppTheme.brand(context), width: 1.2),
                             ),
                           ),
                         ),
