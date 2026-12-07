@@ -526,6 +526,42 @@ class _DakhilKharijRegisterViewState extends State<DakhilKharijRegisterView> {
               }),
             ],
           ),
+          pw.SizedBox(height: 26),
+          pw.Row(
+            mainAxisAlignment: pw.MainAxisAlignment.spaceBetween,
+            children: [
+              for (final label in const [
+                'Signature of Incharge',
+                'Signature of Inspection Committee',
+                'Signature of Head Teacher',
+              ])
+                pw.Container(
+                  width: 195,
+                  child: pw.Column(
+                    crossAxisAlignment: pw.CrossAxisAlignment.center,
+                    children: [
+                      pw.Container(
+                        height: 18,
+                        decoration: const pw.BoxDecoration(
+                          border: pw.Border(
+                            bottom: pw.BorderSide(color: PdfColors.grey700, width: 0.7),
+                          ),
+                        ),
+                      ),
+                      pw.SizedBox(height: 4),
+                      pw.Text(
+                        label,
+                        style: pw.TextStyle(
+                          fontSize: 8.0,
+                          fontWeight: pw.FontWeight.bold,
+                          color: PdfColors.grey900,
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+            ],
+          ),
         ],
       ),
     );
