@@ -955,6 +955,9 @@ class PdfReportsController extends GetxController {
     if (!isCurrentUserAdmin) {
       throw Exception('Only the Head Teacher (Admin) can issue an Original School Leaving Certificate.');
     }
+    if (student.status == 'active') {
+      throw Exception('Only Struck-Off students can be issued a School Leaving Certificate. Please strike off the student first.');
+    }
     final updated = await studentRepository.issueSchoolLeavingCertificate(
       student: student,
       extendedInfo: extendedInfo,

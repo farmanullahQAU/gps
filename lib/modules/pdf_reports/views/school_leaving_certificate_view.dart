@@ -497,14 +497,31 @@ class _SchoolLeavingCertificateViewState extends State<SchoolLeavingCertificateV
       },
     );
 
-    reasonCtrl.dispose();
-    pinOrConfirmCtrl.dispose();
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      Future<void>.delayed(const Duration(milliseconds: 300), () {
+        reasonCtrl.dispose();
+        pinOrConfirmCtrl.dispose();
+      });
+    });
     return confirmed == true;
   }
 
   Future<void> _issue() async {
     final s = _activeStudent;
     if (s == null) return;
+
+    // Only Struck-Off (inactive) or already-issued (transferred/graduated) students can receive an SLC
+    if (s.status == 'active') {
+      Get.snackbar(
+        'Student Not Struck Off',
+        'A School Leaving Certificate can only be issued to a Struck-Off student. Please strike off ${s.fullName} first.',
+        snackPosition: SnackPosition.BOTTOM,
+        backgroundColor: const Color(0xFF991B1B),
+        colorText: Colors.white,
+      );
+      return;
+    }
+
     if (!_validateBeforePrint()) return;
 
     // Form Master: Duplicate copy download ONLY — never alters student record or issues Original
