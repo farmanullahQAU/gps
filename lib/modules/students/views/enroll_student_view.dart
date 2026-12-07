@@ -10,6 +10,7 @@ import '../../../core/widgets/student_avatar.dart';
 import '../students_controller.dart';
 import '../../attendance/attendance_controller.dart';
 import '../../auth/auth_controller.dart';
+import '../../pdf_reports/pdf_generator_service.dart';
 import 'student_id_card_view.dart';
 
 /// Unified, Professional Student Admission, Edit Profile & Secure Struck-Off Governance Screen
@@ -68,7 +69,10 @@ class _EnrollStudentViewState extends State<EnrollStudentView> {
       _bFormCtrl = TextEditingController(text: s.studentCnic ?? '');
       _fatherCnicCtrl = TextEditingController(text: s.fatherCnic ?? '');
       _admissionDateCtrl = TextEditingController(text: s.admissionDate);
-      _dobCtrl = TextEditingController(text: s.dateOfBirth ?? '');
+      final parsedDob = PdfGeneratorService.parseFlexibleDate(s.dateOfBirth);
+      _dobCtrl = TextEditingController(
+        text: parsedDob != null ? DateFormat('dd-MM-yyyy').format(parsedDob) : (s.dateOfBirth ?? ''),
+      );
       _firstDoseCtrl = TextEditingController(text: s.vaccineFirstDoseDate ?? '');
       _secondDoseCtrl = TextEditingController(text: s.vaccineSecondDoseDate ?? '');
       _slcCtrl = TextEditingController();
@@ -793,18 +797,19 @@ class _EnrollStudentViewState extends State<EnrollStudentView> {
                             readOnly: true,
                             style: const TextStyle(fontSize: 12.5, fontWeight: FontWeight.w600),
                             decoration: _fieldDeco(
-                              hint: 'YYYY-MM-DD',
+                              hint: 'DD-MM-YYYY',
                               suffixIcon: const Icon(Icons.cake_rounded, size: 16, color: Color(0xFF64748B)),
                             ),
                             onTap: () async {
+                              final existing = PdfGeneratorService.parseFlexibleDate(_dobCtrl.text);
                               final d = await showDatePicker(
                                 context: context,
-                                initialDate: DateTime(DateTime.now().year - 6),
+                                initialDate: existing ?? DateTime(DateTime.now().year - 6),
                                 firstDate: DateTime(2005),
                                 lastDate: DateTime.now(),
                               );
                               if (d != null) {
-                                _dobCtrl.text = DateFormat('yyyy-MM-dd').format(d);
+                                _dobCtrl.text = DateFormat('dd-MM-yyyy').format(d);
                               }
                             },
                           ),
