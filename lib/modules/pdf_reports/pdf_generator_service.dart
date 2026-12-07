@@ -1472,6 +1472,33 @@ class PdfGeneratorService {
         return DateFormat(pattern).parseStrict(cleaned);
       } catch (_) {}
     }
+
+    // Handle 2-digit year & month-name formats (e.g. 02-Apr-19, 2 Apr 19, 02-04-19)
+    final monMatch = RegExp(r'^(\d{1,2})[\s/\-.]+([A-Za-z]{3,9})[\s/\-.]+(\d{2,4})$').firstMatch(cleaned);
+    if (monMatch != null) {
+      final d = int.tryParse(monMatch.group(1)!);
+      final monStr = monMatch.group(2)!.toLowerCase().substring(0, 3);
+      final yRaw = int.tryParse(monMatch.group(3)!);
+      const months = {
+        'jan': 1, 'feb': 2, 'mar': 3, 'apr': 4, 'may': 5, 'jun': 6,
+        'jul': 7, 'aug': 8, 'sep': 9, 'oct': 10, 'nov': 11, 'dec': 12,
+      };
+      final m = months[monStr];
+      if (d != null && m != null && yRaw != null && d >= 1 && d <= 31) {
+        final y = yRaw < 100 ? (yRaw > 30 ? 1900 + yRaw : 2000 + yRaw) : yRaw;
+        return DateTime(y, m, d);
+      }
+    }
+    final shortNum = RegExp(r'^(\d{1,2})[/\-.](\d{1,2})[/\-.](\d{2})$').firstMatch(cleaned);
+    if (shortNum != null) {
+      final d = int.tryParse(shortNum.group(1)!);
+      final m = int.tryParse(shortNum.group(2)!);
+      final yRaw = int.tryParse(shortNum.group(3)!);
+      if (d != null && m != null && yRaw != null && m >= 1 && m <= 12 && d >= 1 && d <= 31) {
+        final y = yRaw > 30 ? 1900 + yRaw : 2000 + yRaw;
+        return DateTime(y, m, d);
+      }
+    }
     return null;
   }
 

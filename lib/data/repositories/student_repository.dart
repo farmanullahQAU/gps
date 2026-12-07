@@ -2398,6 +2398,24 @@ class StudentRepository {
         }
       }
     }
+    // Try dd-MMM-yy / dd-MMM-yyyy / dd MMM yy (e.g. 02-Apr-19, 2-April-2019)
+    final monMatch = RegExp(r'^(\d{1,2})[\s/\-.]+([A-Za-z]{3,9})[\s/\-.]+(\d{2,4})$').firstMatch(clean);
+    if (monMatch != null) {
+      final d = int.tryParse(monMatch.group(1)!);
+      final monStr = monMatch.group(2)!.toLowerCase().substring(0, 3);
+      final yRaw = int.tryParse(monMatch.group(3)!);
+      const months = {
+        'jan': 1, 'feb': 2, 'mar': 3, 'apr': 4, 'may': 5, 'jun': 6,
+        'jul': 7, 'aug': 8, 'sep': 9, 'oct': 10, 'nov': 11, 'dec': 12,
+      };
+      final m = months[monStr];
+      if (d != null && m != null && yRaw != null) {
+        final y = yRaw < 100 ? (yRaw > 30 ? 1900 + yRaw : 2000 + yRaw) : yRaw;
+        if (d >= 1 && d <= 31) {
+          return '${y.toString().padLeft(4, '0')}-${m.toString().padLeft(2, '0')}-${d.toString().padLeft(2, '0')}';
+        }
+      }
+    }
     return clean;
   }
 
